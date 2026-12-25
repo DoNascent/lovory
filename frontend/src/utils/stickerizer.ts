@@ -1,0 +1,379 @@
+import { StickerStyle } from '../types/room';
+
+export interface StickerizeOptions {
+  style: StickerStyle;
+  /** Whether to run client-side AI background removal first */
+  autoCutout: boolean;
+  /** Subtle warm lighting harmony 0..100 (non-destructive) */
+  warmth: number;
+  /** Outline thickness factor 0..100 */
+  borderSize: number;
+  /** Optional caption shown at bottom of polaroid mode */
+  polaroidCaption?: string;
+  onProgress?: (stage: string, ratio: number) => void;
+}
+
+export interface StickerizeResult {
+  dataUrl: string;
+  aspectRatio: number;
+  width: number;
+  height: number;
+  originalBytes: number;
+  outputBytes: number;
+  cutoutApplied: boolean;
+}
+
+function loadImageFromBlob(blob: Blob): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(blob);
+    const img = new Image();
+    img.onload = () => {
+      URL.revokeObjectURL(url);
+      resolve(img);
+    };
+    img.onerror = (e) => {
+      URL.revokeObjectURL(url);
+      reject(e);
+    };
+    img.src = url;
+  });
+}
+
+async function resizeImageToBlob(file: Blob, maxSide = 960): Promise<Blob> {
+  const img = await loadImageFromBlob(file);
+  const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
+  const w = Math.max(1, Math.round(img.width * scale));
+  const h = Math.max(1, Math.round(img.height * scale));
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d')!;
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(img, 0, 0, w, h);
+  return new Promise((resolve, reject) => {
+    canvas.toBlob(
+      (b) => (b ? resolve(b) : reject(new Error('图片预处理失败'))),
+      'image/png',
+    );
+  });
+}
+
+/**
+ * Finds the tight alpha bounding box so transparent margins are trimmed away.
+ */
+function findAlphaBounds(ctx: CanvasRenderingContext2D, w: number, h: number) {
+  const data = ctx.getImageData(0, 0, w, h).data;
+  let minX = w;
+  let minY = h;
+  let maxX = 0;
+  let maxY = 0;
+  let found = false;
+
+  for (let y = 0; y < h; y++) {
+    const row = y * w * 4;
+    for (let x = 0; x < w; x++) {
+      const a = data[row + x * 4 + 3];
+      if (a > 24) {
+        found = true;
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
+    }
+  }
+
+  if (!found) {
+    return { x: 0, y: 0, width: w, height: h };
+  }
+  return {
+    x: minX,
+    y: minY,
+    width: Math.max(1, maxX - minX + 1),
+    height: Math.max(1, maxY - minY + 1),
+  };
+}
+
+/**
+ * Generates a solid silhouette canvas for drawing smooth multi-angle die-cut outlines.
+ */
+function createSilhouetteCanvas(source: HTMLCanvasElement, color: string): HTMLCanvasElement {
+  const c = document.createElement('canvas');
+  c.width = source.width;
+  c.height = source.height;
+  const ctx = c.getContext('2d')!;
+  ctx.drawImage(source, 0, 0);
+  ctx.globalCompositeOperation = 'source-in';
+  ctx.fillStyle = color;
+  ctx.fillRect(0, 0, c.width, c.height);
+  return c;
+}
+
+/**
+ * Applies a subtle warm lighting harmony & micro-paper texture without altering object details.
+ */
+function applyWarmHarmony(
+  ctx: CanvasRenderingContext2D,
+  source: HTMLCanvasElement,
+  dx: number,
+  dy: number,
+  warmth: number,
+) {
+  const w = source.width;
+  const h = source.height;
+  const temp = document.createElement('canvas');
+  temp.width = w;
+  temp.height = h;
+  const tctx = temp.getContext('2d')!;
+
+  const warmRatio = Math.max(0, Math.min(1, warmth / 100));
+  const sepia = (warmRatio * 0.14).toFixed(3);
+  const saturate = (1 + warmRatio * 0.06).toFixed(3);
+  const brightness = (1 + warmRatio * 0.03).toFixed(3);
+
+  tctx.filter = `sepia(${sepia}) saturate(${saturate}) brightness(${brightness})`;
+  tctx.drawImage(source, 0, 0);
+  tctx.filter = 'none';
+
+  if (warmRatio > 0.05) {
+    tctx.globalCompositeOperation = 'source-atop';
+    tctx.fillStyle = `rgba(255, 224, 185, ${(warmRatio * 0.09).toFixed(3)})`;
+    tctx.fillRect(0, 0, w, h);
+  }
+
+  ctx.drawImage(temp, dx, dy);
+}
+
+function estimateDataUrlBytes(dataUrl: string): number {
+  const commaIdx = dataUrl.indexOf(',');
+  if (commaIdx === -1) return dataUrl.length;
+  const b64Len = dataUrl.length - commaIdx - 1;
+  return Math.round((b64Len * 3) / 4);
+}
+
+/**
+ * Full non-destructive photo -> cutout -> sticker / acrylic standee / polaroid WebP pipeline.
+ */
+export async function processPhotoToSticker(
+  file: Blob,
+  options: StickerizeOptions,
+): Promise<StickerizeResult> {
+  const { style, autoCutout, warmth, borderSize, polaroidCaption, onProgress } = options;
+  const originalBytes = file.size;
+
+  onProgress?.('正在压缩原图以提升处理速度...', 0.08);
+  const resizedBlob = await resizeImageToBlob(file, 960);
+
+  let workingBlob = resizedBlob;
+  let cutoutApplied = false;
+
+  if (autoCutout && style !== 'polaroid') {
+    onProgress?.('正在加载本地 AI 抠图模型（首次约需几秒，之后秒开）...', 0.16);
+    try {
+      const { removeBackground } = await import('@imgly/background-removal');
+      workingBlob = await removeBackground(resizedBlob, {
+        progress: (key: string, current: number, total: number) => {
+          if (total > 0) {
+            const p = Math.min(1, current / total);
+            const label = key.includes('fetch')
+              ? `正在下载本地抠图权重 (${Math.round(p * 100)}%)...`
+              : `正在智能识别主体并自动抠图 (${Math.round(p * 100)}%)...`;
+            onProgress?.(label, 0.16 + p * 0.66);
+          }
+        },
+        output: {
+          format: 'image/png',
+          quality: 0.92,
+        },
+      });
+      cutoutApplied = true;
+    } catch (err) {
+      console.warn('[Lovory] AI cutout failed, falling back to original image:', err);
+      onProgress?.('AI 抠图暂不可用，已自动切换为原图贴纸模式...', 0.8);
+      workingBlob = resizedBlob;
+      cutoutApplied = false;
+    }
+  }
+
+  onProgress?.('正在生成非破坏性贴纸描边与立体质感...', 0.88);
+  const img = await loadImageFromBlob(workingBlob);
+
+  // Render onto raw canvas & crop to tight subject bounds
+  const rawCanvas = document.createElement('canvas');
+  rawCanvas.width = img.width;
+  rawCanvas.height = img.height;
+  const rawCtx = rawCanvas.getContext('2d')!;
+  rawCtx.drawImage(img, 0, 0);
+
+  const bounds = cutoutApplied
+    ? findAlphaBounds(rawCtx, img.width, img.height)
+    : { x: 0, y: 0, width: img.width, height: img.height };
+
+  const maxSubjectSide = 720;
+  const subjectScale = Math.min(1, maxSubjectSide / Math.max(bounds.width, bounds.height));
+  const sw = Math.max(1, Math.round(bounds.width * subjectScale));
+  const sh = Math.max(1, Math.round(bounds.height * subjectScale));
+
+  const subjectCanvas = document.createElement('canvas');
+  subjectCanvas.width = sw;
+  subjectCanvas.height = sh;
+  const sctx = subjectCanvas.getContext('2d')!;
+  sctx.imageSmoothingEnabled = true;
+  sctx.imageSmoothingQuality = 'high';
+  sctx.drawImage(rawCanvas, bounds.x, bounds.y, bounds.width, bounds.height, 0, 0, sw, sh);
+
+  let outCanvas: HTMLCanvasElement;
+
+  if (style === 'polaroid') {
+    // Classic warm Polaroid frame — preserves full authentic photo cleanly
+    const framePad = Math.round(Math.max(sw, sh) * 0.065);
+    const bottomPad = Math.round(Math.max(sw, sh) * 0.22);
+    const shadowPad = 24;
+    const cardW = sw + framePad * 2;
+    const cardH = sh + framePad + bottomPad;
+
+    outCanvas = document.createElement('canvas');
+    outCanvas.width = cardW + shadowPad * 2;
+    outCanvas.height = cardH + shadowPad * 2;
+    const ctx = outCanvas.getContext('2d')!;
+
+    ctx.save();
+    ctx.shadowColor = 'rgba(58, 42, 30, 0.24)';
+    ctx.shadowBlur = 20;
+    ctx.shadowOffsetY = 8;
+    ctx.fillStyle = '#FFFDF9';
+    ctx.beginPath();
+    ctx.roundRect(shadowPad, shadowPad, cardW, cardH, 12);
+    ctx.fill();
+    ctx.restore();
+
+    // Subtle paper border
+    ctx.strokeStyle = 'rgba(180, 156, 134, 0.25)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(shadowPad, shadowPad, cardW, cardH, 12);
+    ctx.stroke();
+
+    // Photo inside frame
+    applyWarmHarmony(ctx, subjectCanvas, shadowPad + framePad, shadowPad + framePad, warmth);
+
+    // Subtle inner vignette border around photo
+    ctx.strokeStyle = 'rgba(60, 45, 35, 0.08)';
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(shadowPad + framePad, shadowPad + framePad, sw, sh);
+
+    // Optional date/caption text
+    if (polaroidCaption) {
+      ctx.fillStyle = '#6B574B';
+      const fontSize = Math.max(16, Math.round(bottomPad * 0.26));
+      ctx.font = `500 ${fontSize}px Georgia, "Noto Serif SC", serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(
+        polaroidCaption.slice(0, 18),
+        shadowPad + cardW / 2,
+        shadowPad + framePad + sh + bottomPad * 0.52,
+      );
+    }
+  } else {
+    // Die-cut white border sticker OR Crystal Acrylic Standee
+    const baseOutline = Math.max(10, Math.round(Math.max(sw, sh) * (0.025 + (borderSize / 100) * 0.04)));
+    const shadowPad = 24;
+    const pad = baseOutline + shadowPad;
+
+    outCanvas = document.createElement('canvas');
+    outCanvas.width = sw + pad * 2;
+    outCanvas.height = sh + pad * 2;
+    const ctx = outCanvas.getContext('2d')!;
+
+    const isAcrylic = style === 'acrylic';
+    const outlineColor = isAcrylic ? 'rgba(244, 249, 255, 0.88)' : '#FFFDFB';
+    const silhouette = createSilhouetteCanvas(subjectCanvas, outlineColor);
+
+    // Build smooth dilated outline onto an intermediate layer so we can apply a clean drop shadow
+    const outlineLayer = document.createElement('canvas');
+    outlineLayer.width = outCanvas.width;
+    outlineLayer.height = outCanvas.height;
+    const octx = outlineLayer.getContext('2d')!;
+
+    const steps = 28;
+    for (let i = 0; i < steps; i++) {
+      const angle = (i / steps) * Math.PI * 2;
+      const ox = Math.cos(angle) * baseOutline;
+      const oy = Math.sin(angle) * baseOutline;
+      octx.drawImage(silhouette, pad + ox, pad + oy);
+    }
+    // Mid ring to guarantee zero holes even on thin stems
+    const midRadius = baseOutline * 0.52;
+    for (let i = 0; i < 14; i++) {
+      const angle = (i / 14) * Math.PI * 2;
+      octx.drawImage(silhouette, pad + Math.cos(angle) * midRadius, pad + Math.sin(angle) * midRadius);
+    }
+    octx.drawImage(silhouette, pad, pad);
+
+    // Draw outline layer with soft natural shadow
+    ctx.save();
+    ctx.shadowColor = isAcrylic ? 'rgba(54, 68, 92, 0.22)' : 'rgba(66, 46, 32, 0.24)';
+    ctx.shadowBlur = 18;
+    ctx.shadowOffsetY = 7;
+    ctx.drawImage(outlineLayer, 0, 0);
+    ctx.restore();
+
+    // If acrylic, draw a crisp glossy translucent rim
+    if (isAcrylic) {
+      const rim = createSilhouetteCanvas(outlineLayer, 'rgba(210, 232, 255, 0.45)');
+      ctx.drawImage(rim, 1.5, -1.5);
+    }
+
+    // Draw original un-altered subject with gentle warmth harmony
+    applyWarmHarmony(ctx, subjectCanvas, pad, pad, warmth);
+
+    // If acrylic, add subtle diagonal glossy specular reflection masked to the acrylic shape
+    if (isAcrylic) {
+      const glossLayer = document.createElement('canvas');
+      glossLayer.width = outCanvas.width;
+      glossLayer.height = outCanvas.height;
+      const gctx = glossLayer.getContext('2d')!;
+      gctx.drawImage(outlineLayer, 0, 0);
+      gctx.globalCompositeOperation = 'source-in';
+
+      const grad = gctx.createLinearGradient(0, 0, outCanvas.width, outCanvas.height);
+      grad.addColorStop(0.0, 'rgba(255, 255, 255, 0.0)');
+      grad.addColorStop(0.28, 'rgba(255, 255, 255, 0.0)');
+      grad.addColorStop(0.36, 'rgba(255, 255, 255, 0.26)');
+      grad.addColorStop(0.42, 'rgba(255, 255, 255, 0.04)');
+      grad.addColorStop(0.68, 'rgba(255, 255, 255, 0.0)');
+      grad.addColorStop(0.74, 'rgba(255, 255, 255, 0.16)');
+      grad.addColorStop(0.82, 'rgba(255, 255, 255, 0.0)');
+      gctx.fillStyle = grad;
+      gctx.fillRect(0, 0, outCanvas.width, outCanvas.height);
+
+      ctx.drawImage(glossLayer, 0, 0);
+    }
+  }
+
+  onProgress?.('正在压缩为透明 WebP 格式...', 0.96);
+  let dataUrl = outCanvas.toDataURL('image/webp', 0.88);
+  if (!dataUrl.startsWith('data:image/webp')) {
+    dataUrl = outCanvas.toDataURL('image/png');
+  }
+
+  onProgress?.('完成！', 1);
+
+  return {
+    dataUrl,
+    aspectRatio: outCanvas.width / outCanvas.height,
+    width: outCanvas.width,
+    height: outCanvas.height,
+    originalBytes,
+    outputBytes: estimateDataUrlBytes(dataUrl),
+    cutoutApplied,
+  };
+}
+
+export function formatFileSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}

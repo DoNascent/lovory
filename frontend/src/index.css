@@ -1,0 +1,40 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    touch-action: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+}
+
+/* Custom subtle paper scrollbar inside modals */
+.lovory-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.lovory-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.lovory-scroll::-webkit-scrollbar-thumb {
+  background: rgba(126, 108, 96, 0.25);
+  border-radius: 999px;
+}
+.lovory-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(126, 108, 96, 0.42);
+}
+
+/* Subtle paper grain overlay for cards */
+.paper-card {
+  background-color: #fdfaf5;
+  background-image: radial-gradient(rgba(160, 130, 105, 0.06) 1px, transparent 0);
+  background-size: 16px 16px;
+}

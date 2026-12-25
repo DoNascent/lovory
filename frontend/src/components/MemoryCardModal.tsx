@@ -1,0 +1,303 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
+import {
+  Calendar,
+  Mic,
+  Move,
+  Pause,
+  Play,
+  Square,
+  Trash2,
+  X,
+  Check,
+  Edit3,
+} from 'lucide-react';
+import { LOVE_TARGET_META, RoomItem, SURFACE_ZONE_META } from '../types/room';
+
+interface MemoryCardModalProps {
+  item: RoomItem | null;
+  onClose: () => void;
+  onUpdateItem: (id: string, patch: Partial<RoomItem>) => void;
+  onDeleteItem: (id: string) => void;
+  onStartAdjust: (item: RoomItem) => void;
+}
+
+export const MemoryCardModal: React.FC<MemoryCardModalProps> = ({
+  item,
+  onClose,
+  onUpdateItem,
+  onDeleteItem,
+  onStartAdjust,
+}) => {
+  const [isEditingText, setIsEditingText] = useState(false);
+  const [draftTitle, setDraftTitle] = useState('');
+  const [draftDate, setDraftDate] = useState('');
+  const [draftStory, setDraftStory] = useState('');
+
+  // Voice memo recording & playback
+  const [isRecording, setIsRecording] = useState(false);
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [recordSeconds, setRecordSeconds] = useState(0);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const audioChunksRef = useRef<Blob[]>([]);
+  const audioElRef = useRef<HTMLAudioElement | null>(null);
+  const timerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (item) {
+      setDraftTitle(item.title);
+      setDraftDate(item.date);
+      setDraftStory(item.story);
+      setIsEditingText(false);
+      setIsPlaying(false);
+    }
+    return () => {
+      if (audioElRef.current) {
+        audioElRef.current.pause();
+      }
+      if (timerRef.current) window.clearInterval(timerRef.current);
+    };
+  }, [item?.id]);
+
+  const handleSaveText = () => {
+    if (!item) return;
+    onUpdateItem(item.id, {
+      title: draftTitle.trim() || item.title,
+      date: draftDate || item.date,
+      story: draftStory.trim(),
+    });
+    setIsEditingText(false);
+  };
+
+  const toggleRecording = async () => {
+    if (!item) return;
+    if (isRecording) {
+      mediaRecorderRef.current?.stop();
+      setIsRecording(false);
+      if (timerRef.current) window.clearInterval(timerRef.current);
+      return;
+    }
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const recorder = new MediaRecorder(stream);
+      audioChunksRef.current = [];
+      recorder.ondataavailable = (e) => {
+        if (e.data.size > 0) audioChunksRef.current.push(e.data);
+      };
+      recorder.onstop = () => {
+        stream.getTracks().forEach((t) => t.stop());
+        const blob = new Blob(audioChunksRef.current, { type: recorder.mimeType || 'audio/webm' });
+        const reader = new FileReader();
+        reader.onloadend = () => {
+          if (typeof reader.result === 'string') {
+            onUpdateItem(item.id, { audioUrl: reader.result });
+          }
+        };
+        reader.readAsDataURL(blob);
+      };
+      mediaRecorderRef.current = recorder;
+      recorder.start();
+      setRecordSeconds(0);
+      setIsRecording(true);
+      timerRef.current = window.setInterval(() => {
+        setRecordSeconds((s) => s + 1);
+      }, 1000);
+    } catch {
+      alert('无法访问麦克风，请检查浏览器录音权限。');
+    }
+  };
+
+  const togglePlayAudio = () => {
+    if (!item?.audioUrl) return;
+    if (isPlaying && audioElRef.current) {
+      audioElRef.current.pause();
+      setIsPlaying(false);
+      return;
+    }
+    const audio = new Audio(item.audioUrl);
+    audioElRef.current = audio;
+    audio.onended = () => setIsPlaying(false);
+    audio.play();
+    setIsPlaying(true);
+  };
+
+  return (
+    <AnimatePresence>
+      {item && (
+        <motion.div
+          className="fixed inset-0 z-40 flex items-center justify-center bg-[#231914]/45 p-4 backdrop-blur-sm"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          onClick={onClose}
+        >
+          <motion.div
+            className="paper-card relative w-full max-w-md overflow-hidden rounded-3xl border border-[#E7D8C5] shadow-paper"
+            initial={{ opacity: 0, scale: 0.92, y: 20 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.94, y: 12 }}
+            transition={{ type: 'spring', stiffness: 320, damping: 28 }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Top decorative washi tape accent */}
+            <div className="pointer-events-none absolute -top-2 left-1/2 h-6 w-28 -translate-x-1/2 -rotate-2 rounded-sm bg-[#F2C0AE]/80 shadow-sm" />
+
+            {/* Close button */}
+            <button
+              onClick={onClose}
+              className="absolute right-4 top-4 z-10 flex h-8 w-8 items-center justify-center rounded-full bg-white/80 text-[#7E6C60] shadow-sm transition hover:bg-white hover:text-[#3A2E28]"
+              aria-label="关闭记忆卡片"
+            >
+              <X className="h-4 w-4" />
+            </button>
+
+            {/* Sticker Preview Showcase */}
+            <div className="relative flex h-56 items-center justify-center bg-gradient-to-b from-[#F5E9DA]/80 to-[#FDF9F3] p-6">
+              <img
+                src={item.imageUrl}
+                alt={item.title}
+                className="max-h-44 max-w-full object-contain drop-shadow-[0_12px_18px_rgba(74,52,38,0.22)]"
+              />
+              <span className="absolute bottom-3 left-4 rounded-full bg-white/85 px-2.5 py-1 text-[11px] font-medium text-[#7E6C60] shadow-sm">
+                位置 · {SURFACE_ZONE_META[item.zone].label}
+              </span>
+            </div>
+
+            {/* Card Story Content */}
+            <div className="lovory-scroll max-h-[48vh] overflow-y-auto px-6 pb-6 pt-4">
+              <div className="mb-3 flex flex-wrap items-center gap-2">
+                <span
+                  className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-medium ${LOVE_TARGET_META[item.loveTarget].chipClass}`}
+                >
+                  <span>{LOVE_TARGET_META[item.loveTarget].emoji}</span>
+                  <span>{LOVE_TARGET_META[item.loveTarget].label}</span>
+                </span>
+                <span className="inline-flex items-center gap-1 text-xs text-[#8C7A6E]">
+                  <Calendar className="h-3.5 w-3.5" />
+                  {item.date}
+                </span>
+                {!isEditingText && (
+                  <button
+                    onClick={() => setIsEditingText(true)}
+                    className="ml-auto inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs text-[#8C7A6E] transition hover:bg-[#EFE3D1]/60 hover:text-[#3A2E28]"
+                  >
+                    <Edit3 className="h-3 w-3" /> 编辑文字
+                  </button>
+                )}
+              </div>
+
+              {isEditingText ? (
+                <div className="space-y-3">
+                  <input
+                    value={draftTitle}
+                    onChange={(e) => setDraftTitle(e.target.value)}
+                    placeholder="物件名称"
+                    className="w-full rounded-xl border border-[#E2CEB3] bg-white px-3 py-2 text-base font-semibold text-[#3A2E28] outline-none focus:border-[#D97B66]"
+                  />
+                  <input
+                    type="date"
+                    value={draftDate}
+                    onChange={(e) => setDraftDate(e.target.value)}
+                    className="w-full rounded-xl border border-[#E2CEB3] bg-white px-3 py-1.5 text-xs text-[#3A2E28] outline-none focus:border-[#D97B66]"
+                  />
+                  <textarea
+                    rows={4}
+                    value={draftStory}
+                    onChange={(e) => setDraftStory(e.target.value)}
+                    placeholder="写下这件物品背后关于爱的故事..."
+                    className="w-full resize-none rounded-xl border border-[#E2CEB3] bg-white p-3 text-sm leading-relaxed text-[#3A2E28] outline-none focus:border-[#D97B66]"
+                  />
+                  <div className="flex justify-end gap-2">
+                    <button
+                      onClick={() => setIsEditingText(false)}
+                      className="rounded-xl px-3 py-1.5 text-xs text-[#7E6C60] hover:bg-[#EFE3D1]/60"
+                    >
+                      取消
+                    </button>
+                    <button
+                      onClick={handleSaveText}
+                      className="inline-flex items-center gap-1 rounded-xl bg-[#D97B66] px-3.5 py-1.5 text-xs font-medium text-white shadow-sm hover:bg-[#C66B57]"
+                    >
+                      <Check className="h-3.5 w-3.5" /> 保存回忆
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <>
+                  <h3 className="font-serif text-xl font-bold text-[#3A2E28]">{item.title}</h3>
+                  <p className="mt-2.5 whitespace-pre-wrap text-sm leading-7 text-[#5A4A40]">
+                    {item.story || '还没有写下故事，点击右上角「编辑文字」记录这一刻的爱吧。'}
+                  </p>
+                </>
+              )}
+
+              {/* Voice Memo Bar */}
+              <div className="mt-4 flex items-center justify-between rounded-2xl border border-[#EADBC8] bg-[#F8F1E7]/75 px-3.5 py-2.5">
+                {item.audioUrl ? (
+                  <button
+                    onClick={togglePlayAudio}
+                    className="inline-flex items-center gap-2 text-xs font-medium text-[#3A2E28]"
+                  >
+                    <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[#D97B66] text-white shadow-sm">
+                      {isPlaying ? <Pause className="h-3.5 w-3.5" /> : <Play className="ml-0.5 h-3.5 w-3.5" />}
+                    </span>
+                    <span>{isPlaying ? '正在播放语音留言...' : '播放这件物品的语音记忆'}</span>
+                  </button>
+                ) : (
+                  <span className="text-xs text-[#8C7A6E]">
+                    {isRecording ? `正在录音 ${recordSeconds}s...` : '留一段语音给未来的TA或自己'}
+                  </span>
+                )}
+
+                <button
+                  onClick={toggleRecording}
+                  className={`inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-medium transition ${
+                    isRecording
+                      ? 'animate-pulse bg-rose-500 text-white'
+                      : 'bg-white text-[#6C584C] shadow-sm hover:bg-[#FFF8EE]'
+                  }`}
+                >
+                  {isRecording ? (
+                    <>
+                      <Square className="h-3 w-3 fill-current" /> 停止
+                    </>
+                  ) : (
+                    <>
+                      <Mic className="h-3.5 w-3.5" /> {item.audioUrl ? '重录' : '录音'}
+                    </>
+                  )}
+                </button>
+              </div>
+
+              {/* Footer Actions */}
+              <div className="mt-5 flex items-center justify-between border-t border-[#EFE3D1] pt-4">
+                <button
+                  onClick={() => {
+                    onStartAdjust(item);
+                    onClose();
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#EFE3D1]/80 px-3.5 py-2 text-xs font-medium text-[#3A2E28] transition hover:bg-[#E7D4BC]"
+                >
+                  <Move className="h-3.5 w-3.5" /> 调整摆放位置
+                </button>
+
+                <button
+                  onClick={() => {
+                    if (window.confirm(`确定把「${item.title}」移出这间小屋吗？`)) {
+                      onDeleteItem(item.id);
+                      onClose();
+                    }
+                  }}
+                  className="inline-flex items-center gap-1 rounded-xl px-3 py-2 text-xs text-rose-600/80 transition hover:bg-rose-50 hover:text-rose-700"
+                >
+                  <Trash2 className="h-3.5 w-3.5" /> 移出房间
+                </button>
+              </div>
+            </div>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+};
