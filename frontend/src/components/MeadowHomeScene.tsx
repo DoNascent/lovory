@@ -708,10 +708,16 @@ const DistantMountains: React.FC<{ mood: MeadowMood }> = ({ mood }) => {
 // 5. GENSHIN / ZELDA FLOWING WIND TRAILS (100% NaN-Free! Luminous Head + Silky Tail!)
 // ==============================================================================
 const WIND_TRAIL_VERTEX_SHADER = /* glsl */ `
+  uniform float uTime;
+  uniform float uPhase;
   varying vec2 vUv;
   void main() {
     vUv = uv;
-    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    vec3 p = position;
+    // Subtle living breeze ripple along the ribbon path
+    float ripple = sin(uv.x * 10.0 - uTime * 3.8 + uPhase * 6.2831) * 0.08;
+    p.y += ripple * sin(uv.x * 3.14159265);
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
   }
 `;
 
@@ -726,8 +732,8 @@ const WIND_TRAIL_FRAGMENT_SHADER = /* glsl */ `
 
   void main() {
     float cycle = fract(uTime * uSpeed + uPhase);
-    float head = mix(-0.12, 1.42, cycle);
-    float tailLen = 0.48;
+    float head = mix(-0.08, 1.48, cycle);
+    float tailLen = 0.44;
 
     float distBehindHead = head - vUv.x;
     if (distBehindHead <= 0.0 || distBehindHead >= tailLen) discard;
@@ -735,18 +741,16 @@ const WIND_TRAIL_FRAGMENT_SHADER = /* glsl */ `
     // 100% NaN-safe smooth fade from bright wind head to vanishing silk tail
     float t = clamp(1.0 - distBehindHead / tailLen, 0.0, 1.0);
     float tailFade = t * t;
-    float headTip = smoothstep(0.0, 0.055, distBehindHead);
-    float pathEnds = smoothstep(0.0, 0.10, vUv.x) * smoothstep(1.0, 0.86, vUv.x);
+    float headTip = smoothstep(0.0, 0.045, distBehindHead);
+    float pathEnds = smoothstep(0.0, 0.08, vUv.x) * smoothstep(1.0, 0.88, vUv.x);
 
-    // 100% NaN-safe cross-ribbon edge softness (zero pow() on sin!)
     float edgeDist = 1.0 - abs(vUv.y * 2.0 - 1.0);
     float crossFade = smoothstep(0.0, 0.65, edgeDist);
 
     float alpha = clamp(tailFade * headTip * pathEnds * crossFade * uMaxOpacity, 0.0, 1.0);
     if (alpha < 0.008) discard;
 
-    // Crisp luminous wind head glow
-    float headBoost = smoothstep(0.18, 0.0, distBehindHead) * 0.45;
+    float headBoost = smoothstep(0.16, 0.0, distBehindHead) * 0.55;
     vec3 col = clamp(uColor * (1.0 + headBoost), vec3(0.0), vec3(1.65));
     gl_FragColor = vec4(col, alpha);
   }
@@ -795,19 +799,18 @@ function buildWindRibbonGeometry(points: THREE.Vector3[], width = 0.16, segments
 
 const WindRibbons: React.FC<{ mood: MeadowMood }> = ({ mood }) => {
   const matsRef = useRef<(THREE.ShaderMaterial | null)[]>([]);
-
   const trails = useMemo(() => {
-    // 9 lush foreground & midground swooping wind ribbons sweeping right across the green meadow!
+    // Placed right across the foreground/midground green meadow & sky with crisp swooping speeds!
     const configs = [
-      { origin: [-7.5, 1.35, 6.2], dir: [0.95, 0.22], len: 13.5, curl: 0.75, width: 0.16, speed: 0.23, phase: 0.00 },
-      { origin: [-9.5, 2.25, 2.8], dir: [0.94, 0.30], len: 14.5, curl: 0.85, width: 0.18, speed: 0.19, phase: 0.22 },
-      { origin: [-2.0, 1.15, 7.6], dir: [0.92, 0.26], len: 11.5, curl: 0.65, width: 0.15, speed: 0.25, phase: 0.46 },
-      { origin: [-11.5, 3.3, -2.5], dir: [0.95, 0.32], len: 16.0, curl: 0.95, width: 0.19, speed: 0.17, phase: 0.68 },
-      { origin: [1.5, 1.65, 5.2], dir: [0.90, 0.34], len: 12.0, curl: 0.72, width: 0.16, speed: 0.22, phase: 0.84 },
-      { origin: [-5.5, 4.2, -6.5], dir: [0.96, 0.24], len: 16.5, curl: 1.0, width: 0.19, speed: 0.16, phase: 0.34 },
-      { origin: [-13.0, 1.6, 4.5], dir: [0.92, 0.36], len: 13.0, curl: 0.70, width: 0.16, speed: 0.21, phase: 0.12 },
-      { origin: [3.2, 2.8, 1.2], dir: [0.89, 0.38], len: 12.5, curl: 0.82, width: 0.17, speed: 0.20, phase: 0.59 },
-      { origin: [-3.5, 1.9, 8.8], dir: [0.96, 0.18], len: 11.0, curl: 0.62, width: 0.14, speed: 0.24, phase: 0.92 },
+      { origin: [-6.5, 1.45, 5.8], dir: [0.95, 0.18], len: 12.5, curl: 0.72, width: 0.15, speed: 0.42, phase: 0.00 },
+      { origin: [-8.0, 2.35, 3.2], dir: [0.94, 0.25], len: 13.5, curl: 0.82, width: 0.17, speed: 0.36, phase: 0.21 },
+      { origin: [-2.5, 1.25, 7.2], dir: [0.92, 0.22], len: 11.0, curl: 0.65, width: 0.14, speed: 0.46, phase: 0.45 },
+      { origin: [-9.5, 3.45, -1.5], dir: [0.95, 0.28], len: 15.0, curl: 0.90, width: 0.18, speed: 0.34, phase: 0.67 },
+      { origin: [0.5, 1.85, 5.4], dir: [0.90, 0.28], len: 11.5, curl: 0.70, width: 0.15, speed: 0.40, phase: 0.83 },
+      { origin: [-4.5, 4.10, -5.0], dir: [0.96, 0.22], len: 15.0, curl: 0.92, width: 0.18, speed: 0.32, phase: 0.33 },
+      { origin: [-10.0, 1.75, 4.6], dir: [0.92, 0.30], len: 12.5, curl: 0.68, width: 0.15, speed: 0.39, phase: 0.12 },
+      { origin: [2.4, 2.75, 2.0], dir: [0.89, 0.32], len: 12.0, curl: 0.78, width: 0.16, speed: 0.37, phase: 0.58 },
+      { origin: [-3.0, 1.95, 8.2], dir: [0.96, 0.16], len: 10.5, curl: 0.60, width: 0.13, speed: 0.44, phase: 0.91 },
     ];
 
     return configs.map((cfg, idx) => {
@@ -819,49 +822,48 @@ const WindRibbons: React.FC<{ mood: MeadowMood }> = ({ mood }) => {
       for (let k = 0; k <= steps; k++) {
         const t = k / steps;
         let x = ox + dx * t * cfg.len;
-        let z = oz + dz * t * cfg.len + Math.sin(t * Math.PI * 1.4 + idx) * 0.85;
-        let y = oy + Math.sin(t * Math.PI) * 0.78 + Math.cos(t * Math.PI * 2.0) * 0.18;
-        // Graceful curling wind swirl flourish near the end!
+        let z = oz + dz * t * cfg.len + Math.sin(t * Math.PI * 1.4 + idx) * 0.75;
+        let y = oy + Math.sin(t * Math.PI) * 0.72 + Math.cos(t * Math.PI * 2.0) * 0.16;
         if (t > 0.72) {
           const ct = (t - 0.72) / 0.28;
           const ang = ct * Math.PI * 1.75;
-          y += Math.sin(ang) * cfg.curl * 0.62 + ct * 0.32;
-          x += (Math.cos(ang) - 1.0) * cfg.curl * 0.52;
+          y += Math.sin(ang) * cfg.curl * 0.58 + ct * 0.30;
+          x += (Math.cos(ang) - 1.0) * cfg.curl * 0.48;
         }
         pts.push(new THREE.Vector3(x, y, z));
       }
+      // Persistent memoized uniforms object so uTime NEVER resets on React re-render!
+      const uniforms = {
+        uTime: { value: 0 },
+        uPhase: { value: cfg.phase },
+        uSpeed: { value: cfg.speed },
+        uMaxOpacity: { value: 0.78 },
+        uColor: { value: new THREE.Color('#FFFFFF') },
+      };
       return {
         geo: buildWindRibbonGeometry(pts, cfg.width, 64),
-        speed: cfg.speed,
-        phase: cfg.phase,
+        uniforms,
       };
     });
   }, []);
 
-  const colorVec = useMemo(
-    () =>
-      mood === 'night'
-        ? new THREE.Color('#C4E2FF')
-        : mood === 'golden'
-          ? new THREE.Color('#FFF4D6')
-          : new THREE.Color('#FFFFFF'),
-    [mood],
-  );
-  const maxOpacity = mood === 'night' ? 0.54 : 0.78;
-
   useEffect(() => {
+    const col =
+      mood === 'night' ? '#C4E2FF' : mood === 'golden' ? '#FFF4D6' : '#FFFFFF';
+    const op = mood === 'night' ? 0.54 : 0.78;
     matsRef.current.forEach((m) => {
       if (!m) return;
-      m.uniforms.uColor.value.copy(colorVec);
-      m.uniforms.uMaxOpacity.value = maxOpacity;
+      m.uniforms.uColor.value.set(col);
+      m.uniforms.uMaxOpacity.value = op;
     });
-  }, [colorVec, maxOpacity]);
+  }, [mood, trails]);
 
   useFrame((_, delta) => {
     const dt = Math.min(delta, 0.05);
-    matsRef.current.forEach((m) => {
+    for (let i = 0; i < matsRef.current.length; i++) {
+      const m = matsRef.current[i];
       if (m) m.uniforms.uTime.value += dt;
-    });
+    }
   });
 
   return (
@@ -874,13 +876,7 @@ const WindRibbons: React.FC<{ mood: MeadowMood }> = ({ mood }) => {
             }}
             vertexShader={WIND_TRAIL_VERTEX_SHADER}
             fragmentShader={WIND_TRAIL_FRAGMENT_SHADER}
-            uniforms={{
-              uTime: { value: 0 },
-              uPhase: { value: tr.phase },
-              uSpeed: { value: tr.speed },
-              uMaxOpacity: { value: maxOpacity },
-              uColor: { value: colorVec.clone() },
-            }}
+            uniforms={tr.uniforms}
             transparent
             depthWrite={false}
             side={THREE.DoubleSide}
@@ -1079,11 +1075,15 @@ const HeroCottageModel: React.FC<{ mood: MeadowMood }> = ({ mood }) => {
           m.position.z += 0.03;
         } else if (m.name.endsWith('_Glow') && m.name.startsWith('Win_')) {
           m.position.z += 0.018;
-        } else if ((m.name.endsWith('_MulV') || m.name.endsWith('_MulH')) && m.name.startsWith('Win_')) {
+        } else if (m.name.endsWith('_MulV') && m.name.startsWith('Win_')) {
+          m.position.z += 0.034;
+        } else if (m.name.endsWith('_MulH') && m.name.startsWith('Win_')) {
           m.position.z += 0.028;
         } else if (m.name === 'Dormer_Win_Glow') {
           m.position.z += 0.025;
-        } else if (m.name === 'Dormer_Win_MulV' || m.name === 'Dormer_Win_MulH') {
+        } else if (m.name === 'Dormer_Win_MulV') {
+          m.position.z += 0.044;
+        } else if (m.name === 'Dormer_Win_MulH') {
           m.position.z += 0.038;
         } else if (m.name === 'Attic_Round_Glow') {
           m.position.x += 0.025;

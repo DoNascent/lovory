@@ -8,7 +8,6 @@ import {
   Heart,
   Home,
   Lock,
-  LogOut,
   Palette,
   Share2,
   Sofa,
@@ -90,6 +89,17 @@ export default function App() {
 
   const itemSaveTimerRef = useRef<number | null>(null);
   const furnSaveTimerRef = useRef<number | null>(null);
+
+  const navigateTo = useCallback((nextView: AppView) => {
+    setView(nextView);
+    if (nextView !== 'room') {
+      const url = new URL(window.location.href);
+      if (url.searchParams.has('room')) {
+        url.searchParams.delete('room');
+        window.history.replaceState({}, '', url.toString());
+      }
+    }
+  }, []);
 
   const notify = (msg: string) => {
     setToastMsg(msg);
@@ -206,7 +216,7 @@ export default function App() {
     if (lists?.pub[0]) {
       await openRoomById(lists.pub[0].id, false);
     }
-    setView('landing');
+    navigateTo('landing');
     notify('已退出登录');
   };
 
@@ -497,8 +507,8 @@ export default function App() {
           likedIds={likedIds}
           onOpenRoom={(id) => void openRoomById(id, true)}
           onLikeRoom={(id) => void handleLikeRoom(id)}
-          onGoLanding={() => setView('landing')}
-          onGoMyHouse={() => (user ? setView('house') : setAuthOpen(true))}
+          onGoLanding={() => navigateTo('landing')}
+          onGoMyHouse={() => (user ? navigateTo('house') : setAuthOpen(true))}
           onOpenAuth={() => setAuthOpen(true)}
         />
       )}
@@ -514,8 +524,8 @@ export default function App() {
           onTogglePublic={handleTogglePublic}
           onDeleteRoom={handleDeleteRoom}
           onDeleteAsset={handleDeleteAsset}
-          onGoLobby={() => setView('lobby')}
-          onGoLanding={() => setView('landing')}
+          onGoLobby={() => navigateTo('lobby')}
+          onGoLanding={() => navigateTo('landing')}
           onOpenAuth={() => setAuthOpen(true)}
           onLogout={() => void handleLogout()}
         />
@@ -577,7 +587,7 @@ export default function App() {
                     className={`flex items-center gap-2.5 rounded-2xl border px-3.5 py-2 shadow-soft backdrop-blur-md ${hudGlass}`}
                   >
                     <button
-                      onClick={() => setView('landing')}
+                      onClick={() => navigateTo('landing')}
                       className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#E48B76] to-[#D96B59] text-white shadow-sm transition hover:scale-105"
                       title="回到 Lovory 首页"
                     >
@@ -654,7 +664,7 @@ export default function App() {
 
                   {user ? (
                     <button
-                      onClick={() => setView('house')}
+                      onClick={() => navigateTo('house')}
                       className={`inline-flex items-center gap-1.5 rounded-2xl border px-3 py-2.5 text-xs font-semibold shadow-soft backdrop-blur-md transition hover:scale-[1.02] ${hudGlass}`}
                     >
                       <Home className="h-3.5 w-3.5 text-[#D97B66]" />
@@ -756,7 +766,7 @@ export default function App() {
                       className={`flex items-center gap-1.5 rounded-full border p-1.5 shadow-paper backdrop-blur-xl sm:gap-2 ${hudGlass}`}
                     >
                       <button
-                        onClick={() => setView('lobby')}
+                        onClick={() => navigateTo('lobby')}
                         className="inline-flex items-center gap-1.5 rounded-full px-3.5 py-2.5 text-xs font-semibold transition hover:bg-black/5"
                       >
                         <Compass className="h-4 w-4 text-[#D97B66]" />

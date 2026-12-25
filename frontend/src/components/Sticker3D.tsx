@@ -159,6 +159,7 @@ export const Sticker3D: React.FC<Sticker3DProps> = ({
   });
 
   const handleClick = (e: ThreeEvent<MouseEvent>) => {
+    if (e.delta > 5) return;
     e.stopPropagation();
     onSelect(item);
   };

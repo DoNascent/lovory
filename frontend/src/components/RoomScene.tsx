@@ -111,7 +111,7 @@ const RoomShellModel: React.FC<{
   }, [cloned, theme]);
 
   const handleShellClick = (e: ThreeEvent<MouseEvent>) => {
-    if (!isEditMode || !onSurfacePlace) return;
+    if (!isEditMode || !onSurfacePlace || e.delta > 5) return;
     const hitName = e.object?.name || '';
     const p = e.point;
     const localY = p.y + 1.05;
@@ -166,7 +166,7 @@ const ModularFurniturePiece: React.FC<{
   }, [cloned, theme]);
 
   const handleClick = (e: ThreeEvent<MouseEvent>) => {
-    if (!isEditMode) return;
+    if (!isEditMode || e.delta > 5) return;
 
     if (editTab === 'furniture' && onSelectFurniture) {
       e.stopPropagation();
@@ -280,7 +280,7 @@ export const RoomScene: React.FC<RoomSceneProps> = ({
   onSelectFurniture,
   onSurfacePlace,
 }) => {
-  const furnitureList = room.furniture && room.furniture.length > 0 ? room.furniture : DEFAULT_ROOM_FURNITURE;
+  const furnitureList = room.furniture ?? DEFAULT_ROOM_FURNITURE;
 
   return (
     <div
