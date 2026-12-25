@@ -37,7 +37,7 @@ function isMobileViewport(): boolean {
 }
 
 // ==============================================================================
-// 1. ANIME SKY DOME: SUNNY CLOUD SEA / GOLDEN SUNSET / STARRY MOONLIT NIGHT
+// 1. ANIME SKY DOME (NaN-Safe GLSL: Sunny Cloud Sea / Golden Sunset / Starry Night)
 // ==============================================================================
 const SKY_VERTEX_SHADER = /* glsl */ `
   varying vec3 vWorldDir;
@@ -90,12 +90,12 @@ const SKY_FRAGMENT_SHADER = /* glsl */ `
 
   void main() {
     vec3 dir = normalize(vWorldDir);
-    float elev = clamp(dir.y, 0.0, 1.0);
+    float elev = clamp(dir.y, 0.0001, 1.0);
 
     vec3 sky = mix(uHorizonColor, uMidSkyColor, pow(elev, 0.48));
     sky = mix(sky, uZenithColor, smoothstep(0.28, 0.92, elev));
 
-    // Twinkling anime starfield & subtle Milky Way ribbon at night!
+    // Twinkling anime starfield at night
     if (uNightMix > 0.01 && dir.y > 0.04) {
       vec2 starUv = dir.xz / (dir.y + 0.35) * 42.0;
       vec2 cell = floor(starUv);
@@ -106,14 +106,14 @@ const SKY_FRAGMENT_SHADER = /* glsl */ `
         float twinkle = 0.65 + 0.35 * sin(uTime * (2.5 + rnd * 4.0) + rnd * 40.0);
         float star = smoothstep(0.16, 0.01, dist) * twinkle * smoothstep(0.04, 0.25, dir.y);
         vec3 starCol = mix(vec3(0.82, 0.90, 1.0), vec3(1.0, 0.93, 0.78), fract(rnd * 17.3));
-        sky += starCol * star * 1.65 * uNightMix;
+        sky += starCol * star * 1.55 * uNightMix;
       }
     }
 
-    // Sun / Luminous Moon Halo
-    float sunDot = max(dot(dir, normalize(uSunDir)), 0.0);
-    float mieHalo = pow(sunDot, 7.0) * (0.45 - uNightMix * 0.18) + pow(sunDot, 42.0) * 0.72;
-    float disc = smoothstep(0.9968, 0.9992, sunDot) * (2.1 - uNightMix * 0.35);
+    // Sun / Moon Halo (strictly guarded against pow(0, x))
+    float sunDot = max(dot(dir, normalize(uSunDir)), 0.0001);
+    float mieHalo = pow(sunDot, 7.0) * (0.42 - uNightMix * 0.16) + pow(sunDot, 42.0) * 0.68;
+    float disc = smoothstep(0.9968, 0.9992, sunDot) * (1.85 - uNightMix * 0.3);
     sky += uSunColor * (mieHalo + disc);
 
     // Painted Volumetric FBM Cloud Sea
@@ -126,18 +126,19 @@ const SKY_FRAGMENT_SHADER = /* glsl */ `
       float horizonFade = smoothstep(0.02, 0.24, dir.y);
       cloudDensity *= horizonFade;
 
-      float lightSample = fbm(cloudUv + wind + normalize(uSunDir.xz) * 0.14);
-      float cloudLight = clamp((baseN - lightSample) * 2.4 + 0.58 + pow(sunDot, 3.0) * 0.45, 0.0, 1.25);
+      vec2 sunXZ = length(uSunDir.xz) > 0.001 ? normalize(uSunDir.xz) : vec2(1.0, 0.0);
+      float lightSample = fbm(cloudUv + wind + sunXZ * 0.14);
+      float cloudLight = clamp((baseN - lightSample) * 2.4 + 0.58 + pow(sunDot, 3.0) * 0.42, 0.0, 1.2);
       vec3 cloudCol = mix(uCloudShadowColor, uCloudLitColor, clamp(cloudLight, 0.0, 1.0));
-      cloudCol += uSunColor * pow(sunDot, 6.0) * 0.32;
+      cloudCol += uSunColor * pow(sunDot, 6.0) * 0.30;
 
       sky = mix(sky, cloudCol, cloudDensity * (0.90 - uNightMix * 0.28));
     }
 
     float horizonGlow = exp(-abs(dir.y) * 9.5);
-    sky = mix(sky, uHorizonColor * (1.08 - uNightMix * 0.05), horizonGlow * 0.52);
+    sky = mix(sky, uHorizonColor * (1.06 - uNightMix * 0.05), horizonGlow * 0.50);
 
-    gl_FragColor = vec4(sky, 1.0);
+    gl_FragColor = vec4(clamp(sky, vec3(0.0), vec3(3.5)), 1.0);
   }
 `;
 
@@ -284,7 +285,7 @@ const TERRAIN_FRAGMENT_SHADER = /* glsl */ `
     float fog = smoothstep(uFogNear, uFogFar, vDist);
     col = mix(col, uFogColor, fog);
 
-    gl_FragColor = vec4(col, 1.0);
+    gl_FragColor = vec4(clamp(col, vec3(0.0), vec3(2.0)), 1.0);
   }
 `;
 
@@ -369,7 +370,7 @@ const RollingAnimeTerrain: React.FC<{ mood: MeadowMood; sunDir: THREE.Vector3 }>
 };
 
 // ==============================================================================
-// 3. ADAPTIVE VELVET GRASS SEA (45,000 Desktop / 18,000 Mobile · 1 Draw Call!)
+// 3. ADAPTIVE VELVET GRASS SEA (45,000 Desktop / 18,000 Mobile · NaN-Safe!)
 // ==============================================================================
 const GRASS_VERTEX_SHADER = /* glsl */ `
   uniform float uTime;
@@ -491,9 +492,11 @@ const GRASS_FRAGMENT_SHADER = /* glsl */ `
     float waveCrest = smoothstep(0.42, 0.92, vWindWave) * smoothstep(0.22, 1.0, vHeight);
     col = mix(col, uSunHighlight, waveCrest * 0.44);
 
-    vec3 viewDir = normalize(vWorldPos - cameraPosition);
-    float backlit = pow(max(dot(viewDir, normalize(uSunDir)), 0.0), 3.0);
-    col += uSunHighlight * backlit * vHeight * 0.26;
+    vec3 viewVec = vWorldPos - cameraPosition;
+    vec3 viewDir = length(viewVec) > 0.001 ? normalize(viewVec) : vec3(0.0, 0.0, 1.0);
+    float backlitDot = max(dot(viewDir, normalize(uSunDir)), 0.0001);
+    float backlit = pow(backlitDot, 3.0);
+    col += uSunHighlight * backlit * vHeight * 0.25;
 
     float cs = cloudShadow(vWorldPos.xz, uTime);
     col = mix(col * uShadowTint, col, mix(0.48, 1.0, cs));
@@ -501,7 +504,7 @@ const GRASS_FRAGMENT_SHADER = /* glsl */ `
     float fog = smoothstep(uFogNear, uFogFar, vDist);
     col = mix(col, uFogColor, fog);
 
-    gl_FragColor = vec4(col, 1.0);
+    gl_FragColor = vec4(clamp(col, vec3(0.0), vec3(2.2)), 1.0);
   }
 `;
 
@@ -663,8 +666,8 @@ const DistantMountains: React.FC<{ mood: MeadowMood }> = ({ mood }) => {
         const x = Math.cos(a) * radius;
         const z = Math.sin(a) * radius;
         const ridge =
-          Math.pow(0.5 + 0.5 * Math.sin(a * 5.0 + seedPhase), 1.6) * peakH * 0.65 +
-          Math.pow(0.5 + 0.5 * Math.cos(a * 9.0 - seedPhase * 1.4), 1.8) * peakH * 0.45 +
+          Math.pow(Math.max(0.0001, 0.5 + 0.5 * Math.sin(a * 5.0 + seedPhase)), 1.6) * peakH * 0.65 +
+          Math.pow(Math.max(0.0001, 0.5 + 0.5 * Math.cos(a * 9.0 - seedPhase * 1.4)), 1.8) * peakH * 0.45 +
           Math.sin(a * 17.0 + seedPhase * 2.0) * peakH * 0.12;
         const frontDip = 0.65 + 0.35 * THREE.MathUtils.smoothstep(-Math.sin(a), -0.8, 0.6);
         positions.push(x, baseH - 6.0, z);
@@ -702,7 +705,7 @@ const DistantMountains: React.FC<{ mood: MeadowMood }> = ({ mood }) => {
 };
 
 // ==============================================================================
-// 5. GENSHIN / ZELDA FLOWING WIND TRAILS (Fixed Curved Path + Traveling Head & Fading Tail!)
+// 5. GENSHIN / ZELDA FLOWING WIND TRAILS (100% NaN-Free! Luminous Head + Silky Tail!)
 // ==============================================================================
 const WIND_TRAIL_VERTEX_SHADER = /* glsl */ `
   varying vec2 vUv;
@@ -722,37 +725,37 @@ const WIND_TRAIL_FRAGMENT_SHADER = /* glsl */ `
   varying vec2 vUv;
 
   void main() {
-    // Progress moves cleanly from -0.35 to 1.35 along the curve so the trail enters & vanishes smoothly
     float cycle = fract(uTime * uSpeed + uPhase);
-    float head = mix(-0.15, 1.38, cycle);
-    float tailLen = 0.42;
+    float head = mix(-0.12, 1.42, cycle);
+    float tailLen = 0.48;
 
-    // Mask behind head with soft fading tail, sharp slightly tapered luminous nose at head!
     float distBehindHead = head - vUv.x;
-    float inTrail = step(0.0, distBehindHead) * step(distBehindHead, tailLen);
-    float tailFade = pow(clamp(1.0 - distBehindHead / tailLen, 0.0, 1.0), 1.85);
-    float headTip = smoothstep(0.0, 0.045, distBehindHead);
+    if (distBehindHead <= 0.0 || distBehindHead >= tailLen) discard;
 
-    // Taper smoothly at path start/end so it never pops in/out
-    float pathEnds = smoothstep(0.0, 0.12, vUv.x) * smoothstep(1.0, 0.85, vUv.x);
+    // 100% NaN-safe smooth fade from bright wind head to vanishing silk tail
+    float t = clamp(1.0 - distBehindHead / tailLen, 0.0, 1.0);
+    float tailFade = t * t;
+    float headTip = smoothstep(0.0, 0.055, distBehindHead);
+    float pathEnds = smoothstep(0.0, 0.10, vUv.x) * smoothstep(1.0, 0.86, vUv.x);
 
-    // Soft cross-ribbon edge feathering (vUv.y around tube/ribbon width)
-    float crossFade = sin(vUv.y * 3.14159265);
-    float alpha = inTrail * tailFade * headTip * pathEnds * pow(crossFade, 0.7) * uMaxOpacity;
+    // 100% NaN-safe cross-ribbon edge softness (zero pow() on sin!)
+    float edgeDist = 1.0 - abs(vUv.y * 2.0 - 1.0);
+    float crossFade = smoothstep(0.0, 0.65, edgeDist);
 
-    if (alpha < 0.005) discard;
+    float alpha = clamp(tailFade * headTip * pathEnds * crossFade * uMaxOpacity, 0.0, 1.0);
+    if (alpha < 0.008) discard;
 
-    // Subtle brighter head highlight
-    vec3 col = uColor * (1.0 + smoothstep(0.14, 0.0, distBehindHead) * 0.45);
+    // Crisp luminous wind head glow
+    float headBoost = smoothstep(0.18, 0.0, distBehindHead) * 0.45;
+    vec3 col = clamp(uColor * (1.0 + headBoost), vec3(0.0), vec3(1.65));
     gl_FragColor = vec4(col, alpha);
   }
 `;
 
 /**
- * Builds a flat-ribbon tapered mesh along a 3D CatmullRomCurve3 (uv.x = 0..1 along length, uv.y = 0..1 across width)
- * with graceful Genshin/Zelda curling loop at the tail end!
+ * Builds a tilted 3D silk wind ribbon (angled 42 deg around tangent so it's clearly visible from every angle!).
  */
-function buildWindRibbonGeometry(points: THREE.Vector3[], width = 0.085, segments = 64): THREE.BufferGeometry {
+function buildWindRibbonGeometry(points: THREE.Vector3[], width = 0.16, segments = 64): THREE.BufferGeometry {
   const curve = new THREE.CatmullRomCurve3(points);
   const positions: number[] = [];
   const uvs: number[] = [];
@@ -763,11 +766,14 @@ function buildWindRibbonGeometry(points: THREE.Vector3[], width = 0.085, segment
     const t = i / segments;
     const p = curve.getPoint(t);
     const tangent = curve.getTangent(t).normalize();
-    const side = new THREE.Vector3().crossVectors(tangent, up);
-    if (side.lengthSq() < 0.001) side.set(1, 0, 0);
-    side.normalize();
-    // Taper width softly toward both ends
-    const taper = Math.sin(t * Math.PI) * 0.75 + 0.25;
+    const horiz = new THREE.Vector3().crossVectors(tangent, up);
+    if (horiz.lengthSq() < 0.001) horiz.set(1, 0, 0);
+    horiz.normalize();
+    const vert = new THREE.Vector3().crossVectors(horiz, tangent).normalize();
+    // Tilt ribbon 42 deg between horizontal & vertical so it never disappears edge-on!
+    const side = horiz.multiplyScalar(0.72).add(vert.multiplyScalar(0.69)).normalize();
+
+    const taper = Math.sin(t * Math.PI) * 0.72 + 0.28;
     const halfW = width * 0.5 * taper;
 
     positions.push(p.x - side.x * halfW, p.y - side.y * halfW, p.z - side.z * halfW);
@@ -791,14 +797,17 @@ const WindRibbons: React.FC<{ mood: MeadowMood }> = ({ mood }) => {
   const matsRef = useRef<(THREE.ShaderMaterial | null)[]>([]);
 
   const trails = useMemo(() => {
-    // 6 gracefully swooping wind arcs with subtle upward curling flourish at the end (no rigid translation!)
+    // 9 lush foreground & midground swooping wind ribbons sweeping right across the green meadow!
     const configs = [
-      { origin: [-9, 2.4, 5], dir: [1, 0.28], len: 13, curl: 0.7, width: 0.075, speed: 0.20, phase: 0.0 },
-      { origin: [-11, 3.8, -5], dir: [0.95, 0.35], len: 15, curl: 0.9, width: 0.085, speed: 0.17, phase: 0.28 },
-      { origin: [1, 2.0, 6.5], dir: [0.9, 0.32], len: 11, curl: 0.65, width: 0.07, speed: 0.23, phase: 0.54 },
-      { origin: [-4, 5.2, -9], dir: [0.96, 0.22], len: 16, curl: 1.0, width: 0.09, speed: 0.16, phase: 0.72 },
-      { origin: [-14, 1.8, 1.5], dir: [0.92, 0.4], len: 12, curl: 0.6, width: 0.07, speed: 0.21, phase: 0.14 },
-      { origin: [4, 4.4, -3], dir: [0.88, 0.38], len: 13, curl: 0.85, width: 0.08, speed: 0.19, phase: 0.86 },
+      { origin: [-7.5, 1.35, 6.2], dir: [0.95, 0.22], len: 13.5, curl: 0.75, width: 0.16, speed: 0.23, phase: 0.00 },
+      { origin: [-9.5, 2.25, 2.8], dir: [0.94, 0.30], len: 14.5, curl: 0.85, width: 0.18, speed: 0.19, phase: 0.22 },
+      { origin: [-2.0, 1.15, 7.6], dir: [0.92, 0.26], len: 11.5, curl: 0.65, width: 0.15, speed: 0.25, phase: 0.46 },
+      { origin: [-11.5, 3.3, -2.5], dir: [0.95, 0.32], len: 16.0, curl: 0.95, width: 0.19, speed: 0.17, phase: 0.68 },
+      { origin: [1.5, 1.65, 5.2], dir: [0.90, 0.34], len: 12.0, curl: 0.72, width: 0.16, speed: 0.22, phase: 0.84 },
+      { origin: [-5.5, 4.2, -6.5], dir: [0.96, 0.24], len: 16.5, curl: 1.0, width: 0.19, speed: 0.16, phase: 0.34 },
+      { origin: [-13.0, 1.6, 4.5], dir: [0.92, 0.36], len: 13.0, curl: 0.70, width: 0.16, speed: 0.21, phase: 0.12 },
+      { origin: [3.2, 2.8, 1.2], dir: [0.89, 0.38], len: 12.5, curl: 0.82, width: 0.17, speed: 0.20, phase: 0.59 },
+      { origin: [-3.5, 1.9, 8.8], dir: [0.96, 0.18], len: 11.0, curl: 0.62, width: 0.14, speed: 0.24, phase: 0.92 },
     ];
 
     return configs.map((cfg, idx) => {
@@ -806,18 +815,18 @@ const WindRibbons: React.FC<{ mood: MeadowMood }> = ({ mood }) => {
       const [ox, oy, oz] = cfg.origin;
       const dx = cfg.dir[0];
       const dz = cfg.dir[1];
-      const steps = 14;
+      const steps = 16;
       for (let k = 0; k <= steps; k++) {
         const t = k / steps;
         let x = ox + dx * t * cfg.len;
-        let z = oz + dz * t * cfg.len + Math.sin(t * Math.PI * 1.5 + idx) * 0.9;
-        let y = oy + Math.sin(t * Math.PI) * 0.85 + Math.cos(t * Math.PI * 2.0) * 0.22;
-        // Signature Zelda/Genshin gentle curling loop flourish near the tail tip (t > 0.74)
-        if (t > 0.74) {
-          const ct = (t - 0.74) / 0.26;
-          const ang = ct * Math.PI * 1.65;
-          y += Math.sin(ang) * cfg.curl * 0.65 + ct * 0.35;
-          x += (Math.cos(ang) - 1.0) * cfg.curl * 0.55;
+        let z = oz + dz * t * cfg.len + Math.sin(t * Math.PI * 1.4 + idx) * 0.85;
+        let y = oy + Math.sin(t * Math.PI) * 0.78 + Math.cos(t * Math.PI * 2.0) * 0.18;
+        // Graceful curling wind swirl flourish near the end!
+        if (t > 0.72) {
+          const ct = (t - 0.72) / 0.28;
+          const ang = ct * Math.PI * 1.75;
+          y += Math.sin(ang) * cfg.curl * 0.62 + ct * 0.32;
+          x += (Math.cos(ang) - 1.0) * cfg.curl * 0.52;
         }
         pts.push(new THREE.Vector3(x, y, z));
       }
@@ -830,10 +839,15 @@ const WindRibbons: React.FC<{ mood: MeadowMood }> = ({ mood }) => {
   }, []);
 
   const colorVec = useMemo(
-    () => (mood === 'night' ? new THREE.Color('#B5DAFF') : new THREE.Color('#FFFFFF')),
+    () =>
+      mood === 'night'
+        ? new THREE.Color('#C4E2FF')
+        : mood === 'golden'
+          ? new THREE.Color('#FFF4D6')
+          : new THREE.Color('#FFFFFF'),
     [mood],
   );
-  const maxOpacity = mood === 'night' ? 0.28 : 0.46;
+  const maxOpacity = mood === 'night' ? 0.54 : 0.78;
 
   useEffect(() => {
     matsRef.current.forEach((m) => {
@@ -878,10 +892,13 @@ const WindRibbons: React.FC<{ mood: MeadowMood }> = ({ mood }) => {
   );
 };
 
+// ==============================================================================
+// 6. LUMINOUS SKY LIGHT MOTES & NIGHT FIREFLIES
+// ==============================================================================
 const LuminousLightMotes: React.FC<{ mood: MeadowMood }> = ({ mood }) => {
   const meshRef = useRef<THREE.InstancedMesh>(null);
   const dummy = useMemo(() => new THREE.Object3D(), []);
-  const count = 130;
+  const count = 110;
 
   const motes = useMemo(() => {
     let seed = 4421;
@@ -890,14 +907,14 @@ const LuminousLightMotes: React.FC<{ mood: MeadowMood }> = ({ mood }) => {
       return (seed - 1) / 2147483646;
     };
     return Array.from({ length: count }).map(() => {
-      const r = 2.8 + rand() * 21.0;
+      const r = 3.2 + rand() * 21.0;
       const a = rand() * Math.PI * 2;
       return {
         x: Math.cos(a) * r,
         z: Math.sin(a) * r,
         speed: 0.22 + rand() * 0.42,
         phase: rand() * Math.PI * 2,
-        size: 0.036 + rand() * 0.05,
+        size: 0.032 + rand() * 0.042,
       };
     });
   }, []);
@@ -915,9 +932,9 @@ const LuminousLightMotes: React.FC<{ mood: MeadowMood }> = ({ mood }) => {
       const pulse = isNight
         ? 0.45 + 0.55 * Math.sin(t * 3.2 + m.phase * 4.0)
         : Math.sin((lift / 5.2) * Math.PI);
-      const y = isNight ? baseH + 0.65 + (lift * 0.65) : baseH + 0.5 + lift;
+      const y = isNight ? baseH + 0.65 + lift * 0.65 : baseH + 0.5 + lift;
       dummy.position.set(driftX, y, driftZ);
-      dummy.scale.setScalar(m.size * (isNight ? 1.25 : 1.0) * (0.35 + pulse * 0.9));
+      dummy.scale.setScalar(m.size * (isNight ? 1.25 : 0.92) * (0.35 + pulse * 0.85));
       dummy.updateMatrix();
       meshRef.current.setMatrixAt(i, dummy.matrix);
     }
@@ -925,9 +942,9 @@ const LuminousLightMotes: React.FC<{ mood: MeadowMood }> = ({ mood }) => {
   });
 
   const moteColor = useMemo(() => {
-    if (mood === 'night') return new THREE.Color(2.9, 2.35, 0.75); // Warm firefly gold!
-    if (mood === 'golden') return new THREE.Color(2.4, 1.85, 0.9);
-    return new THREE.Color(2.2, 2.1, 1.5);
+    if (mood === 'night') return new THREE.Color(2.6, 2.1, 0.7);
+    if (mood === 'golden') return new THREE.Color(2.1, 1.65, 0.85);
+    return new THREE.Color(1.9, 1.85, 1.4);
   }, [mood]);
 
   return (
@@ -939,7 +956,7 @@ const LuminousLightMotes: React.FC<{ mood: MeadowMood }> = ({ mood }) => {
 };
 
 // ==============================================================================
-// 6. SWAYING WILDFLOWERS & CHIMNEY SMOKE
+// 7. SWAYING WILDFLOWERS & CHIMNEY SMOKE
 // ==============================================================================
 const SwayingWildflowers: React.FC<{ isMobile: boolean }> = ({ isMobile }) => {
   const meshRef = useRef<THREE.InstancedMesh>(null);
@@ -969,7 +986,7 @@ const SwayingWildflowers: React.FC<{ isMobile: boolean }> = ({ isMobile }) => {
         x,
         y: terrainHeight(x, z) + 0.44 + rand() * 0.24,
         z,
-        s: 0.055 + rand() * 0.045,
+        s: 0.052 + rand() * 0.042,
         phase: rand() * Math.PI * 2,
         color: palette[Math.floor(rand() * palette.length)],
       });
@@ -1039,7 +1056,7 @@ const ChimneySmoke: React.FC = () => {
 };
 
 // ==============================================================================
-// 7. HERO BLENDER COTTAGE (Non-clickable so orbiting NEVER accidentally navigates!)
+// 8. HERO BLENDER COTTAGE (Zero Door/Window Z-Fighting!)
 // ==============================================================================
 const HeroCottageModel: React.FC<{ mood: MeadowMood }> = ({ mood }) => {
   const url = useMemo(() => getModelUrl('lovory_cottage.glb'), []);
@@ -1052,6 +1069,26 @@ const HeroCottageModel: React.FC<{ mood: MeadowMood }> = ({ mood }) => {
         const m = obj as THREE.Mesh;
         m.castShadow = true;
         m.receiveShadow = true;
+
+        // Eliminate ALL Z-fighting on overlapping door/window meshes!
+        if (m.name === 'Door_Panel') {
+          m.position.z += 0.028;
+        } else if (m.name === 'Door_Window') {
+          m.position.z += 0.048;
+        } else if (m.name === 'Door_Knob') {
+          m.position.z += 0.03;
+        } else if (m.name.endsWith('_Glow') && m.name.startsWith('Win_')) {
+          m.position.z += 0.018;
+        } else if ((m.name.endsWith('_MulV') || m.name.endsWith('_MulH')) && m.name.startsWith('Win_')) {
+          m.position.z += 0.028;
+        } else if (m.name === 'Dormer_Win_Glow') {
+          m.position.z += 0.025;
+        } else if (m.name === 'Dormer_Win_MulV' || m.name === 'Dormer_Win_MulH') {
+          m.position.z += 0.038;
+        } else if (m.name === 'Attic_Round_Glow') {
+          m.position.x += 0.025;
+        }
+
         if (m.material) {
           const mats = Array.isArray(m.material) ? m.material : [m.material];
           const upgraded = mats.map((orig) => {
@@ -1059,6 +1096,11 @@ const HeroCottageModel: React.FC<{ mood: MeadowMood }> = ({ mood }) => {
             if (mat.name?.startsWith('Foliage_')) {
               mat.roughness = 0.94;
               mat.metalness = 0.0;
+            }
+            if (mat.name?.startsWith('Window_WarmGlow') || mat.name?.startsWith('Door_HoneyOak')) {
+              mat.polygonOffset = true;
+              mat.polygonOffsetFactor = -2;
+              mat.polygonOffsetUnits = -2;
             }
             return mat;
           });
@@ -1069,7 +1111,6 @@ const HeroCottageModel: React.FC<{ mood: MeadowMood }> = ({ mood }) => {
     return c;
   }, [scene]);
 
-  // Dynamically intensify warm window & lantern Bloom glow at night!
   useEffect(() => {
     const isNight = mood === 'night';
     cloned.traverse((obj) => {
@@ -1080,11 +1121,11 @@ const HeroCottageModel: React.FC<{ mood: MeadowMood }> = ({ mood }) => {
         const mat = raw as THREE.MeshStandardMaterial;
         if (mat.name?.startsWith('Window_WarmGlow')) {
           mat.emissive = new THREE.Color(isNight ? '#FFB64D' : '#FFC66D');
-          mat.emissiveIntensity = isNight ? 2.85 : 1.75;
+          mat.emissiveIntensity = isNight ? 2.6 : 1.55;
           mat.toneMapped = false;
         } else if (mat.name?.startsWith('Lantern_Glow')) {
           mat.emissive = new THREE.Color('#FFC85E');
-          mat.emissiveIntensity = isNight ? 3.8 : 2.4;
+          mat.emissiveIntensity = isNight ? 3.4 : 2.2;
           mat.toneMapped = false;
         }
       });
@@ -1157,7 +1198,7 @@ export const MeadowHomeScene: React.FC<MeadowHomeSceneProps> = ({ mood }) => {
       <Canvas
         shadows
         dpr={isMobile ? [1, 1.5] : [1, 2]}
-        camera={{ position: [7.6, 3.8, 12.2], fov: 39, near: 0.2, far: 180 }}
+        camera={{ position: [7.6, 3.8, 12.2], fov: 39, near: 0.5, far: 180 }}
         gl={{
           antialias: true,
           powerPreference: 'high-performance',
@@ -1211,11 +1252,11 @@ export const MeadowHomeScene: React.FC<MeadowHomeSceneProps> = ({ mood }) => {
         <EffectComposer multisampling={0}>
           <Bloom
             mipmapBlur
-            luminanceThreshold={mood === 'night' ? 0.82 : 0.92}
+            luminanceThreshold={mood === 'night' ? 0.85 : 0.96}
             luminanceSmoothing={0.35}
-            intensity={mood === 'night' ? 0.88 : mood === 'golden' ? 0.68 : 0.52}
+            intensity={mood === 'night' ? 0.82 : mood === 'golden' ? 0.62 : 0.45}
           />
-          <Vignette eskil={false} offset={0.18} darkness={mood === 'night' ? 0.36 : 0.26} />
+          <Vignette eskil={false} offset={0.18} darkness={mood === 'night' ? 0.36 : 0.24} />
         </EffectComposer>
 
         <OrbitControls
