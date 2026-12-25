@@ -42,6 +42,7 @@ export function isValidObjectKey(key: string): boolean {
   return (
     key.startsWith('uploads/') ||
     key.startsWith('avatars/') ||
+    key.startsWith('assets/') ||
     key.startsWith('healthcheck/')
   );
 }
@@ -133,6 +134,34 @@ export async function signGetUrl(
   return client.signatureUrl(objectKey, {
     method: 'GET',
     expires: expiresSeconds,
+  });
+}
+
+export async function objectExists(objectKey: string): Promise<boolean> {
+  if (!isValidObjectKey(objectKey)) return false;
+  try {
+    const client = getClient();
+    await client.head(objectKey);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function putAssetBuffer(
+  objectKey: string,
+  buffer: Buffer,
+  contentType: string,
+): Promise<void> {
+  if (!isValidObjectKey(objectKey)) {
+    throw new Error(`非法对象路径: ${objectKey}`);
+  }
+  const client = getClient();
+  await client.put(objectKey, buffer, {
+    headers: {
+      'Content-Type': contentType,
+      'Cache-Control': 'public, max-age=86400',
+    },
   });
 }
 

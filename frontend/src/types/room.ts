@@ -6,11 +6,32 @@ export type StickerStyle = 'diecut' | 'acrylic' | 'polaroid';
 
 export type SurfaceZone = 'back-wall' | 'left-wall' | 'desk' | 'shelf' | 'floor';
 
+export type AppView = 'landing' | 'lobby' | 'house' | 'room';
+
 export interface AuthUser {
   id: string;
   nickname: string;
   phoneMasked: string;
   isGuest: boolean;
+}
+
+export interface FurnitureInstance {
+  id: string;
+  catalogId: string;
+  position: [number, number, number];
+  rotation: number;
+  scale: number;
+}
+
+export interface UserAsset {
+  id: string;
+  title: string;
+  loveTarget: LoveTarget;
+  imageKey: string;
+  imageUrl: string;
+  aspectRatio: number;
+  stickerStyle: StickerStyle;
+  createdAt: number;
 }
 
 export interface RoomItem {
@@ -19,25 +40,16 @@ export interface RoomItem {
   loveTarget: LoveTarget;
   date: string;
   story: string;
-  /** Persistent OSS objectKey (or demo:xxx) stored in DB */
   imageKey?: string;
-  /** Hydrated presigned GET URL or data URL for rendering */
   imageUrl: string;
-  /** Natural width / height ratio to preserve exact physical proportions */
   aspectRatio: number;
   stickerStyle: StickerStyle;
   zone: SurfaceZone;
-  /** Local coordinates inside the chosen zone */
   position: [number, number, number];
-  /** Uniform scale multiplier */
   scale: number;
-  /** Tilt or Y-axis rotation in radians */
   rotation: number;
-  /** Persistent OSS audio objectKey */
   audioKey?: string;
-  /** Hydrated presigned GET URL or data URL for voice playback */
   audioUrl?: string;
-  /** Optional washi tape accent color for wall items */
   tapeColor?: string;
   createdAt: number;
 }
@@ -52,6 +64,7 @@ export interface RoomSummary {
   loveTarget: LoveTarget;
   themeId: RoomThemeId;
   isPublic: boolean;
+  likesCount: number;
   itemCount: number;
   createdAt: number;
 }
@@ -66,7 +79,8 @@ export interface RoomData {
   loveTarget: LoveTarget;
   themeId: RoomThemeId;
   isPublic: boolean;
-  /** Optional custom Blender-exported GLB room path */
+  likesCount?: number;
+  furniture?: FurnitureInstance[];
   customGlbUrl?: string;
   items: RoomItem[];
   createdAt: number;

@@ -59,9 +59,6 @@ async function resizeImageToBlob(file: Blob, maxSide = 960): Promise<Blob> {
   });
 }
 
-/**
- * Finds the tight alpha bounding box so transparent margins are trimmed away.
- */
 function findAlphaBounds(ctx: CanvasRenderingContext2D, w: number, h: number) {
   const data = ctx.getImageData(0, 0, w, h).data;
   let minX = w;
@@ -95,9 +92,6 @@ function findAlphaBounds(ctx: CanvasRenderingContext2D, w: number, h: number) {
   };
 }
 
-/**
- * Generates a solid silhouette canvas for drawing smooth multi-angle die-cut outlines.
- */
 function createSilhouetteCanvas(source: HTMLCanvasElement, color: string): HTMLCanvasElement {
   const c = document.createElement('canvas');
   c.width = source.width;
@@ -110,9 +104,6 @@ function createSilhouetteCanvas(source: HTMLCanvasElement, color: string): HTMLC
   return c;
 }
 
-/**
- * Applies a subtle warm lighting harmony & micro-paper texture without altering object details.
- */
 function applyWarmHarmony(
   ctx: CanvasRenderingContext2D,
   source: HTMLCanvasElement,
@@ -153,7 +144,7 @@ function estimateDataUrlBytes(dataUrl: string): number {
 }
 
 /**
- * Full non-destructive photo -> cutout -> sticker / acrylic standee / polaroid WebP pipeline.
+ * Full non-destructive photo -> Aliyun-OSS-accelerated AI cutout -> sticker / acrylic / polaroid WebP pipeline.
  */
 export async function processPhotoToSticker(
   file: Blob,
@@ -169,17 +160,20 @@ export async function processPhotoToSticker(
   let cutoutApplied = false;
 
   if (autoCutout && style !== 'polaroid') {
-    onProgress?.('正在加载本地 AI 抠图模型（首次约需几秒，之后秒开）...', 0.16);
+    onProgress?.('正在从阿里云杭州 OSS 极速加载轻量抠图模型...', 0.14);
     try {
       const { removeBackground } = await import('@imgly/background-removal');
+      const ossPublicPath = `${window.location.origin}/api/assets/bg-removal/`;
       workingBlob = await removeBackground(resizedBlob, {
+        model: 'isnet_quint8',
+        publicPath: ossPublicPath,
         progress: (key: string, current: number, total: number) => {
           if (total > 0) {
             const p = Math.min(1, current / total);
             const label = key.includes('fetch')
-              ? `正在下载本地抠图权重 (${Math.round(p * 100)}%)...`
+              ? `正在从阿里云 OSS 加速加载轻量抠图权重 (${Math.round(p * 100)}%)...`
               : `正在智能识别主体并自动抠图 (${Math.round(p * 100)}%)...`;
-            onProgress?.(label, 0.16 + p * 0.66);
+            onProgress?.(label, 0.14 + p * 0.68);
           }
         },
         output: {
@@ -199,7 +193,6 @@ export async function processPhotoToSticker(
   onProgress?.('正在生成非破坏性贴纸描边与立体质感...', 0.88);
   const img = await loadImageFromBlob(workingBlob);
 
-  // Render onto raw canvas & crop to tight subject bounds
   const rawCanvas = document.createElement('canvas');
   rawCanvas.width = img.width;
   rawCanvas.height = img.height;
@@ -226,7 +219,6 @@ export async function processPhotoToSticker(
   let outCanvas: HTMLCanvasElement;
 
   if (style === 'polaroid') {
-    // Classic warm Polaroid frame — preserves full authentic photo cleanly
     const framePad = Math.round(Math.max(sw, sh) * 0.065);
     const bottomPad = Math.round(Math.max(sw, sh) * 0.22);
     const shadowPad = 24;
@@ -248,22 +240,18 @@ export async function processPhotoToSticker(
     ctx.fill();
     ctx.restore();
 
-    // Subtle paper border
     ctx.strokeStyle = 'rgba(180, 156, 134, 0.25)';
     ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.roundRect(shadowPad, shadowPad, cardW, cardH, 12);
     ctx.stroke();
 
-    // Photo inside frame
     applyWarmHarmony(ctx, subjectCanvas, shadowPad + framePad, shadowPad + framePad, warmth);
 
-    // Subtle inner vignette border around photo
     ctx.strokeStyle = 'rgba(60, 45, 35, 0.08)';
     ctx.lineWidth = 1.5;
     ctx.strokeRect(shadowPad + framePad, shadowPad + framePad, sw, sh);
 
-    // Optional date/caption text
     if (polaroidCaption) {
       ctx.fillStyle = '#6B574B';
       const fontSize = Math.max(16, Math.round(bottomPad * 0.26));
@@ -277,7 +265,6 @@ export async function processPhotoToSticker(
       );
     }
   } else {
-    // Die-cut white border sticker OR Crystal Acrylic Standee
     const baseOutline = Math.max(10, Math.round(Math.max(sw, sh) * (0.025 + (borderSize / 100) * 0.04)));
     const shadowPad = 24;
     const pad = baseOutline + shadowPad;
@@ -291,7 +278,6 @@ export async function processPhotoToSticker(
     const outlineColor = isAcrylic ? 'rgba(244, 249, 255, 0.88)' : '#FFFDFB';
     const silhouette = createSilhouetteCanvas(subjectCanvas, outlineColor);
 
-    // Build smooth dilated outline onto an intermediate layer so we can apply a clean drop shadow
     const outlineLayer = document.createElement('canvas');
     outlineLayer.width = outCanvas.width;
     outlineLayer.height = outCanvas.height;
@@ -300,11 +286,12 @@ export async function processPhotoToSticker(
     const steps = 28;
     for (let i = 0; i < steps; i++) {
       const angle = (i / steps) * Math.PI * 2;
-      const ox = Math.cos(angle) * baseOutline;
-      const oy = Math.sin(angle) * baseOutline;
-      octx.drawImage(silhouette, pad + ox, pad + oy);
+      octx.drawImage(
+        silhouette,
+        pad + Math.cos(angle) * baseOutline,
+        pad + Math.sin(angle) * baseOutline,
+      );
     }
-    // Mid ring to guarantee zero holes even on thin stems
     const midRadius = baseOutline * 0.52;
     for (let i = 0; i < 14; i++) {
       const angle = (i / 14) * Math.PI * 2;
@@ -312,7 +299,6 @@ export async function processPhotoToSticker(
     }
     octx.drawImage(silhouette, pad, pad);
 
-    // Draw outline layer with soft natural shadow
     ctx.save();
     ctx.shadowColor = isAcrylic ? 'rgba(54, 68, 92, 0.22)' : 'rgba(66, 46, 32, 0.24)';
     ctx.shadowBlur = 18;
@@ -320,16 +306,13 @@ export async function processPhotoToSticker(
     ctx.drawImage(outlineLayer, 0, 0);
     ctx.restore();
 
-    // If acrylic, draw a crisp glossy translucent rim
     if (isAcrylic) {
       const rim = createSilhouetteCanvas(outlineLayer, 'rgba(210, 232, 255, 0.45)');
       ctx.drawImage(rim, 1.5, -1.5);
     }
 
-    // Draw original un-altered subject with gentle warmth harmony
     applyWarmHarmony(ctx, subjectCanvas, pad, pad, warmth);
 
-    // If acrylic, add subtle diagonal glossy specular reflection masked to the acrylic shape
     if (isAcrylic) {
       const glossLayer = document.createElement('canvas');
       glossLayer.width = outCanvas.width;

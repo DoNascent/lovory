@@ -1,4 +1,11 @@
-import { AuthUser, RoomData, RoomItem, RoomSummary } from '../types/room';
+import {
+  AuthUser,
+  FurnitureInstance,
+  RoomData,
+  RoomItem,
+  RoomSummary,
+  UserAsset,
+} from '../types/room';
 import {
   DEMO_STICKER_BEAR,
   DEMO_STICKER_LIGHTSTICK,
@@ -76,9 +83,6 @@ export async function dataUrlToBlob(dataUrl: string): Promise<Blob> {
   return await res.blob();
 }
 
-/**
- * Direct-to-OSS upload using backend-signed V4 presigned PUT URL (0 server bandwidth).
- */
 export async function uploadBlobToOss(
   blob: Blob,
   purpose: 'sticker' | 'audio' | 'avatar' = 'sticker',
@@ -111,7 +115,7 @@ export async function uploadBlobToOss(
   } catch (err) {
     console.error('[Lovory OSS Direct Upload Error]:', err);
     throw new Error(
-      '直传阿里云 OSS 失败：请确认 OSS 桶 rcc-lovory 已配置跨域（CORS）允许当前域名 PUT/GET。',
+      '直传阿里云 OSS 失败：请确认 OSS 桶 rcc-lovory 的跨域规则（CORS）已包含当前访问来源。',
     );
   }
 
@@ -152,6 +156,16 @@ export async function loginAsGuest(): Promise<{ token: string; user: AuthUser }>
   return res;
 }
 
+// === PERSONAL ASSET LIBRARY ===
+export async function fetchMyAssets(): Promise<UserAsset[]> {
+  const res = await apiFetch<{ assets: UserAsset[] }>('/api/assets/mine');
+  return res.assets.map((a) => ({ ...a, imageUrl: resolveMediaUrl(a.imageUrl) }));
+}
+
+export async function deleteMyAsset(assetId: string): Promise<void> {
+  await apiFetch(`/api/assets/mine/${encodeURIComponent(assetId)}`, { method: 'DELETE' });
+}
+
 // === ROOMS ===
 export async function fetchPublicRooms(): Promise<RoomSummary[]> {
   const res = await apiFetch<{ rooms: RoomSummary[] }>('/api/rooms/public');
@@ -168,12 +182,17 @@ export async function fetchRoomById(id: string): Promise<RoomData> {
   return hydrateRoomUrls(res.room);
 }
 
+export async function likeRoom(id: string): Promise<{ likesCount: number }> {
+  return apiFetch(`/api/rooms/${encodeURIComponent(id)}/like`, { method: 'POST' });
+}
+
 export async function createRoom(payload: {
   name: string;
   subtitle: string;
   loveTarget: string;
   themeId: string;
   isPublic: boolean;
+  furniture?: FurnitureInstance[];
 }): Promise<RoomData> {
   const res = await apiFetch<{ room: RoomData }>('/api/rooms', {
     method: 'POST',
@@ -184,7 +203,9 @@ export async function createRoom(payload: {
 
 export async function updateRoom(
   id: string,
-  patch: Partial<Pick<RoomData, 'name' | 'subtitle' | 'loveTarget' | 'themeId' | 'isPublic'>>,
+  patch: Partial<
+    Pick<RoomData, 'name' | 'subtitle' | 'loveTarget' | 'themeId' | 'isPublic' | 'furniture'>
+  >,
 ): Promise<RoomData> {
   const res = await apiFetch<{ room: RoomData }>(`/api/rooms/${encodeURIComponent(id)}`, {
     method: 'PATCH',

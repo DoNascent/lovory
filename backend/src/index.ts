@@ -6,10 +6,13 @@ import path from 'node:path';
 import jwt from 'jsonwebtoken';
 import { config } from './config.js';
 import {
+  DEFAULT_ROOM_FURNITURE,
+  FurnitureInstance,
   hashPhone,
   hashSensitive,
   initDatabase,
   maskPhone,
+  parseFurnitureJson,
   queryAll,
   queryOne,
   runExec,
@@ -53,6 +56,8 @@ interface RoomRow {
   theme_id: string;
   is_public: number;
   custom_glb_url: string | null;
+  furniture_json: string | null;
+  likes_count: number;
   created_at: number;
   updated_at: number;
   owner_nickname?: string;
@@ -81,17 +86,22 @@ interface ItemRow {
   updated_at: number;
 }
 
+interface AssetRow {
+  id: string;
+  owner_id: string;
+  title: string;
+  love_target: string;
+  image_key: string;
+  aspect_ratio: number;
+  sticker_style: string;
+  created_at: number;
+}
+
 const PHONE_REGEX = /^1[3-9][0-9]{9}$/;
+const SAFE_FILENAME_REGEX = /^[a-zA-Z0-9._-]+$/;
 
 function signToken(user: AuthUser): string {
-  return jwt.sign(
-    {
-      sub: user.id,
-      isGuest: user.isGuest,
-    },
-    config.jwtSecret,
-    { expiresIn: '30d' },
-  );
+  return jwt.sign({ sub: user.id, isGuest: user.isGuest }, config.jwtSecret, { expiresIn: '30d' });
 }
 
 function attachOptionalAuth(req: AuthedRequest, _res: Response, next: NextFunction): void {
@@ -138,6 +148,26 @@ function isValidStoredMediaKey(key: string): boolean {
   return key.startsWith('demo:') || isValidObjectKey(key);
 }
 
+function sanitizeFurnitureList(input: unknown): FurnitureInstance[] | null {
+  if (!Array.isArray(input)) return null;
+  const cleaned: FurnitureInstance[] = [];
+  for (const raw of input.slice(0, 40)) {
+    if (!raw || typeof raw !== 'object') continue;
+    const obj = raw as Record<string, unknown>;
+    const catalogId = String(obj.catalogId || '').trim();
+    if (!/^furn_[a-z0-9_]+$/.test(catalogId)) continue;
+    const pos = Array.isArray(obj.position) ? obj.position : [0, 0, 0];
+    cleaned.push({
+      id: String(obj.id || `f-${crypto.randomUUID().slice(0, 8)}`).slice(0, 40),
+      catalogId,
+      position: [Number(pos[0] || 0), Number(pos[1] || 0), Number(pos[2] || 0)],
+      rotation: Number(obj.rotation || 0),
+      scale: Math.max(0.5, Math.min(1.6, Number(obj.scale || 1))),
+    });
+  }
+  return cleaned;
+}
+
 async function hydrateItem(row: ItemRow) {
   let imageUrl = row.image_key;
   if (isValidObjectKey(row.image_key)) {
@@ -169,6 +199,22 @@ async function hydrateItem(row: ItemRow) {
   };
 }
 
+async function hydrateAsset(row: AssetRow) {
+  const imageUrl = isValidObjectKey(row.image_key)
+    ? await signGetUrl(row.image_key)
+    : row.image_key;
+  return {
+    id: row.id,
+    title: row.title,
+    loveTarget: row.love_target,
+    imageKey: row.image_key,
+    imageUrl,
+    aspectRatio: row.aspect_ratio,
+    stickerStyle: row.sticker_style,
+    createdAt: row.created_at,
+  };
+}
+
 async function hydrateRoom(row: RoomRow, viewerId?: string) {
   const items = queryAll<ItemRow>(
     'SELECT * FROM room_items WHERE room_id = ? ORDER BY created_at ASC',
@@ -185,6 +231,8 @@ async function hydrateRoom(row: RoomRow, viewerId?: string) {
     loveTarget: row.love_target,
     themeId: row.theme_id,
     isPublic: row.is_public === 1,
+    likesCount: Number(row.likes_count || 0),
+    furniture: parseFurnitureJson(row.furniture_json),
     customGlbUrl: row.custom_glb_url || undefined,
     items: hydratedItems,
     createdAt: row.created_at,
@@ -200,17 +248,62 @@ function ensureUserHasStarterRoom(userId: string, nickname: string): void {
   const now = Date.now();
   const roomId = `room-${crypto.randomUUID().slice(0, 8)}`;
   runExec(
-    `INSERT INTO rooms (id, owner_id, name, subtitle, love_target, theme_id, is_public, custom_glb_url, created_at, updated_at)
-     VALUES (?, ?, ?, ?, 'partner', 'cream-wood', 1, NULL, ?, ?)`,
+    `INSERT INTO rooms (id, owner_id, name, subtitle, love_target, theme_id, is_public, custom_glb_url, furniture_json, likes_count, created_at, updated_at)
+     VALUES (?, ?, ?, ?, 'partner', 'cream-wood', 1, NULL, ?, 0, ?, ?)`,
     [
       roomId,
       userId,
       `${nickname}的爱物集屋`,
       '拍下承载心意的物件，珍藏在这间只属于你的立体小屋里',
+      JSON.stringify(DEFAULT_ROOM_FURNITURE),
       now,
       now,
     ],
   );
+}
+
+function archiveToUserAssetLibrary(
+  ownerId: string,
+  title: string,
+  loveTarget: string,
+  imageKey: string,
+  aspectRatio: number,
+  stickerStyle: string,
+): void {
+  if (!isValidObjectKey(imageKey)) return;
+  const exists = queryOne<{ id: string }>(
+    'SELECT id FROM user_assets WHERE owner_id = ? AND image_key = ?',
+    [ownerId, imageKey],
+  );
+  if (exists) return;
+
+  runExec(
+    `INSERT INTO user_assets (id, owner_id, title, love_target, image_key, aspect_ratio, sticker_style, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      `asset-${crypto.randomUUID().slice(0, 10)}`,
+      ownerId,
+      title,
+      loveTarget,
+      imageKey,
+      aspectRatio,
+      stickerStyle,
+      Date.now(),
+    ],
+  );
+}
+
+function isMediaKeyReferencedAnywhere(key: string): boolean {
+  const inItems = queryOne<{ c: number }>(
+    'SELECT COUNT(*) as c FROM room_items WHERE image_key = ? OR audio_key = ?',
+    [key, key],
+  );
+  if ((inItems?.c ?? 0) > 0) return true;
+  const inAssets = queryOne<{ c: number }>(
+    'SELECT COUNT(*) as c FROM user_assets WHERE image_key = ?',
+    [key],
+  );
+  return (inAssets?.c ?? 0) > 0;
 }
 
 async function bootstrap() {
@@ -236,7 +329,53 @@ async function bootstrap() {
     });
   });
 
-  // === AUTH: SMS SEND (with strict multi-tier anti-abuse rate limits) ===
+  // === OSS-ACCELERATED STATIC ASSET REDIRECTS (0 server bandwidth in production!) ===
+  app.get('/api/assets/models/:filename', async (req: Request, res: Response) => {
+    const filename = String(req.params.filename || '');
+    if (!SAFE_FILENAME_REGEX.test(filename) || !filename.endsWith('.glb')) {
+      res.status(400).json({ error: '无效模型文件名' });
+      return;
+    }
+    try {
+      const signedUrl = await signGetUrl(`assets/models/${filename}`, 86400);
+      res.setHeader('Cache-Control', 'public, max-age=3600');
+      res.redirect(302, signedUrl);
+    } catch {
+      res.status(404).json({ error: '模型资源不存在' });
+    }
+  });
+
+  app.get('/api/assets/bg-removal/:filename', async (req: Request, res: Response) => {
+    const filename = String(req.params.filename || '');
+    if (!SAFE_FILENAME_REGEX.test(filename)) {
+      res.status(400).json({ error: '无效资源文件名' });
+      return;
+    }
+    try {
+      const signedUrl = await signGetUrl(`assets/bg-removal/${filename}`, 86400);
+      if (config.nodeEnv === 'production') {
+        // Production (aw.rcc320.com): 302 straight to Aliyun Hangzhou OSS (0 server bandwidth!)
+        res.setHeader('Cache-Control', 'public, max-age=3600');
+        res.redirect(302, signedUrl);
+        return;
+      }
+      // Local dev (localhost:5173): stream from Aliyun Hangzhou OSS so zero local CORS friction!
+      const upstream = await fetch(signedUrl);
+      if (!upstream.ok) {
+        res.status(upstream.status).end();
+        return;
+      }
+      const ct = upstream.headers.get('content-type');
+      if (ct) res.setHeader('Content-Type', ct);
+      res.setHeader('Cache-Control', 'public, max-age=86400');
+      const buf = Buffer.from(await upstream.arrayBuffer());
+      res.send(buf);
+    } catch {
+      res.status(404).json({ error: '抠图权重资源暂不可用' });
+    }
+  });
+
+  // === AUTH: SMS SEND (with strict 4-tier anti-abuse rate limits) ===
   app.post('/api/auth/sms/send', async (req: Request, res: Response) => {
     const rawPhone = String(req.body?.phone || '').trim();
     if (!PHONE_REGEX.test(rawPhone)) {
@@ -248,7 +387,6 @@ async function bootstrap() {
     const clientIp = getClientIp(req);
     const now = Date.now();
 
-    // 1. Per-phone 60s cooldown
     const recent60s = queryOne<{ c: number }>(
       'SELECT COUNT(*) as c FROM sms_challenges WHERE phone_hash = ? AND created_at > ?',
       [phoneHash, now - 60_000],
@@ -258,7 +396,6 @@ async function bootstrap() {
       return;
     }
 
-    // 2. Per-phone 5 / hour
     const recent1h = queryOne<{ c: number }>(
       'SELECT COUNT(*) as c FROM sms_challenges WHERE phone_hash = ? AND created_at > ?',
       [phoneHash, now - 3600_000],
@@ -268,7 +405,6 @@ async function bootstrap() {
       return;
     }
 
-    // 3. Per-phone 10 / day
     const recent24h = queryOne<{ c: number }>(
       'SELECT COUNT(*) as c FROM sms_challenges WHERE phone_hash = ? AND created_at > ?',
       [phoneHash, now - 86400_000],
@@ -278,7 +414,6 @@ async function bootstrap() {
       return;
     }
 
-    // 4. Per-IP 20 / hour
     const ip1h = queryOne<{ c: number }>(
       'SELECT COUNT(*) as c FROM sms_challenges WHERE client_ip = ? AND created_at > ?',
       [clientIp, now - 3600_000],
@@ -288,12 +423,11 @@ async function bootstrap() {
       return;
     }
 
-    // Generate cryptographically secure 6-digit OTP
     const code = String(crypto.randomInt(100000, 1000000));
     const salt = crypto.randomBytes(16).toString('hex');
     const codeHash = hashSensitive(code, salt);
     const challengeId = crypto.randomUUID();
-    const expiresAt = now + 5 * 60_000; // 5 minutes TTL
+    const expiresAt = now + 5 * 60_000;
 
     runExec(
       `INSERT INTO sms_challenges (id, phone_hash, code_hash, salt, client_ip, attempts, max_attempts, expires_at, used_at, created_at)
@@ -305,7 +439,6 @@ async function bootstrap() {
       await sendAliyunSmsOtp(rawPhone, code);
       res.json({ ok: true, cooldownSeconds: 60 });
     } catch {
-      // Roll back challenge on Aliyun SMS failure
       runExec('DELETE FROM sms_challenges WHERE id = ?', [challengeId]);
       res.status(502).json({ error: '验证码发送失败，请稍后重试' });
     }
@@ -359,10 +492,11 @@ async function bootstrap() {
 
     if (!valid) {
       const nextAttempts = challenge.attempts + 1;
-      runExec(
-        'UPDATE sms_challenges SET attempts = ?, used_at = ? WHERE id = ?',
-        [nextAttempts, nextAttempts >= challenge.max_attempts ? now : null, challenge.id],
-      );
+      runExec('UPDATE sms_challenges SET attempts = ?, used_at = ? WHERE id = ?', [
+        nextAttempts,
+        nextAttempts >= challenge.max_attempts ? now : null,
+        challenge.id,
+      ]);
       res.status(400).json({
         error:
           nextAttempts >= challenge.max_attempts
@@ -372,7 +506,6 @@ async function bootstrap() {
       return;
     }
 
-    // Mark OTP as one-time used immediately
     runExec('UPDATE sms_challenges SET used_at = ? WHERE id = ?', [now, challenge.id]);
 
     let userRow = queryOne<UserRow>('SELECT * FROM users WHERE phone_hash = ?', [phoneHash]);
@@ -399,12 +532,12 @@ async function bootstrap() {
     res.json({ token: signToken(user), user });
   });
 
-  // === AUTH: ONE-CLICK GUEST / JUDGE QUICK EXPERIENCE ===
+  // === AUTH: GUEST QUICK EXPERIENCE ===
   app.post('/api/auth/guest', (_req: Request, res: Response) => {
     const now = Date.now();
     const shortId = crypto.randomBytes(3).toString('hex').toUpperCase();
     const userId = `guest-${crypto.randomUUID().slice(0, 10)}`;
-    const nickname = `体验访客_${shortId}`;
+    const nickname = `体验屋主_${shortId}`;
     runExec(
       `INSERT INTO users (id, phone_hash, phone_masked, nickname, is_guest, created_at)
        VALUES (?, NULL, '游客体验', ?, 1, ?)`,
@@ -448,7 +581,33 @@ async function bootstrap() {
     }
   });
 
-  // === ROOMS: PUBLIC GALLERY ===
+  // === PERSONAL ASSET LIBRARY ("我的爱物库" — account-level reusable stickers) ===
+  app.get('/api/assets/mine', requireAuth, async (req: AuthedRequest, res: Response) => {
+    const rows = queryAll<AssetRow>(
+      'SELECT * FROM user_assets WHERE owner_id = ? ORDER BY created_at DESC LIMIT 100',
+      [req.user!.id],
+    );
+    const assets = await Promise.all(rows.map(hydrateAsset));
+    res.json({ assets });
+  });
+
+  app.delete('/api/assets/mine/:assetId', requireAuth, async (req: AuthedRequest, res: Response) => {
+    const existing = queryOne<AssetRow>(
+      'SELECT * FROM user_assets WHERE id = ? AND owner_id = ?',
+      [String(req.params.assetId), req.user!.id],
+    );
+    if (!existing) {
+      res.status(404).json({ error: '爱物素材不存在' });
+      return;
+    }
+    runExec('DELETE FROM user_assets WHERE id = ?', [existing.id]);
+    if (!isMediaKeyReferencedAnywhere(existing.image_key)) {
+      void deleteObjectBestEffort(existing.image_key);
+    }
+    res.json({ ok: true });
+  });
+
+  // === ROOMS: PUBLIC LOBBY ===
   app.get('/api/rooms/public', async (req: AuthedRequest, res: Response) => {
     const rows = queryAll<RoomRow>(
       `SELECT r.*, u.nickname as owner_nickname,
@@ -456,8 +615,8 @@ async function bootstrap() {
        FROM rooms r
        JOIN users u ON u.id = r.owner_id
        WHERE r.is_public = 1
-       ORDER BY (CASE WHEN r.owner_id = 'system-showcase' THEN 0 ELSE 1 END), r.updated_at DESC
-       LIMIT 40`,
+       ORDER BY (CASE WHEN r.owner_id = 'system-showcase' THEN 0 ELSE 1 END), r.likes_count DESC, r.updated_at DESC
+       LIMIT 60`,
     );
 
     const rooms = rows.map((r) => ({
@@ -470,6 +629,7 @@ async function bootstrap() {
       loveTarget: r.love_target,
       themeId: r.theme_id,
       isPublic: true,
+      likesCount: Number(r.likes_count || 0),
       itemCount: Number(r.item_count || 0),
       createdAt: r.created_at,
     }));
@@ -477,7 +637,7 @@ async function bootstrap() {
     res.json({ rooms });
   });
 
-  // === ROOMS: MY ROOMS ===
+  // === ROOMS: MY HOUSE (ALL USER ROOMS) ===
   app.get('/api/rooms/mine', requireAuth, async (req: AuthedRequest, res: Response) => {
     const rows = queryAll<RoomRow>(
       `SELECT r.*, u.nickname as owner_nickname,
@@ -485,7 +645,7 @@ async function bootstrap() {
        FROM rooms r
        JOIN users u ON u.id = r.owner_id
        WHERE r.owner_id = ?
-       ORDER BY r.updated_at DESC`,
+       ORDER BY r.created_at ASC`,
       [req.user!.id],
     );
 
@@ -499,6 +659,7 @@ async function bootstrap() {
       loveTarget: r.love_target,
       themeId: r.theme_id,
       isPublic: r.is_public === 1,
+      likesCount: Number(r.likes_count || 0),
       itemCount: Number(r.item_count || 0),
       createdAt: r.created_at,
     }));
@@ -506,7 +667,7 @@ async function bootstrap() {
     res.json({ rooms });
   });
 
-  // === ROOMS: GET FULL ROOM WITH HYDRATED PRESIGNED OSS URLS ===
+  // === ROOMS: GET FULL ROOM ===
   app.get('/api/rooms/:id', async (req: AuthedRequest, res: Response) => {
     try {
       const row = queryOne<RoomRow>(
@@ -533,6 +694,19 @@ async function bootstrap() {
     }
   });
 
+  // === ROOMS: SEND HEART / LIKE ===
+  app.post('/api/rooms/:id/like', (req: Request, res: Response) => {
+    const id = String(req.params.id);
+    const existing = queryOne<RoomRow>('SELECT id, is_public, likes_count FROM rooms WHERE id = ?', [id]);
+    if (!existing || existing.is_public !== 1) {
+      res.status(404).json({ error: '房间不存在或未公开' });
+      return;
+    }
+    const nextLikes = Number(existing.likes_count || 0) + 1;
+    runExec('UPDATE rooms SET likes_count = ? WHERE id = ?', [nextLikes, id]);
+    res.json({ likesCount: nextLikes });
+  });
+
   // === ROOMS: CREATE ===
   app.post('/api/rooms', requireAuth, async (req: AuthedRequest, res: Response) => {
     const now = Date.now();
@@ -542,22 +716,22 @@ async function bootstrap() {
     const loveTarget = String(req.body?.loveTarget || 'partner');
     const themeId = String(req.body?.themeId || 'cream-wood');
     const isPublic = req.body?.isPublic === false ? 0 : 1;
+    const furniture = sanitizeFurnitureList(req.body?.furniture) || DEFAULT_ROOM_FURNITURE;
 
     runExec(
-      `INSERT INTO rooms (id, owner_id, name, subtitle, love_target, theme_id, is_public, custom_glb_url, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)`,
-      [id, req.user!.id, name, subtitle, loveTarget, themeId, isPublic, now, now],
+      `INSERT INTO rooms (id, owner_id, name, subtitle, love_target, theme_id, is_public, custom_glb_url, furniture_json, likes_count, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?, 0, ?, ?)`,
+      [id, req.user!.id, name, subtitle, loveTarget, themeId, isPublic, JSON.stringify(furniture), now, now],
     );
 
     const row = queryOne<RoomRow>(
       `SELECT r.*, u.nickname as owner_nickname FROM rooms r JOIN users u ON u.id = r.owner_id WHERE r.id = ?`,
       [id],
     )!;
-    const room = await hydrateRoom(row, req.user!.id);
-    res.status(201).json({ room });
+    res.status(201).json({ room: await hydrateRoom(row, req.user!.id) });
   });
 
-  // === ROOMS: UPDATE ===
+  // === ROOMS: UPDATE (including modular furniture layout!) ===
   app.patch('/api/rooms/:id', requireAuth, async (req: AuthedRequest, res: Response) => {
     const existing = queryOne<RoomRow>('SELECT * FROM rooms WHERE id = ?', [String(req.params.id)]);
     if (!existing) {
@@ -583,10 +757,12 @@ async function bootstrap() {
       typeof req.body?.themeId === 'string' ? req.body.themeId : existing.theme_id;
     const isPublic =
       typeof req.body?.isPublic === 'boolean' ? (req.body.isPublic ? 1 : 0) : existing.is_public;
+    const nextFurniture = sanitizeFurnitureList(req.body?.furniture);
+    const furnitureJson = nextFurniture ? JSON.stringify(nextFurniture) : existing.furniture_json;
 
     runExec(
-      `UPDATE rooms SET name = ?, subtitle = ?, love_target = ?, theme_id = ?, is_public = ?, updated_at = ? WHERE id = ?`,
-      [name, subtitle, loveTarget, themeId, isPublic, Date.now(), existing.id],
+      `UPDATE rooms SET name = ?, subtitle = ?, love_target = ?, theme_id = ?, is_public = ?, furniture_json = ?, updated_at = ? WHERE id = ?`,
+      [name, subtitle, loveTarget, themeId, isPublic, furnitureJson, Date.now(), existing.id],
     );
 
     const updated = queryOne<RoomRow>(
@@ -615,13 +791,17 @@ async function bootstrap() {
     runExec('DELETE FROM rooms WHERE id = ?', [existing.id]);
 
     for (const it of items) {
-      if (it.image_key) void deleteObjectBestEffort(it.image_key);
-      if (it.audio_key) void deleteObjectBestEffort(it.audio_key);
+      if (it.image_key && !isMediaKeyReferencedAnywhere(it.image_key)) {
+        void deleteObjectBestEffort(it.image_key);
+      }
+      if (it.audio_key && !isMediaKeyReferencedAnywhere(it.audio_key)) {
+        void deleteObjectBestEffort(it.audio_key);
+      }
     }
     res.json({ ok: true });
   });
 
-  // === ITEMS: CREATE ===
+  // === ITEMS: CREATE (also archives automatically into Personal Asset Library!) ===
   app.post('/api/rooms/:id/items', requireAuth, async (req: AuthedRequest, res: Response) => {
     const room = queryOne<RoomRow>('SELECT * FROM rooms WHERE id = ?', [String(req.params.id)]);
     if (!room) {
@@ -647,6 +827,10 @@ async function bootstrap() {
     const now = Date.now();
     const itemId = `item-${crypto.randomUUID().slice(0, 10)}`;
     const pos = Array.isArray(req.body?.position) ? req.body.position : [0, 0, 0];
+    const title = String(req.body?.title || '珍藏物件').trim().slice(0, 40);
+    const loveTarget = String(req.body?.loveTarget || 'partner');
+    const aspectRatio = Number(req.body?.aspectRatio || 1);
+    const stickerStyle = String(req.body?.stickerStyle || 'diecut');
 
     runExec(
       `INSERT INTO room_items (
@@ -657,14 +841,14 @@ async function bootstrap() {
       [
         itemId,
         room.id,
-        String(req.body?.title || '珍藏物件').trim().slice(0, 40),
-        String(req.body?.loveTarget || 'partner'),
+        title,
+        loveTarget,
         String(req.body?.date || new Date().toISOString().slice(0, 10)).slice(0, 20),
         String(req.body?.story || '').trim().slice(0, 1000),
         imageKey,
         audioKey,
-        Number(req.body?.aspectRatio || 1),
-        String(req.body?.stickerStyle || 'diecut'),
+        aspectRatio,
+        stickerStyle,
         String(req.body?.zone || 'desk'),
         Number(pos[0] || 0),
         Number(pos[1] || 0),
@@ -677,6 +861,9 @@ async function bootstrap() {
       ],
     );
     runExec('UPDATE rooms SET updated_at = ? WHERE id = ?', [now, room.id]);
+
+    // Archive into account-level Personal Asset Library so user can reuse across rooms in 0s!
+    archiveToUserAssetLibrary(req.user!.id, title, loveTarget, imageKey, aspectRatio, stickerStyle);
 
     const created = queryOne<ItemRow>('SELECT * FROM room_items WHERE id = ?', [itemId])!;
     res.status(201).json({ item: await hydrateItem(created) });
@@ -747,7 +934,7 @@ async function bootstrap() {
     res.json({ item: await hydrateItem(updated) });
   });
 
-  // === ITEMS: DELETE ===
+  // === ITEMS: DELETE (keeps asset in user's Personal Asset Library so it's never accidentally lost!) ===
   app.delete('/api/rooms/:id/items/:itemId', requireAuth, async (req: AuthedRequest, res: Response) => {
     const room = queryOne<RoomRow>('SELECT * FROM rooms WHERE id = ?', [String(req.params.id)]);
     if (!room) {
@@ -769,8 +956,12 @@ async function bootstrap() {
 
     runExec('DELETE FROM room_items WHERE id = ?', [existing.id]);
     runExec('UPDATE rooms SET updated_at = ? WHERE id = ?', [Date.now(), room.id]);
-    if (existing.image_key) void deleteObjectBestEffort(existing.image_key);
-    if (existing.audio_key) void deleteObjectBestEffort(existing.audio_key);
+    if (existing.image_key && !isMediaKeyReferencedAnywhere(existing.image_key)) {
+      void deleteObjectBestEffort(existing.image_key);
+    }
+    if (existing.audio_key && !isMediaKeyReferencedAnywhere(existing.audio_key)) {
+      void deleteObjectBestEffort(existing.audio_key);
+    }
 
     res.json({ ok: true });
   });

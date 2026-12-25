@@ -5,168 +5,290 @@ import {
   OrbitControls,
   Sparkles,
   useGLTF,
+  useProgress,
 } from '@react-three/drei';
 import * as THREE from 'three';
-import { RoomData, RoomItem, SurfaceZone, ThemeConfig } from '../types/room';
+import {
+  FurnitureInstance,
+  RoomData,
+  RoomItem,
+  SurfaceZone,
+  ThemeConfig,
+} from '../types/room';
+import {
+  DEFAULT_ROOM_FURNITURE,
+  FURNITURE_BY_ID,
+  getModelUrl,
+} from '../data/furnitureCatalog';
 import { Sticker3D } from './Sticker3D';
-
-const DEFAULT_BLENDER_ROOM_URL = '/models/lovory_room.glb';
 
 interface RoomSceneProps {
   room: RoomData;
   theme: ThemeConfig;
   selectedItemId: string | null;
+  selectedFurnitureId: string | null;
   isEditMode: boolean;
+  editTab: 'furniture' | 'stickers';
+  autoRotate?: boolean;
   onSelectItem: (item: RoomItem) => void;
+  onSelectFurniture?: (furn: FurnitureInstance) => void;
   onSurfacePlace?: (zone: SurfaceZone, localPos: [number, number, number]) => void;
 }
 
-/**
- * Loads the handcrafted Blender-sculpted miniature room (.glb),
- * enables full soft shadows, maps interactive click-to-place surfaces,
- * and dynamically harmonizes key room materials when switching themes!
- */
-const BlenderHeroRoom: React.FC<{
-  url: string;
-  theme: ThemeConfig;
-  isEditMode: boolean;
-  onSurfacePlace?: (zone: SurfaceZone, localPos: [number, number, number]) => void;
-}> = ({ url, theme, isEditMode, onSurfacePlace }) => {
-  const { scene } = useGLTF(url);
+function applyThemeToObject(root: THREE.Object3D, theme: ThemeConfig) {
+  const wallColor = new THREE.Color(theme.wallColor);
+  const trimColor = new THREE.Color(theme.wallAccentColor);
+  const skyColor = new THREE.Color(theme.windowSkyColor);
+  const lampColor = new THREE.Color(theme.lampColor);
+  const blushColor = new THREE.Color(theme.pillowColor);
+  const rugColor = new THREE.Color(theme.rugColor);
+  const corkColor = new THREE.Color(theme.corkColor);
 
-  // Clone scene once per URL so multiple renders never mutate shared cached materials unexpectedly
-  const clonedScene = useMemo(() => scene.clone(true), [scene]);
+  root.traverse((obj) => {
+    if (!(obj as THREE.Mesh).isMesh) return;
+    const mesh = obj as THREE.Mesh;
+    const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
 
-  // Enable shadows and clone materials so theme tinting works smoothly
-  useEffect(() => {
-    clonedScene.traverse((obj) => {
-      if ((obj as THREE.Mesh).isMesh) {
-        const mesh = obj as THREE.Mesh;
-        mesh.castShadow = true;
-        mesh.receiveShadow = true;
+    mats.forEach((m) => {
+      const std = m as THREE.MeshStandardMaterial;
+      if (!std || !std.name) return;
+      const name = std.name;
 
-        if (mesh.material) {
-          const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-          const nextMats = mats.map((m) => m.clone());
-          mesh.material = Array.isArray(mesh.material) ? nextMats : nextMats[0];
-        }
+      if (name.startsWith('Wall_Cream')) {
+        std.color.copy(wallColor);
+      } else if (name.startsWith('Wall_Trim')) {
+        std.color.copy(trimColor);
+      } else if (name.startsWith('Cork_Board')) {
+        std.color.copy(corkColor);
+      } else if (name.startsWith('Fabric_Blush')) {
+        std.color.copy(blushColor);
+      } else if (name.startsWith('Fabric_Oat')) {
+        std.color.copy(rugColor);
+      } else if (name.startsWith('Window_Sky')) {
+        std.color.copy(skyColor);
+        std.emissive.copy(skyColor);
+        std.emissiveIntensity = theme.isDark ? 0.55 : 1.05;
+      } else if (name.startsWith('Lamp_Glow')) {
+        std.emissive.copy(lampColor);
+        std.emissiveIntensity = theme.isDark ? 2.4 : 1.1;
+      } else if (name.startsWith('Fairy_Glow')) {
+        std.emissive.copy(lampColor);
+        std.emissiveIntensity = theme.isDark ? 3.8 : 1.6;
       }
     });
-  }, [clonedScene]);
+  });
+}
 
-  // Dynamically harmonize Blender PBR materials with the active Lovory theme!
-  useEffect(() => {
-    const wallColor = new THREE.Color(theme.wallColor);
-    const trimColor = new THREE.Color(theme.wallAccentColor);
-    const skyColor = new THREE.Color(theme.windowSkyColor);
-    const lampColor = new THREE.Color(theme.lampColor);
-    const blushColor = new THREE.Color(theme.pillowColor);
-    const rugColor = new THREE.Color(theme.rugColor);
-    const corkColor = new THREE.Color(theme.corkColor);
-
-    clonedScene.traverse((obj) => {
-      if (!(obj as THREE.Mesh).isMesh) return;
+function cloneWithIsolatedMaterials(scene: THREE.Object3D): THREE.Object3D {
+  const clone = scene.clone(true);
+  clone.traverse((obj) => {
+    if ((obj as THREE.Mesh).isMesh) {
       const mesh = obj as THREE.Mesh;
-      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      if (mesh.material) {
+        const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+        const nextMats = mats.map((m) => m.clone());
+        mesh.material = Array.isArray(mesh.material) ? nextMats : nextMats[0];
+      }
+    }
+  });
+  return clone;
+}
 
-      mats.forEach((m) => {
-        const std = m as THREE.MeshStandardMaterial;
-        if (!std || !std.name) return;
-        const name = std.name;
+const RoomShellModel: React.FC<{
+  theme: ThemeConfig;
+  isEditMode: boolean;
+  editTab: 'furniture' | 'stickers';
+  onSurfacePlace?: (zone: SurfaceZone, localPos: [number, number, number]) => void;
+}> = ({ theme, isEditMode, editTab, onSurfacePlace }) => {
+  const shellUrl = useMemo(() => getModelUrl('room_shell.glb'), []);
+  const { scene } = useGLTF(shellUrl);
+  const cloned = useMemo(() => cloneWithIsolatedMaterials(scene), [scene]);
 
-        if (name.startsWith('Wall_Cream')) {
-          std.color.copy(wallColor);
-        } else if (name.startsWith('Wall_Trim')) {
-          std.color.copy(trimColor);
-        } else if (name.startsWith('Cork_Board')) {
-          std.color.copy(corkColor);
-        } else if (name.startsWith('Fabric_Blush')) {
-          std.color.copy(blushColor);
-        } else if (name.startsWith('Fabric_Oat')) {
-          std.color.copy(rugColor);
-        } else if (name.startsWith('Window_Sky')) {
-          std.color.copy(skyColor);
-          std.emissive.copy(skyColor);
-          std.emissiveIntensity = theme.isDark ? 0.55 : 1.05;
-        } else if (name.startsWith('Lamp_Glow')) {
-          std.emissive.copy(lampColor);
-          std.emissiveIntensity = theme.isDark ? 2.4 : 1.1;
-        } else if (name.startsWith('Fairy_Glow')) {
-          std.emissive.copy(lampColor);
-          std.emissiveIntensity = theme.isDark ? 3.8 : 1.6;
-        }
-      });
-    });
-  }, [clonedScene, theme]);
+  useEffect(() => {
+    applyThemeToObject(cloned, theme);
+  }, [cloned, theme]);
 
-  // Smart click-to-place detection on Blender mesh names in Edit Mode
-  const handleRoomClick = (e: ThreeEvent<MouseEvent>) => {
+  const handleShellClick = (e: ThreeEvent<MouseEvent>) => {
     if (!isEditMode || !onSurfacePlace) return;
     const hitName = e.object?.name || '';
     const p = e.point;
-    // Account for outer group offset [0, -1.05, 0]
     const localY = p.y + 1.05;
 
-    if (hitName.startsWith('Wall_Back') || hitName.startsWith('Cork_')) {
+    if (editTab === 'stickers') {
+      if (hitName.startsWith('Wall_Back')) {
+        e.stopPropagation();
+        onSurfacePlace('back-wall', [p.x, localY, 0]);
+      } else if (hitName.startsWith('Wall_Left') || hitName.startsWith('Left_Wainscot')) {
+        e.stopPropagation();
+        onSurfacePlace('left-wall', [p.z, localY, 0]);
+      } else if (hitName.startsWith('Floor_Plank')) {
+        e.stopPropagation();
+        onSurfacePlace('floor', [(p.x - 0.35) / 1.15, 0, (p.z - 0.55) / 1.1]);
+      }
+    } else if (editTab === 'furniture' && hitName.startsWith('Floor_Plank')) {
       e.stopPropagation();
-      onSurfacePlace('back-wall', [p.x, localY, 0]);
-    } else if (hitName.startsWith('Wall_Left') || hitName.startsWith('Left_Wainscot')) {
+      onSurfacePlace('floor', [p.x, 0, p.z]);
+    }
+  };
+
+  return <primitive object={cloned} onClick={handleShellClick} />;
+};
+
+const ModularFurniturePiece: React.FC<{
+  instance: FurnitureInstance;
+  theme: ThemeConfig;
+  isSelected: boolean;
+  isEditMode: boolean;
+  editTab: 'furniture' | 'stickers';
+  onSelectFurniture?: (furn: FurnitureInstance) => void;
+  onSurfacePlace?: (zone: SurfaceZone, localPos: [number, number, number]) => void;
+}> = ({
+  instance,
+  theme,
+  isSelected,
+  isEditMode,
+  editTab,
+  onSelectFurniture,
+  onSurfacePlace,
+}) => {
+  const catalog = FURNITURE_BY_ID[instance.catalogId];
+  const url = useMemo(
+    () => getModelUrl(catalog ? catalog.glbFile : 'furn_pouf.glb'),
+    [catalog],
+  );
+  const { scene } = useGLTF(url);
+  const cloned = useMemo(() => cloneWithIsolatedMaterials(scene), [scene]);
+
+  useEffect(() => {
+    applyThemeToObject(cloned, theme);
+  }, [cloned, theme]);
+
+  const handleClick = (e: ThreeEvent<MouseEvent>) => {
+    if (!isEditMode) return;
+
+    if (editTab === 'furniture' && onSelectFurniture) {
       e.stopPropagation();
-      onSurfacePlace('left-wall', [p.z, localY, 0]);
-    } else if (hitName.startsWith('Desk_Top')) {
-      e.stopPropagation();
-      onSurfacePlace('desk', [(p.x + 1.82) / 0.34, 0, (p.z - 0.95) / 0.72]);
-    } else if (hitName.startsWith('Wall_Shelf')) {
-      e.stopPropagation();
-      onSurfacePlace('shelf', [(p.z + 0.35) / 0.65, 0, 0]);
-    } else if (hitName.startsWith('Floor_Plank') || hitName.startsWith('Rug_')) {
-      e.stopPropagation();
-      onSurfacePlace('floor', [(p.x - 0.35) / 1.15, 0, (p.z - 0.55) / 1.1]);
+      onSelectFurniture(instance);
+      return;
+    }
+
+    if (editTab === 'stickers' && onSurfacePlace) {
+      const p = e.point;
+      const localY = p.y + 1.05;
+      if (instance.catalogId === 'furn_desk') {
+        e.stopPropagation();
+        onSurfacePlace('desk', [(p.x + 1.82) / 0.34, 0, (p.z - 0.95) / 0.72]);
+      } else if (instance.catalogId === 'furn_shelf') {
+        e.stopPropagation();
+        onSurfacePlace('shelf', [(p.z + 0.35) / 0.65, 0, 0]);
+      } else if (instance.catalogId === 'furn_corkboard') {
+        e.stopPropagation();
+        onSurfacePlace('back-wall', [p.x, localY, 0]);
+      } else if (instance.catalogId === 'furn_rug') {
+        e.stopPropagation();
+        onSurfacePlace('floor', [(p.x - 0.35) / 1.15, 0, (p.z - 0.55) / 1.1]);
+      }
     }
   };
 
   return (
-    <group onClick={handleRoomClick}>
-      <primitive object={clonedScene} />
+    <group
+      position={instance.position}
+      rotation={[0, instance.rotation, 0]}
+      scale={instance.scale}
+      onClick={handleClick}
+    >
+      <primitive object={cloned} />
 
-      {/* Warm desk mushroom lamp point light illuminating user standees */}
-      <pointLight
-        position={[-1.96, 1.24, 0.28]}
-        color={theme.lampColor}
-        intensity={theme.lampIntensity}
-        distance={5.2}
-        decay={1.8}
-      />
+      {/* Warm desk mushroom lamp follows the desk wherever the user moves it! */}
+      {instance.catalogId === 'furn_desk' && (
+        <pointLight
+          position={[-0.12, 1.24, -0.60]}
+          color={theme.lampColor}
+          intensity={theme.lampIntensity}
+          distance={5.2}
+          decay={1.8}
+        />
+      )}
 
-      {/* Soft fairy-light warm accent along the cork memory wall */}
-      <pointLight
-        position={[-0.92, 2.55, -2.05]}
-        color={theme.lampColor}
-        intensity={theme.isDark ? 1.4 : 0.45}
-        distance={3.2}
-        decay={2}
-      />
+      {/* Fairy light glow follows the cork memory board! */}
+      {instance.catalogId === 'furn_corkboard' && (
+        <pointLight
+          position={[0, 0.55, 0.3]}
+          color={theme.lampColor}
+          intensity={theme.isDark ? 1.4 : 0.45}
+          distance={3.2}
+          decay={2}
+        />
+      )}
+
+      {/* Soft selection halo in Furniture Edit Mode */}
+      {isSelected && isEditMode && editTab === 'furniture' && (
+        <mesh
+          position={[0, catalog?.category === 'wall' ? 0 : 0.04, 0]}
+          rotation={catalog?.category === 'wall' ? [0, 0, 0] : [-Math.PI / 2, 0, 0]}
+        >
+          <ringGeometry args={[0.58, 0.66, 36]} />
+          <meshBasicMaterial color="#D97B66" transparent opacity={0.85} side={THREE.DoubleSide} />
+        </mesh>
+      )}
     </group>
   );
 };
 
-useGLTF.preload(DEFAULT_BLENDER_ROOM_URL);
+const SceneLoadingCurtain: React.FC<{ isDark: boolean }> = ({ isDark }) => {
+  const { active, progress } = useProgress();
+  if (!active && progress >= 100) return null;
+
+  return (
+    <div
+      className={`pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center transition-opacity duration-500 ${
+        active ? 'opacity-100' : 'opacity-0'
+      }`}
+      style={{
+        background: isDark ? 'rgba(26, 20, 30, 0.85)' : 'rgba(248, 240, 229, 0.86)',
+        backdropFilter: 'blur(8px)',
+      }}
+    >
+      <div className="flex flex-col items-center gap-3">
+        <div className="h-10 w-10 animate-spin rounded-full border-2 border-[#D97B66]/25 border-t-[#D97B66]" />
+        <p className={`font-serif text-sm font-semibold ${isDark ? 'text-[#F8EFE6]' : 'text-[#3A2E28]'}`}>
+          正在推开爱物集屋的门… {Math.round(progress)}%
+        </p>
+        <div className="h-1.5 w-44 overflow-hidden rounded-full bg-[#D97B66]/20">
+          <div
+            className="h-full rounded-full bg-[#D97B66] transition-all duration-200"
+            style={{ width: `${Math.max(10, Math.round(progress))}%` }}
+          />
+        </div>
+      </div>
+    </div>
+  );
+};
 
 export const RoomScene: React.FC<RoomSceneProps> = ({
   room,
   theme,
   selectedItemId,
+  selectedFurnitureId,
   isEditMode,
+  editTab,
+  autoRotate = false,
   onSelectItem,
+  onSelectFurniture,
   onSurfacePlace,
 }) => {
-  const modelUrl = room.customGlbUrl || DEFAULT_BLENDER_ROOM_URL;
+  const furnitureList = room.furniture && room.furniture.length > 0 ? room.furniture : DEFAULT_ROOM_FURNITURE;
 
   return (
     <div
       className="relative h-full w-full select-none"
       style={{ background: theme.bgGradient }}
     >
+      <SceneLoadingCurtain isDark={theme.isDark} />
+
       <Canvas
         shadows
         dpr={[1, 2]}
@@ -177,11 +299,9 @@ export const RoomScene: React.FC<RoomSceneProps> = ({
           toneMappingExposure: theme.isDark ? 1.02 : 1.08,
         }}
       >
-        {/* Warm atmospheric studio lighting */}
         <ambientLight intensity={theme.ambientIntensity * 0.72} color={theme.ambientColor} />
         <hemisphereLight args={[theme.ambientColor, theme.floorColor, 0.55]} />
 
-        {/* Afternoon sun / moonlight primary shadow caster */}
         <directionalLight
           position={[6.2, 8.8, 5.0]}
           intensity={theme.sunIntensity * 1.15}
@@ -198,7 +318,6 @@ export const RoomScene: React.FC<RoomSceneProps> = ({
           shadow-bias={-0.0004}
         />
 
-        {/* Soft rim fill light from window alcove */}
         <pointLight
           position={[1.25, 2.0, -1.75]}
           color={theme.windowSkyColor}
@@ -208,27 +327,42 @@ export const RoomScene: React.FC<RoomSceneProps> = ({
         />
 
         <group position={[0, -1.05, 0]}>
+          {/* Lightweight Modular Blender Architecture Shell (272 KB) */}
           <Suspense fallback={null}>
-            <BlenderHeroRoom
-              url={modelUrl}
+            <RoomShellModel
               theme={theme}
               isEditMode={isEditMode}
+              editTab={editTab}
               onSurfacePlace={onSurfacePlace}
             />
           </Suspense>
 
-          {/* All user 2D stickers & acrylic standees inside the Blender room */}
+          {/* Movable / Rotatable Modular Official Blender Furniture */}
+          {furnitureList.map((furn) => (
+            <Suspense key={furn.id} fallback={null}>
+              <ModularFurniturePiece
+                instance={furn}
+                theme={theme}
+                isSelected={furn.id === selectedFurnitureId}
+                isEditMode={isEditMode}
+                editTab={editTab}
+                onSelectFurniture={onSelectFurniture}
+                onSurfacePlace={onSurfacePlace}
+              />
+            </Suspense>
+          ))}
+
+          {/* User Uploaded Non-Destructive 2D Stickers & Acrylic Standees */}
           {room.items.map((item) => (
             <Sticker3D
               key={item.id}
               item={item}
-              isSelected={item.id === selectedItemId}
+              isSelected={item.id === selectedItemId && editTab === 'stickers'}
               isEditMode={isEditMode}
               onSelect={onSelectItem}
             />
           ))}
 
-          {/* Floating warm sunlit dust motes */}
           <Sparkles
             count={36}
             scale={[4.2, 2.8, 4.2]}
@@ -249,12 +383,13 @@ export const RoomScene: React.FC<RoomSceneProps> = ({
           />
         </group>
 
-        {/* Smooth desktop left-drag + mobile single-finger orbit & pinch-zoom */}
         <OrbitControls
           makeDefault
           enableDamping
           dampingFactor={0.07}
           enablePan={false}
+          autoRotate={autoRotate}
+          autoRotateSpeed={0.6}
           minDistance={3.6}
           maxDistance={11.0}
           minPolarAngle={Math.PI / 6}

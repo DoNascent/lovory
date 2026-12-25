@@ -4,6 +4,31 @@ import crypto from 'node:crypto';
 import initSqlJs, { Database } from 'sql.js';
 import { config } from './config.js';
 
+export interface FurnitureInstance {
+  id: string;
+  catalogId: string;
+  position: [number, number, number];
+  rotation: number;
+  scale: number;
+}
+
+/**
+ * Default handcrafted Blender furniture layout matching exact coordinates in lovory_room.blend.
+ * Blender (bx, by, bz) -> Three.js (bx, bz, -by)
+ */
+export const DEFAULT_ROOM_FURNITURE: FurnitureInstance[] = [
+  { id: 'f-bed', catalogId: 'furn_bed', position: [1.18, 0, -1.52], rotation: 0, scale: 1 },
+  { id: 'f-desk', catalogId: 'furn_desk', position: [-1.85, 0, 0.88], rotation: 0, scale: 1 },
+  { id: 'f-chair', catalogId: 'furn_chair', position: [-1.02, 0, 1.04], rotation: 0, scale: 1 },
+  { id: 'f-nightstand', catalogId: 'furn_nightstand', position: [2.02, 0, -0.48], rotation: 0, scale: 1 },
+  { id: 'f-cabinet', catalogId: 'furn_cabinet', position: [-1.94, 0, -1.86], rotation: 0, scale: 1 },
+  { id: 'f-rug', catalogId: 'furn_rug', position: [0.38, 0, 0.58], rotation: 0, scale: 1 },
+  { id: 'f-pouf', catalogId: 'furn_pouf', position: [-0.42, 0, 1.62], rotation: 0, scale: 1 },
+  { id: 'f-plant', catalogId: 'furn_plant', position: [1.92, 0, 1.62], rotation: 0, scale: 1 },
+  { id: 'f-corkboard', catalogId: 'furn_corkboard', position: [-0.92, 1.98, -2.37], rotation: 0, scale: 1 },
+  { id: 'f-shelf', catalogId: 'furn_shelf', position: [-2.14, 1.52, -0.35], rotation: 0, scale: 1 },
+];
+
 let dbInstance: Database | null = null;
 let dbFilePath = '';
 
@@ -14,6 +39,14 @@ function flushToDisk(): void {
   const tmpPath = `${dbFilePath}.tmp`;
   fs.writeFileSync(tmpPath, Buffer.from(data));
   fs.renameSync(tmpPath, dbFilePath);
+}
+
+function ensureColumn(db: Database, table: string, column: string, ddl: string): void {
+  const info = db.exec(`PRAGMA table_info(${table})`);
+  const cols = (info[0]?.values || []).map((r) => String(r[1]));
+  if (!cols.includes(column)) {
+    db.run(`ALTER TABLE ${table} ADD COLUMN ${ddl}`);
+  }
 }
 
 export async function initDatabase(): Promise<Database> {
@@ -66,6 +99,8 @@ export async function initDatabase(): Promise<Database> {
       theme_id TEXT NOT NULL DEFAULT 'cream-wood',
       is_public INTEGER NOT NULL DEFAULT 1,
       custom_glb_url TEXT,
+      furniture_json TEXT,
+      likes_count INTEGER NOT NULL DEFAULT 0,
       created_at INTEGER NOT NULL,
       updated_at INTEGER NOT NULL,
       FOREIGN KEY (owner_id) REFERENCES users(id) ON DELETE CASCADE
@@ -98,7 +133,26 @@ export async function initDatabase(): Promise<Database> {
     );
 
     CREATE INDEX IF NOT EXISTS idx_items_room ON room_items(room_id);
+
+    -- Account-level Personal Asset Library ("我的爱物库")
+    CREATE TABLE IF NOT EXISTS user_assets (
+      id TEXT PRIMARY KEY,
+      owner_id TEXT NOT NULL,
+      title TEXT NOT NULL,
+      love_target TEXT NOT NULL DEFAULT 'partner',
+      image_key TEXT NOT NULL,
+      aspect_ratio REAL NOT NULL DEFAULT 1.0,
+      sticker_style TEXT NOT NULL DEFAULT 'diecut',
+      created_at INTEGER NOT NULL,
+      FOREIGN KEY (owner_id) REFERENCES users(id) ON DELETE CASCADE
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_assets_owner ON user_assets(owner_id, created_at);
   `);
+
+  // Safe migrations for existing lovory.sqlite databases
+  ensureColumn(dbInstance, 'rooms', 'furniture_json', 'furniture_json TEXT');
+  ensureColumn(dbInstance, 'rooms', 'likes_count', 'likes_count INTEGER NOT NULL DEFAULT 0');
 
   seedShowcaseRooms(dbInstance);
   flushToDisk();
@@ -166,12 +220,25 @@ export function maskPhone(phone: string): string {
   return `${phone.slice(0, 3)}****${phone.slice(7)}`;
 }
 
+export function parseFurnitureJson(raw: string | null | undefined): FurnitureInstance[] {
+  if (!raw) return DEFAULT_ROOM_FURNITURE.map((f) => ({ ...f, position: [...f.position] }));
+  try {
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) return parsed as FurnitureInstance[];
+  } catch {
+    // fallback to default
+  }
+  return DEFAULT_ROOM_FURNITURE.map((f) => ({ ...f, position: [...f.position] }));
+}
+
 function seedShowcaseRooms(db: Database): void {
   const existing = db.exec(`SELECT COUNT(*) FROM rooms WHERE id = 'showcase-warm-couple'`);
   const count = Number(existing[0]?.values[0]?.[0] ?? 0);
   if (count > 0) return;
 
   const now = Date.now();
+  const defaultFurnStr = JSON.stringify(DEFAULT_ROOM_FURNITURE);
+
   db.run(
     `INSERT OR IGNORE INTO users (id, phone_hash, phone_masked, nickname, is_guest, created_at)
      VALUES (?, NULL, ?, ?, 0, ?)`,
@@ -179,8 +246,8 @@ function seedShowcaseRooms(db: Database): void {
   );
 
   db.run(
-    `INSERT INTO rooms (id, owner_id, name, subtitle, love_target, theme_id, is_public, custom_glb_url, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, 1, NULL, ?, ?)`,
+    `INSERT INTO rooms (id, owner_id, name, subtitle, love_target, theme_id, is_public, custom_glb_url, furniture_json, likes_count, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, 1, NULL, ?, 28, ?, ?)`,
     [
       'showcase-warm-couple',
       'system-showcase',
@@ -188,6 +255,7 @@ function seedShowcaseRooms(db: Database): void {
       '把一起走过的微小瞬间，都变成摸得到的立牌和贴纸',
       'partner',
       'cream-wood',
+      defaultFurnStr,
       now - 86400000 * 2,
       now - 86400000,
     ],
@@ -284,8 +352,8 @@ function seedShowcaseRooms(db: Database): void {
   }
 
   db.run(
-    `INSERT INTO rooms (id, owner_id, name, subtitle, love_target, theme_id, is_public, custom_glb_url, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, 1, NULL, ?, ?)`,
+    `INSERT INTO rooms (id, owner_id, name, subtitle, love_target, theme_id, is_public, custom_glb_url, furniture_json, likes_count, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, 1, NULL, ?, 19, ?, ?)`,
     [
       'showcase-starlight-base',
       'system-showcase',
@@ -293,6 +361,7 @@ function seedShowcaseRooms(db: Database): void {
       '追星的应援棒、团子的小项圈，都是让我发亮的小确幸',
       'idol',
       'starlight-oshi',
+      defaultFurnStr,
       now - 36000000,
       now - 18000000,
     ],
