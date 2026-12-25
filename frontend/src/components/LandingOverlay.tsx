@@ -53,12 +53,12 @@ export const LandingOverlay: React.FC<LandingOverlayProps> = ({
             {meadowMood === 'sunny' ? (
               <>
                 <Sunset className="h-3.5 w-3.5 text-[#D97B66]" />
-                <span className="hidden sm:inline">切到金色日落</span>
+                <span className="hidden sm:inline">切到蒙德黄昏</span>
               </>
             ) : (
               <>
                 <Sun className="h-3.5 w-3.5 text-[#E59E35]" />
-                <span className="hidden sm:inline">切到晴空草原</span>
+                <span className="hidden sm:inline">切到云野晴空</span>
               </>
             )}
           </button>
