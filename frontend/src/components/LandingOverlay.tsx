@@ -204,7 +204,7 @@ export const LandingOverlay: React.FC<LandingOverlayProps> = ({
           </p>
         </motion.div>
 
-        {/* Bottom-Right: Balanced Primary Login/Guest Buttons + World & Showcase Links */}
+        {/* Bottom-Right: Strictly 2 clean buttons before login; House + World after login */}
         <motion.div
           initial={{ opacity: 0, y: 18 }}
           animate={{ opacity: 1, y: 0 }}
@@ -212,23 +212,32 @@ export const LandingOverlay: React.FC<LandingOverlayProps> = ({
           className="pointer-events-auto flex flex-col items-start gap-3 sm:items-end"
         >
           {user ? (
-            <div className="flex flex-wrap items-center gap-2.5">
-              <button
-                onClick={onEnterMyHouse}
-                className="inline-flex items-center gap-2 rounded-2xl bg-gradient-to-r from-[#E2856D] to-[#D46755] px-6 py-3 text-sm font-bold text-white shadow-[0_10px_28px_-6px_rgba(212,103,85,0.55)] transition hover:brightness-105 active:scale-95"
-              >
-                <Home className="h-4 w-4" />
-                <span>进入我的房子</span>
-              </button>
+            <>
+              <div className="flex flex-wrap items-center gap-2.5">
+                <button
+                  onClick={onEnterMyHouse}
+                  className="inline-flex items-center gap-2 rounded-2xl bg-gradient-to-r from-[#E2856D] to-[#D46755] px-6 py-3 text-sm font-bold text-white shadow-[0_10px_28px_-6px_rgba(212,103,85,0.55)] transition hover:brightness-105 active:scale-95"
+                >
+                  <Home className="h-4 w-4" />
+                  <span>进入我的房子</span>
+                </button>
 
+                <button
+                  onClick={onEnterLobby}
+                  className="inline-flex items-center gap-2 rounded-2xl border border-white/40 bg-white/18 px-5 py-3 text-sm font-semibold text-white backdrop-blur-md transition hover:bg-white/28"
+                >
+                  <Compass className="h-4 w-4" />
+                  <span>世界 ({publicCount})</span>
+                </button>
+              </div>
               <button
-                onClick={onEnterLobby}
-                className="inline-flex items-center gap-2 rounded-2xl border border-white/40 bg-white/18 px-5 py-3 text-sm font-semibold text-white backdrop-blur-md transition hover:bg-white/28"
+                onClick={onPlayShowcase}
+                className="inline-flex items-center gap-1 text-xs font-medium text-white/80 drop-shadow-[0_1px_6px_rgba(0,0,0,0.4)] transition hover:text-white"
               >
-                <Compass className="h-4 w-4" />
-                <span>世界 ({publicCount})</span>
+                <span>参观样板间</span>
+                <ArrowRight className="h-3.5 w-3.5" />
               </button>
-            </div>
+            </>
           ) : (
             <div className="flex flex-wrap items-center gap-2.5">
               <button
@@ -253,26 +262,6 @@ export const LandingOverlay: React.FC<LandingOverlayProps> = ({
               </button>
             </div>
           )}
-
-          {/* Clean Secondary Links Row */}
-          <div className="flex items-center gap-5 text-xs font-medium text-white/85 drop-shadow-[0_1px_6px_rgba(0,0,0,0.4)]">
-            {!user && (
-              <button
-                onClick={onEnterLobby}
-                className="inline-flex items-center gap-1.5 transition hover:text-white"
-              >
-                <Compass className="h-3.5 w-3.5" />
-                <span>探索世界 ({publicCount})</span>
-              </button>
-            )}
-            <button
-              onClick={onPlayShowcase}
-              className="inline-flex items-center gap-1 transition hover:text-white"
-            >
-              <span>参观样板间</span>
-              <ArrowRight className="h-3.5 w-3.5" />
-            </button>
-          </div>
         </motion.div>
       </footer>
     </div>

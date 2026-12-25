@@ -702,65 +702,174 @@ const DistantMountains: React.FC<{ mood: MeadowMood }> = ({ mood }) => {
 };
 
 // ==============================================================================
-// 5. VISIBLE WIND RIBBONS & NIGHT FIREFLIES / SKY LIGHT MOTES
+// 5. GENSHIN / ZELDA FLOWING WIND TRAILS (Fixed Curved Path + Traveling Head & Fading Tail!)
 // ==============================================================================
+const WIND_TRAIL_VERTEX_SHADER = /* glsl */ `
+  varying vec2 vUv;
+  void main() {
+    vUv = uv;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }
+`;
+
+const WIND_TRAIL_FRAGMENT_SHADER = /* glsl */ `
+  uniform float uTime;
+  uniform float uPhase;
+  uniform float uSpeed;
+  uniform float uMaxOpacity;
+  uniform vec3 uColor;
+
+  varying vec2 vUv;
+
+  void main() {
+    // Progress moves cleanly from -0.35 to 1.35 along the curve so the trail enters & vanishes smoothly
+    float cycle = fract(uTime * uSpeed + uPhase);
+    float head = mix(-0.15, 1.38, cycle);
+    float tailLen = 0.42;
+
+    // Mask behind head with soft fading tail, sharp slightly tapered luminous nose at head!
+    float distBehindHead = head - vUv.x;
+    float inTrail = step(0.0, distBehindHead) * step(distBehindHead, tailLen);
+    float tailFade = pow(clamp(1.0 - distBehindHead / tailLen, 0.0, 1.0), 1.85);
+    float headTip = smoothstep(0.0, 0.045, distBehindHead);
+
+    // Taper smoothly at path start/end so it never pops in/out
+    float pathEnds = smoothstep(0.0, 0.12, vUv.x) * smoothstep(1.0, 0.85, vUv.x);
+
+    // Soft cross-ribbon edge feathering (vUv.y around tube/ribbon width)
+    float crossFade = sin(vUv.y * 3.14159265);
+    float alpha = inTrail * tailFade * headTip * pathEnds * pow(crossFade, 0.7) * uMaxOpacity;
+
+    if (alpha < 0.005) discard;
+
+    // Subtle brighter head highlight
+    vec3 col = uColor * (1.0 + smoothstep(0.14, 0.0, distBehindHead) * 0.45);
+    gl_FragColor = vec4(col, alpha);
+  }
+`;
+
+/**
+ * Builds a flat-ribbon tapered mesh along a 3D CatmullRomCurve3 (uv.x = 0..1 along length, uv.y = 0..1 across width)
+ * with graceful Genshin/Zelda curling loop at the tail end!
+ */
+function buildWindRibbonGeometry(points: THREE.Vector3[], width = 0.085, segments = 64): THREE.BufferGeometry {
+  const curve = new THREE.CatmullRomCurve3(points);
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+  const up = new THREE.Vector3(0, 1, 0);
+
+  for (let i = 0; i <= segments; i++) {
+    const t = i / segments;
+    const p = curve.getPoint(t);
+    const tangent = curve.getTangent(t).normalize();
+    const side = new THREE.Vector3().crossVectors(tangent, up);
+    if (side.lengthSq() < 0.001) side.set(1, 0, 0);
+    side.normalize();
+    // Taper width softly toward both ends
+    const taper = Math.sin(t * Math.PI) * 0.75 + 0.25;
+    const halfW = width * 0.5 * taper;
+
+    positions.push(p.x - side.x * halfW, p.y - side.y * halfW, p.z - side.z * halfW);
+    positions.push(p.x + side.x * halfW, p.y + side.y * halfW, p.z + side.z * halfW);
+    uvs.push(t, 0, t, 1);
+  }
+
+  for (let i = 0; i < segments; i++) {
+    const a = i * 2;
+    indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  return geo;
+}
+
 const WindRibbons: React.FC<{ mood: MeadowMood }> = ({ mood }) => {
-  const groupRef = useRef<THREE.Group>(null);
-  const ribbons = useMemo(() => {
-    return Array.from({ length: 7 }).map((_, i) => {
+  const matsRef = useRef<(THREE.ShaderMaterial | null)[]>([]);
+
+  const trails = useMemo(() => {
+    // 6 gracefully swooping wind arcs with subtle upward curling flourish at the end (no rigid translation!)
+    const configs = [
+      { origin: [-9, 2.4, 5], dir: [1, 0.28], len: 13, curl: 0.7, width: 0.075, speed: 0.20, phase: 0.0 },
+      { origin: [-11, 3.8, -5], dir: [0.95, 0.35], len: 15, curl: 0.9, width: 0.085, speed: 0.17, phase: 0.28 },
+      { origin: [1, 2.0, 6.5], dir: [0.9, 0.32], len: 11, curl: 0.65, width: 0.07, speed: 0.23, phase: 0.54 },
+      { origin: [-4, 5.2, -9], dir: [0.96, 0.22], len: 16, curl: 1.0, width: 0.09, speed: 0.16, phase: 0.72 },
+      { origin: [-14, 1.8, 1.5], dir: [0.92, 0.4], len: 12, curl: 0.6, width: 0.07, speed: 0.21, phase: 0.14 },
+      { origin: [4, 4.4, -3], dir: [0.88, 0.38], len: 13, curl: 0.85, width: 0.08, speed: 0.19, phase: 0.86 },
+    ];
+
+    return configs.map((cfg, idx) => {
       const pts: THREE.Vector3[] = [];
-      const len = 7.5 + (i % 3) * 2.5;
-      for (let k = 0; k <= 20; k++) {
-        const t = k / 20;
-        pts.push(
-          new THREE.Vector3(
-            (t - 0.5) * len,
-            Math.sin(t * Math.PI * 2.0) * 0.32 + Math.sin(t * Math.PI) * 0.25,
-            Math.cos(t * Math.PI * 1.5) * 0.45,
-          ),
-        );
+      const [ox, oy, oz] = cfg.origin;
+      const dx = cfg.dir[0];
+      const dz = cfg.dir[1];
+      const steps = 14;
+      for (let k = 0; k <= steps; k++) {
+        const t = k / steps;
+        let x = ox + dx * t * cfg.len;
+        let z = oz + dz * t * cfg.len + Math.sin(t * Math.PI * 1.5 + idx) * 0.9;
+        let y = oy + Math.sin(t * Math.PI) * 0.85 + Math.cos(t * Math.PI * 2.0) * 0.22;
+        // Signature Zelda/Genshin gentle curling loop flourish near the tail tip (t > 0.74)
+        if (t > 0.74) {
+          const ct = (t - 0.74) / 0.26;
+          const ang = ct * Math.PI * 1.65;
+          y += Math.sin(ang) * cfg.curl * 0.65 + ct * 0.35;
+          x += (Math.cos(ang) - 1.0) * cfg.curl * 0.55;
+        }
+        pts.push(new THREE.Vector3(x, y, z));
       }
-      const curve = new THREE.CatmullRomCurve3(pts);
-      const geo = new THREE.TubeGeometry(curve, 24, 0.022, 6, false);
       return {
-        geo,
-        baseX: -14 + i * 4.5,
-        baseY: 1.6 + (i % 4) * 1.15,
-        baseZ: -8 + ((i * 5) % 18),
-        phase: i * 1.7,
+        geo: buildWindRibbonGeometry(pts, cfg.width, 64),
+        speed: cfg.speed,
+        phase: cfg.phase,
       };
     });
   }, []);
 
-  useFrame((state) => {
-    if (!groupRef.current) return;
-    const t = state.clock.elapsedTime;
-    groupRef.current.children.forEach((child, i) => {
-      const r = ribbons[i];
-      const cycle = (t * 0.22 + r.phase * 0.17) % 1.0;
-      const travel = (cycle - 0.5) * 28.0;
-      child.position.set(
-        r.baseX + travel * 0.88,
-        r.baseY + Math.sin(t * 1.4 + r.phase) * 0.25,
-        r.baseZ + travel * 0.42,
-      );
-      child.rotation.y = -0.44;
-      const mat = (child as THREE.Mesh).material as THREE.MeshBasicMaterial;
-      if (mat) {
-        mat.opacity = Math.sin(cycle * Math.PI) * (mood === 'night' ? 0.16 : 0.34);
-      }
+  const colorVec = useMemo(
+    () => (mood === 'night' ? new THREE.Color('#B5DAFF') : new THREE.Color('#FFFFFF')),
+    [mood],
+  );
+  const maxOpacity = mood === 'night' ? 0.28 : 0.46;
+
+  useEffect(() => {
+    matsRef.current.forEach((m) => {
+      if (!m) return;
+      m.uniforms.uColor.value.copy(colorVec);
+      m.uniforms.uMaxOpacity.value = maxOpacity;
+    });
+  }, [colorVec, maxOpacity]);
+
+  useFrame((_, delta) => {
+    const dt = Math.min(delta, 0.05);
+    matsRef.current.forEach((m) => {
+      if (m) m.uniforms.uTime.value += dt;
     });
   });
 
   return (
-    <group ref={groupRef}>
-      {ribbons.map((r, i) => (
-        <mesh key={i} geometry={r.geo}>
-          <meshBasicMaterial
-            color={mood === 'night' ? '#A8D2FF' : '#FFFFFF'}
+    <group>
+      {trails.map((tr, i) => (
+        <mesh key={i} geometry={tr.geo}>
+          <shaderMaterial
+            ref={(el) => {
+              matsRef.current[i] = el;
+            }}
+            vertexShader={WIND_TRAIL_VERTEX_SHADER}
+            fragmentShader={WIND_TRAIL_FRAGMENT_SHADER}
+            uniforms={{
+              uTime: { value: 0 },
+              uPhase: { value: tr.phase },
+              uSpeed: { value: tr.speed },
+              uMaxOpacity: { value: maxOpacity },
+              uColor: { value: colorVec.clone() },
+            }}
             transparent
-            opacity={0.25}
             depthWrite={false}
+            side={THREE.DoubleSide}
             toneMapped={false}
           />
         </mesh>
