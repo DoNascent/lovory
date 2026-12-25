@@ -17,6 +17,7 @@ import {
   Sofa,
   Sparkles,
   User,
+  X,
 } from 'lucide-react';
 import {
   AppView,
@@ -112,6 +113,41 @@ export default function App() {
 
   const itemSaveTimerRef = useRef<number | null>(null);
   const furnSaveTimerRef = useRef<number | null>(null);
+  const roomActionsRef = useRef<HTMLDivElement | null>(null);
+
+  // Close floating room popovers when tapping outside (works on both touch and mouse)
+  useEffect(() => {
+    if (!itemsDrawerOpen && !themeDrawerOpen) return;
+    const handleOutside = (e: PointerEvent) => {
+      if (roomActionsRef.current && !roomActionsRef.current.contains(e.target as Node)) {
+        setItemsDrawerOpen(false);
+        setThemeDrawerOpen(false);
+      }
+    };
+    document.addEventListener('pointerdown', handleOutside);
+    return () => document.removeEventListener('pointerdown', handleOutside);
+  }, [itemsDrawerOpen, themeDrawerOpen]);
+
+  // Global Escape key closes active modal / popover / edit mode in priority order
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (studioOpen) setStudioOpen(false);
+      else if (authOpen) setAuthOpen(false);
+      else if (editingRoom) setEditingRoom(null);
+      else if (viewingItem) setViewingItem(null);
+      else if (itemsDrawerOpen || themeDrawerOpen) {
+        setItemsDrawerOpen(false);
+        setThemeDrawerOpen(false);
+      } else if (isEditMode) {
+        setIsEditMode(false);
+        setSelectedItemId(null);
+        setSelectedFurnitureId(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [studioOpen, authOpen, editingRoom, viewingItem, itemsDrawerOpen, themeDrawerOpen, isEditMode]);
 
   const navigateTo = useCallback((nextView: AppView) => {
     setView(nextView);
@@ -739,7 +775,10 @@ export default function App() {
                 </div>
 
                 {/* Row 2 (Mobile) / Right (Desktop): Heart Like, Items, Postcard, Share, Theme, Account */}
-                <div className="pointer-events-auto relative flex items-center justify-end gap-1.5 sm:gap-2">
+                <div
+                  ref={roomActionsRef}
+                  className="pointer-events-auto relative flex items-center justify-end gap-1.5 sm:gap-2"
+                >
                   {activeRoom.isPublic && (
                     <button
                       onClick={() => void handleLikeRoom(activeRoom.id)}
@@ -832,21 +871,30 @@ export default function App() {
                         exit={{ opacity: 0, y: -8, scale: 0.96 }}
                         className={`lovory-scroll absolute right-0 top-12 max-h-[60vh] w-64 overflow-y-auto rounded-2xl border p-2.5 shadow-paper backdrop-blur-xl sm:w-72 ${hudGlass}`}
                       >
-                        <div className="flex items-center justify-between px-1.5 py-1">
+                        <div className="flex items-center justify-between gap-2 px-1.5 py-1">
                           <span className={`text-[11px] font-semibold ${hudSubtleText}`}>
                             屋内珍藏 ({activeRoom.items.length} 件)
                           </span>
-                          {canEdit && (
+                          <div className="flex items-center gap-1.5">
+                            {canEdit && (
+                              <button
+                                onClick={() => {
+                                  setItemsDrawerOpen(false);
+                                  handleOpenStickerStudio();
+                                }}
+                                className="text-[11px] font-semibold text-[#D97B66] hover:underline"
+                              >
+                                + 添新物件
+                              </button>
+                            )}
                             <button
-                              onClick={() => {
-                                setItemsDrawerOpen(false);
-                                handleOpenStickerStudio();
-                              }}
-                              className="text-[11px] font-semibold text-[#D97B66] hover:underline"
+                              onClick={() => setItemsDrawerOpen(false)}
+                              className="flex h-6 w-6 items-center justify-center rounded-lg opacity-70 transition hover:bg-black/5 hover:opacity-100"
+                              aria-label="关闭屋内珍藏列表"
                             >
-                              + 添新物件
+                              <X className="h-3.5 w-3.5" />
                             </button>
-                          )}
+                          </div>
                         </div>
 
                         {activeRoom.items.length === 0 ? (
@@ -901,8 +949,17 @@ export default function App() {
                         exit={{ opacity: 0, y: -8, scale: 0.96 }}
                         className={`absolute right-0 top-12 w-56 rounded-2xl border p-2 shadow-paper backdrop-blur-xl ${hudGlass}`}
                       >
-                        <div className={`px-2 py-1 text-[11px] font-medium ${hudSubtleText}`}>
-                          实时切换房间氛围
+                        <div className="flex items-center justify-between px-2 py-1">
+                          <span className={`text-[11px] font-medium ${hudSubtleText}`}>
+                            实时切换房间氛围
+                          </span>
+                          <button
+                            onClick={() => setThemeDrawerOpen(false)}
+                            className="flex h-6 w-6 items-center justify-center rounded-lg opacity-70 transition hover:bg-black/5 hover:opacity-100"
+                            aria-label="关闭房间画风菜单"
+                          >
+                            <X className="h-3.5 w-3.5" />
+                          </button>
                         </div>
                         <div className="mt-1 space-y-1">
                           {THEME_LIST.map((t) => (
@@ -950,6 +1007,7 @@ export default function App() {
                     onAddFurniture={handleAddFurniture}
                     onUpdateFurniture={handleUpdateFurniture}
                     onRemoveFurniture={handleRemoveFurniture}
+                    onDeselectFurniture={() => setSelectedFurnitureId(null)}
                     onResetFurniture={handleResetFurniture}
                     selectedItem={selectedItem}
                     myAssets={myAssets}
@@ -957,6 +1015,7 @@ export default function App() {
                     onReuseAsset={(a) => void handleReuseAsset(a)}
                     onUpdateItem={handleTransformSticker}
                     onDeleteItem={(id) => void handleDeleteItem(id)}
+                    onDeselectItem={() => setSelectedItemId(null)}
                     onDone={() => {
                       setIsEditMode(false);
                       setSelectedItemId(null);
@@ -997,6 +1056,8 @@ export default function App() {
                       {canEdit ? (
                         <button
                           onClick={() => {
+                            setItemsDrawerOpen(false);
+                            setThemeDrawerOpen(false);
                             setIsEditMode(true);
                             setEditTab('furniture');
                           }}

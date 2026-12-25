@@ -1,14 +1,17 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { motion } from 'framer-motion';
 import {
   Camera,
   Check,
+  ChevronDown,
+  ChevronUp,
   Plus,
   RotateCcw,
   RotateCw,
   Sofa,
   Sparkles,
   Trash2,
+  X,
 } from 'lucide-react';
 import {
   FurnitureInstance,
@@ -29,6 +32,7 @@ interface DecorateDockProps {
   onAddFurniture: (catalogId: string) => void;
   onUpdateFurniture: (id: string, patch: Partial<FurnitureInstance>) => void;
   onRemoveFurniture: (id: string) => void;
+  onDeselectFurniture: () => void;
   onResetFurniture: () => void;
   // Sticker & Asset library controls
   selectedItem: RoomItem | null;
@@ -37,6 +41,7 @@ interface DecorateDockProps {
   onReuseAsset: (asset: UserAsset) => void;
   onUpdateItem: (id: string, patch: Partial<RoomItem>) => void;
   onDeleteItem: (id: string) => void;
+  onDeselectItem: () => void;
   onDone: () => void;
 }
 
@@ -49,6 +54,7 @@ export const DecorateDock: React.FC<DecorateDockProps> = ({
   onAddFurniture,
   onUpdateFurniture,
   onRemoveFurniture,
+  onDeselectFurniture,
   onResetFurniture,
   selectedItem,
   myAssets,
@@ -56,8 +62,10 @@ export const DecorateDock: React.FC<DecorateDockProps> = ({
   onReuseAsset,
   onUpdateItem,
   onDeleteItem,
+  onDeselectItem,
   onDone,
 }) => {
+  const [collapsed, setCollapsed] = useState(false);
   const furnCatalog = selectedFurniture ? FURNITURE_BY_ID[selectedFurniture.catalogId] : null;
   const isWallFurn = furnCatalog?.category === 'wall';
 
@@ -69,56 +77,76 @@ export const DecorateDock: React.FC<DecorateDockProps> = ({
       className="pointer-events-none fixed inset-x-0 bottom-3 z-30 flex justify-center px-2.5 sm:px-4"
     >
       <div
-        className={`pointer-events-auto w-full max-w-2xl rounded-3xl border p-3.5 shadow-paper backdrop-blur-xl sm:p-4 ${hudGlass}`}
+        className={`lovory-scroll pointer-events-auto max-h-[54vh] w-full max-w-2xl overflow-y-auto rounded-3xl border p-3 shadow-paper backdrop-blur-xl sm:max-h-[60vh] sm:p-4 ${hudGlass}`}
       >
-        {/* Top Dual Tabs + Done Button */}
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5 rounded-full bg-black/5 p-1">
+        {/* Top Dual Tabs + Collapse + Close/Done Controls (always fits 1 clean row on mobile!) */}
+        <div className={`flex items-center justify-between gap-1.5 ${collapsed ? '' : 'mb-3'}`}>
+          <div className="flex items-center gap-1 rounded-full bg-black/5 p-1">
             <button
-              onClick={() => onTabChange('furniture')}
-              className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-bold transition ${
+              onClick={() => {
+                onTabChange('furniture');
+                setCollapsed(false);
+              }}
+              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1.5 text-xs font-bold transition sm:gap-1.5 sm:px-3.5 ${
                 editTab === 'furniture'
                   ? 'bg-[#D97B66] text-white shadow-sm'
                   : 'opacity-75 hover:opacity-100'
               }`}
             >
               <Sofa className="h-3.5 w-3.5" />
-              <span>官方家具</span>
+              <span>家具</span>
+              <span className="hidden sm:inline">目录</span>
             </button>
             <button
-              onClick={() => onTabChange('stickers')}
-              className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-bold transition ${
+              onClick={() => {
+                onTabChange('stickers');
+                setCollapsed(false);
+              }}
+              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1.5 text-xs font-bold transition sm:gap-1.5 sm:px-3.5 ${
                 editTab === 'stickers'
                   ? 'bg-[#D97B66] text-white shadow-sm'
                   : 'opacity-75 hover:opacity-100'
               }`}
             >
               <Sparkles className="h-3.5 w-3.5" />
-              <span>我的爱物 ({myAssets.length})</span>
+              <span>爱物 ({myAssets.length})</span>
             </button>
           </div>
 
-          <div className="flex items-center gap-2">
-            {editTab === 'furniture' && (
+          <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
+            {editTab === 'furniture' && !collapsed && (
               <button
                 onClick={onResetFurniture}
-                className="inline-flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-[11px] opacity-75 transition hover:bg-black/5 hover:opacity-100"
+                className="inline-flex items-center gap-1 rounded-xl px-2 py-1.5 text-[11px] opacity-75 transition hover:bg-black/5 hover:opacity-100"
                 title="恢复默认精装家具布局"
               >
-                <RotateCcw className="h-3 w-3" /> 恢复精装
+                <RotateCcw className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">恢复精装</span>
               </button>
             )}
             <button
-              onClick={onDone}
-              className="inline-flex items-center gap-1 rounded-xl bg-[#3A2E28] px-3.5 py-1.5 text-xs font-semibold text-[#FFF8EE] shadow-sm hover:bg-[#524239]"
+              onClick={() => setCollapsed((c) => !c)}
+              className="flex h-8 w-8 items-center justify-center rounded-xl bg-black/5 opacity-80 transition hover:bg-black/10 hover:opacity-100"
+              title={collapsed ? '展开布置面板' : '收起面板查看房间'}
+              aria-label={collapsed ? '展开布置面板' : '收起布置面板'}
             >
-              <Check className="h-3.5 w-3.5" /> 完成布置
+              {collapsed ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+            </button>
+            <button
+              onClick={onDone}
+              className="inline-flex items-center gap-1 rounded-xl bg-[#3A2E28] px-2.5 py-1.5 text-xs font-semibold text-[#FFF8EE] shadow-sm hover:bg-[#524239] sm:px-3.5"
+              title="退出布置模式"
+              aria-label="完成并关闭布置面板"
+            >
+              <Check className="hidden h-3.5 w-3.5 sm:inline" />
+              <span className="hidden sm:inline">完成布置</span>
+              <X className="h-4 w-4 sm:hidden" />
             </button>
           </div>
         </div>
 
         {/* === TAB 1: OFFICIAL MODULAR BLENDER FURNITURE === */}
-        {editTab === 'furniture' && (
+        {!collapsed && editTab === 'furniture' && (
           <div className="space-y-3">
             {/* Furniture Catalog Strip */}
             <div className="lovory-scroll flex gap-2 overflow-x-auto pb-1">
@@ -146,7 +174,7 @@ export const DecorateDock: React.FC<DecorateDockProps> = ({
                   <span className="text-xs font-bold">
                     已选中家具：{furnCatalog.emoji} {furnCatalog.name}
                   </span>
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-1.5">
                     <button
                       onClick={() =>
                         onUpdateFurniture(selectedFurniture.id, {
@@ -161,7 +189,15 @@ export const DecorateDock: React.FC<DecorateDockProps> = ({
                       onClick={() => onRemoveFurniture(selectedFurniture.id)}
                       className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] text-rose-500 hover:bg-rose-50"
                     >
-                      <Trash2 className="h-3 w-3" /> 收起家具
+                      <Trash2 className="h-3 w-3" /> 收起
+                    </button>
+                    <button
+                      onClick={onDeselectFurniture}
+                      className="flex h-6 w-6 items-center justify-center rounded-lg bg-black/5 opacity-75 hover:opacity-100"
+                      title="取消选中家具"
+                      aria-label="取消选中家具"
+                    >
+                      <X className="h-3.5 w-3.5" />
                     </button>
                   </div>
                 </div>
@@ -275,7 +311,7 @@ export const DecorateDock: React.FC<DecorateDockProps> = ({
         )}
 
         {/* === TAB 2: PERSONAL ASSET LIBRARY + USER STICKERS === */}
-        {editTab === 'stickers' && (
+        {!collapsed && editTab === 'stickers' && (
           <div className="space-y-3">
             {/* Personal Asset Library Strip (0-second cross-room reuse!) */}
             <div className="lovory-scroll flex items-center gap-2 overflow-x-auto pb-1">
@@ -317,7 +353,17 @@ export const DecorateDock: React.FC<DecorateDockProps> = ({
             {selectedItem ? (
               <div className="space-y-2.5 rounded-2xl bg-black/5 p-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-xs font-bold">正在摆放贴纸：{selectedItem.title}</span>
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-xs font-bold">正在摆放：{selectedItem.title}</span>
+                    <button
+                      onClick={onDeselectItem}
+                      className="flex h-5 w-5 items-center justify-center rounded-md bg-black/5 opacity-75 hover:opacity-100"
+                      title="取消选中贴纸"
+                      aria-label="取消选中贴纸"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </div>
                   <div className="flex flex-wrap gap-1">
                     {(Object.keys(SURFACE_ZONE_META) as SurfaceZone[]).map((z) => (
                       <button

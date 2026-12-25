@@ -12,6 +12,7 @@ import {
   Sparkles,
   Sun,
   Sunset,
+  X,
 } from 'lucide-react';
 import { AuthUser } from '../types/room';
 import { MeadowMood } from './MeadowHomeScene';
@@ -72,13 +73,20 @@ export const LandingOverlay: React.FC<LandingOverlayProps> = ({
   const isNight = meadowMood === 'night';
 
   useEffect(() => {
-    const handleOutside = (e: MouseEvent) => {
+    const handleOutside = (e: PointerEvent) => {
       if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
         setMoodMenuOpen(false);
       }
     };
-    document.addEventListener('mousedown', handleOutside);
-    return () => document.removeEventListener('mousedown', handleOutside);
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMoodMenuOpen(false);
+    };
+    document.addEventListener('pointerdown', handleOutside);
+    window.addEventListener('keydown', handleEsc);
+    return () => {
+      document.removeEventListener('pointerdown', handleOutside);
+      window.removeEventListener('keydown', handleEsc);
+    };
   }, []);
 
   return (
@@ -126,12 +134,25 @@ export const LandingOverlay: React.FC<LandingOverlayProps> = ({
                     : 'border-white/80 bg-[#FFFDF9]/92 text-[#3A2E28]'
                 }`}
               >
-                <div
-                  className={`px-2.5 py-1 text-[10px] font-semibold tracking-wider ${
-                    isNight ? 'text-[#9BAAD0]' : 'text-[#8C7A6E]'
-                  }`}
-                >
-                  天色
+                <div className="flex items-center justify-between px-2.5 py-1">
+                  <span
+                    className={`text-[10px] font-semibold tracking-wider ${
+                      isNight ? 'text-[#9BAAD0]' : 'text-[#8C7A6E]'
+                    }`}
+                  >
+                    天色
+                  </span>
+                  <button
+                    onClick={() => setMoodMenuOpen(false)}
+                    className={`flex h-5 w-5 items-center justify-center rounded-md transition ${
+                      isNight
+                        ? 'text-[#9BAAD0] hover:bg-white/10 hover:text-white'
+                        : 'text-[#8C7A6E] hover:bg-black/5 hover:text-[#3A2E28]'
+                    }`}
+                    aria-label="关闭天色菜单"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
                 </div>
                 <div className="space-y-0.5">
                   {MOOD_OPTIONS.map((opt) => {

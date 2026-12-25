@@ -250,9 +250,19 @@ export const MyHouseView: React.FC<MyHouseViewProps> = ({
                 animate={{ opacity: 1, y: 0 }}
                 className="paper-card mb-6 rounded-3xl border border-[#D97B66]/40 p-6 shadow-paper"
               >
-                <h3 className="font-serif text-base font-bold text-[#3A2E28]">
-                  为这栋房子扩建一间新房
-                </h3>
+                <div className="flex items-center justify-between">
+                  <h3 className="font-serif text-base font-bold text-[#3A2E28]">
+                    为这栋房子扩建一间新房
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() => setCreating(false)}
+                    className="flex h-8 w-8 items-center justify-center rounded-full text-[#7E6C60] hover:bg-[#EFE3D1]/70"
+                    aria-label="关闭新建房间表单"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
                 <div className="mt-4 grid gap-4 sm:grid-cols-2">
                   <div>
                     <label className="mb-1 block text-xs font-medium text-[#6C584C]">房间门牌名</label>
@@ -514,8 +524,9 @@ export const MyHouseView: React.FC<MyHouseViewProps> = ({
                             void onDeleteAsset(asset.id);
                           }
                         }}
-                        className="absolute right-2 top-2 hidden rounded-full bg-white/90 p-1 text-rose-500 shadow-sm group-hover:block"
+                        className="absolute right-2 top-2 rounded-full bg-white/90 p-1.5 text-rose-500 opacity-90 shadow-sm transition sm:opacity-0 sm:group-hover:opacity-100"
                         title="从爱物库移除"
+                        aria-label={`从爱物库移除 ${asset.title}`}
                       >
                         <Trash2 className="h-3 w-3" />
                       </button>

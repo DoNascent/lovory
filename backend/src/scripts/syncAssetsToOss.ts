@@ -6,10 +6,10 @@ import { objectExists, putAssetBuffer } from '../oss.js';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const MODELS_DIR = path.resolve(__dirname, '../../../frontend/public/models');
 
-const IMGLY_VERSION = '1.5.5';
+const IMGLY_VERSION = '1.7.0';
 const CDN_BASES = [
-  `https://staticimgly.com/@imgly/background-removal-data/${IMGLY_VERSION}/dist/`,
   `https://cdn.jsdelivr.net/npm/@imgly/background-removal-data@${IMGLY_VERSION}/dist/`,
+  `https://staticimgly.com/@imgly/background-removal-data/${IMGLY_VERSION}/dist/`,
   `https://unpkg.com/@imgly/background-removal-data@${IMGLY_VERSION}/dist/`,
 ];
 

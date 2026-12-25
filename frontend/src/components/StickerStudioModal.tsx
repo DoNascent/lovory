@@ -67,6 +67,16 @@ export const StickerStudioModal: React.FC<StickerStudioModalProps> = ({
 }) => {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const cutoutBlobRef = useRef<Blob | null>(null);
+  const resultCacheRef = useRef<Map<string, StickerizeResult>>(new Map());
+  const runIdRef = useRef(0);
+  const dragDepthRef = useRef(0);
+
+  const [isDesktop, setIsDesktop] = useState(() => {
+    if (typeof window === 'undefined') return false;
+    const finePointer = window.matchMedia?.('(hover: hover) and (pointer: fine)').matches ?? true;
+    return finePointer && window.innerWidth >= 640;
+  });
+  const [isDragging, setIsDragging] = useState(false);
 
   const [sourceFile, setSourceFile] = useState<File | null>(null);
   const [style, setStyle] = useState<StickerStyle>('diecut');
@@ -89,15 +99,29 @@ export const StickerStudioModal: React.FC<StickerStudioModalProps> = ({
   const [zone, setZone] = useState<SurfaceZone>('desk');
 
   useEffect(() => {
+    const updateDevice = () => {
+      const finePointer = window.matchMedia?.('(hover: hover) and (pointer: fine)').matches ?? true;
+      setIsDesktop(finePointer && window.innerWidth >= 640);
+    };
+    updateDevice();
+    window.addEventListener('resize', updateDevice);
+    return () => window.removeEventListener('resize', updateDevice);
+  }, []);
+
+  useEffect(() => {
     if (open) {
       setLoveTarget(defaultLoveTarget);
       setUploadError('');
+      setIsDragging(false);
+      dragDepthRef.current = 0;
     }
   }, [open, defaultLoveTarget]);
 
   const resetAll = () => {
+    runIdRef.current += 1;
     setSourceFile(null);
     cutoutBlobRef.current = null;
+    resultCacheRef.current.clear();
     setResult(null);
     setTitle('');
     setStory('');
@@ -105,8 +129,21 @@ export const StickerStudioModal: React.FC<StickerStudioModalProps> = ({
     setProgressRatio(0);
     setIsProcessing(false);
     setIsUploading(false);
+    setIsDragging(false);
+    dragDepthRef.current = 0;
     setUploadError('');
   };
+
+  const makeCacheKey = (
+    nextStyle: StickerStyle,
+    nextCutout: boolean,
+    nextWarmth: number,
+    nextBorder: number,
+    captionText?: string,
+  ) =>
+    `${nextStyle}|${nextCutout ? 1 : 0}|${nextWarmth}|${nextBorder}|${
+      nextStyle === 'polaroid' ? captionText || date : ''
+    }`;
 
   const runPipeline = async (
     file: File,
@@ -115,7 +152,21 @@ export const StickerStudioModal: React.FC<StickerStudioModalProps> = ({
     nextWarmth: number,
     nextBorder: number,
     captionText?: string,
+    forceBypassCache = false,
   ) => {
+    const cacheKey = makeCacheKey(nextStyle, nextCutout, nextWarmth, nextBorder, captionText);
+    if (!forceBypassCache) {
+      const cached = resultCacheRef.current.get(cacheKey);
+      if (cached) {
+        runIdRef.current += 1;
+        setIsProcessing(false);
+        setUploadError('');
+        setResult(cached);
+        return;
+      }
+    }
+
+    const thisRun = ++runIdRef.current;
     setIsProcessing(true);
     setUploadError('');
     setProgressRatio(0.05);
@@ -124,43 +175,126 @@ export const StickerStudioModal: React.FC<StickerStudioModalProps> = ({
       const res = await processPhotoToSticker(file, {
         style: nextStyle,
         autoCutout: nextCutout,
-        precomputedCutoutBlob: nextCutout ? cutoutBlobRef.current : null,
+        precomputedCutoutBlob: nextCutout && !forceBypassCache ? cutoutBlobRef.current : null,
         warmth: nextWarmth,
         borderSize: nextBorder,
         polaroidCaption: captionText || date,
         onProgress: (stage, ratio) => {
+          if (runIdRef.current !== thisRun) return;
           setProgressText(stage);
           setProgressRatio(ratio);
         },
       });
+      if (runIdRef.current !== thisRun) return;
       if (res.cutoutBlob) {
         cutoutBlobRef.current = res.cutoutBlob;
       }
+      // Only cache successful cutout results when cutout was requested
+      if (!nextCutout || nextStyle === 'polaroid' || res.cutoutApplied) {
+        resultCacheRef.current.set(cacheKey, res);
+      }
       setResult(res);
     } catch (err) {
+      if (runIdRef.current !== thisRun) return;
       console.error(err);
       setUploadError('图片处理失败，请换一张照片试试。');
     } finally {
-      setIsProcessing(false);
+      if (runIdRef.current === thisRun) {
+        setIsProcessing(false);
+      }
     }
   };
 
   const handleFileChange = (file: File | undefined) => {
     if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      setUploadError('请选择或拖入图片格式文件（JPG / PNG / WebP 等）');
+      return;
+    }
     cutoutBlobRef.current = null;
+    resultCacheRef.current.clear();
     setSourceFile(file);
+    const nextTitle = title || file.name.replace(/\.[^/.]+$/, '').slice(0, 14) || '珍藏的小物件';
     if (!title) {
-      const cleanName = file.name.replace(/\.[^/.]+$/, '').slice(0, 14);
-      setTitle(cleanName || '珍藏的小物件');
+      setTitle(nextTitle);
     }
     const targetZone = style === 'polaroid' ? 'back-wall' : zone;
     setZone(targetZone);
-    void runPipeline(file, style, autoCutout, warmth, borderSize, title || date);
+    void runPipeline(file, style, autoCutout, warmth, borderSize, nextTitle);
+  };
+
+  // Support Ctrl+V / Cmd+V image paste on desktop when modal is open
+  useEffect(() => {
+    if (!open || !isDesktop) return;
+    const onPaste = (e: ClipboardEvent) => {
+      const items = e.clipboardData?.items;
+      if (!items) return;
+      for (let i = 0; i < items.length; i++) {
+        if (items[i].type.startsWith('image/')) {
+          const pasted = items[i].getAsFile();
+          if (pasted) {
+            e.preventDefault();
+            handleFileChange(pasted);
+            break;
+          }
+        }
+      }
+    };
+    window.addEventListener('paste', onPaste);
+    return () => window.removeEventListener('paste', onPaste);
+  }, [open, isDesktop, style, autoCutout, warmth, borderSize, title, date, zone]);
+
+  const handleDragEnter = (e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!isDesktop || isProcessing || isUploading) return;
+    dragDepthRef.current += 1;
+    setIsDragging(true);
+  };
+
+  const handleDragOver = (e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.dataTransfer) {
+      e.dataTransfer.dropEffect = 'copy';
+    }
+  };
+
+  const handleDragLeave = (e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+    if (dragDepthRef.current === 0) {
+      setIsDragging(false);
+    }
+  };
+
+  const handleDrop = (e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    dragDepthRef.current = 0;
+    setIsDragging(false);
+    if (isProcessing || isUploading) return;
+    const dropped = Array.from(e.dataTransfer.files || []).find((f) =>
+      f.type.startsWith('image/'),
+    );
+    if (!dropped) {
+      setUploadError('请拖入图片文件（支持 JPG / PNG / WebP）');
+      return;
+    }
+    handleFileChange(dropped);
   };
 
   const handleReRender = () => {
     if (!sourceFile) return;
     void runPipeline(sourceFile, style, autoCutout, warmth, borderSize, title || date);
+  };
+
+  const handleRetryCutout = () => {
+    if (!sourceFile) return;
+    cutoutBlobRef.current = null;
+    resultCacheRef.current.clear();
+    void runPipeline(sourceFile, style, true, warmth, borderSize, title || date, true);
   };
 
   const handleSubmit = async () => {
@@ -210,6 +344,10 @@ export const StickerStudioModal: React.FC<StickerStudioModalProps> = ({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 24, scale: 0.97 }}
             onClick={(e) => e.stopPropagation()}
+            onDragEnter={handleDragEnter}
+            onDragOver={handleDragOver}
+            onDragLeave={handleDragLeave}
+            onDrop={handleDrop}
           >
             {/* Header */}
             <div className="flex items-center justify-between border-b border-[#EFE3D1] px-5 py-4">
@@ -243,12 +381,19 @@ export const StickerStudioModal: React.FC<StickerStudioModalProps> = ({
                   type="file"
                   accept="image/*"
                   className="hidden"
-                  onChange={(e) => handleFileChange(e.target.files?.[0])}
+                  onChange={(e) => {
+                    handleFileChange(e.target.files?.[0]);
+                    e.target.value = '';
+                  }}
                 />
 
                 <div
                   onClick={() => !isProcessing && !isUploading && fileInputRef.current?.click()}
-                  className="relative flex min-h-[230px] cursor-pointer flex-col items-center justify-center overflow-hidden rounded-2xl border-2 border-dashed border-[#DFCBB3] bg-[#F5ECDF]/75 p-4 transition hover:border-[#D97B66]"
+                  className={`relative flex min-h-[230px] cursor-pointer flex-col items-center justify-center overflow-hidden rounded-2xl border-2 border-dashed p-4 transition ${
+                    isDragging
+                      ? 'border-[#D97B66] bg-[#FDF1EC] ring-4 ring-[#D97B66]/20'
+                      : 'border-[#DFCBB3] bg-[#F5ECDF]/75 hover:border-[#D97B66]'
+                  }`}
                   style={{
                     backgroundImage:
                       'linear-gradient(45deg, rgba(160,130,105,0.08) 25%, transparent 25%), linear-gradient(-45deg, rgba(160,130,105,0.08) 25%, transparent 25%), linear-gradient(45deg, transparent 75%, rgba(160,130,105,0.08) 75%), linear-gradient(-45deg, transparent 75%, rgba(160,130,105,0.08) 75%)',
@@ -256,6 +401,13 @@ export const StickerStudioModal: React.FC<StickerStudioModalProps> = ({
                     backgroundPosition: '0 0, 0 10px, 10px -10px, -10px 0px',
                   }}
                 >
+                  {isDragging && (
+                    <div className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-[#FDF1EC]/92 backdrop-blur-[2px]">
+                      <Upload className="h-8 w-8 animate-bounce text-[#D97B66]" />
+                      <p className="text-sm font-bold text-[#D46B57]">松开鼠标即可导入图片</p>
+                    </div>
+                  )}
+
                   {isProcessing ? (
                     <div className="flex w-full max-w-[220px] flex-col items-center gap-3 text-center">
                       <Loader2 className="h-8 w-8 animate-spin text-[#D97B66]" />
@@ -274,9 +426,23 @@ export const StickerStudioModal: React.FC<StickerStudioModalProps> = ({
                         alt="贴纸预览"
                         className="max-h-52 max-w-full object-contain"
                       />
-                      <span className="mt-2 rounded-full bg-white/90 px-2.5 py-0.5 text-[10px] font-medium text-[#6C584C] shadow-sm">
-                        {formatFileSize(result.originalBytes)} → {formatFileSize(result.outputBytes)} (WebP)
-                      </span>
+                      <div className="mt-2 flex flex-wrap items-center justify-center gap-1.5">
+                        <span className="rounded-full bg-white/90 px-2.5 py-0.5 text-[10px] font-medium text-[#6C584C] shadow-sm">
+                          {formatFileSize(result.originalBytes)} → {formatFileSize(result.outputBytes)} (WebP)
+                        </span>
+                        {autoCutout && style !== 'polaroid' && !result.cutoutApplied && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleRetryCutout();
+                            }}
+                            className="rounded-full bg-amber-50 px-2.5 py-0.5 text-[10px] font-semibold text-amber-700 ring-1 ring-amber-200 hover:bg-amber-100"
+                          >
+                            自动抠图未生效 · 点此重试
+                          </button>
+                        )}
+                      </div>
                     </>
                   ) : (
                     <div className="flex flex-col items-center gap-2 text-center">
@@ -284,7 +450,7 @@ export const StickerStudioModal: React.FC<StickerStudioModalProps> = ({
                         <Camera className="h-6 w-6" />
                       </div>
                       <p className="text-sm font-semibold text-[#3A2E28]">
-                        点击拍照或选择实物照片
+                        {isDesktop ? '拍照 / 相册 / 拖入图片' : '拍照 / 相册'}
                       </p>
                       <p className="text-xs text-[#8C7A6E]">
                         手办、礼物、宠物、周边、电影票根都可以
