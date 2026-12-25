@@ -6,13 +6,22 @@ export type StickerStyle = 'diecut' | 'acrylic' | 'polaroid';
 
 export type SurfaceZone = 'back-wall' | 'left-wall' | 'desk' | 'shelf' | 'floor';
 
+export interface AuthUser {
+  id: string;
+  nickname: string;
+  phoneMasked: string;
+  isGuest: boolean;
+}
+
 export interface RoomItem {
   id: string;
   title: string;
   loveTarget: LoveTarget;
   date: string;
   story: string;
-  /** Compressed transparent WebP or PNG data URL (or OSS URL once backend connected) */
+  /** Persistent OSS objectKey (or demo:xxx) stored in DB */
+  imageKey?: string;
+  /** Hydrated presigned GET URL or data URL for rendering */
   imageUrl: string;
   /** Natural width / height ratio to preserve exact physical proportions */
   aspectRatio: number;
@@ -24,21 +33,40 @@ export interface RoomItem {
   scale: number;
   /** Tilt or Y-axis rotation in radians */
   rotation: number;
-  /** Optional recorded voice memo data URL (webm/mp4) */
+  /** Persistent OSS audio objectKey */
+  audioKey?: string;
+  /** Hydrated presigned GET URL or data URL for voice playback */
   audioUrl?: string;
   /** Optional washi tape accent color for wall items */
   tapeColor?: string;
   createdAt: number;
 }
 
-export interface RoomData {
+export interface RoomSummary {
   id: string;
+  ownerId: string;
+  ownerNickname: string;
+  isOwner: boolean;
   name: string;
   subtitle: string;
   loveTarget: LoveTarget;
   themeId: RoomThemeId;
   isPublic: boolean;
-  /** Optional custom Blender-exported GLB room path (ready for Blender MCP pipeline) */
+  itemCount: number;
+  createdAt: number;
+}
+
+export interface RoomData {
+  id: string;
+  ownerId?: string;
+  ownerNickname?: string;
+  isOwner?: boolean;
+  name: string;
+  subtitle: string;
+  loveTarget: LoveTarget;
+  themeId: RoomThemeId;
+  isPublic: boolean;
+  /** Optional custom Blender-exported GLB room path */
   customGlbUrl?: string;
   items: RoomItem[];
   createdAt: number;

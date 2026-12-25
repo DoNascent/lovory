@@ -11,19 +11,23 @@ import {
   X,
   Check,
   Edit3,
+  Loader2,
 } from 'lucide-react';
 import { LOVE_TARGET_META, RoomItem, SURFACE_ZONE_META } from '../types/room';
+import { uploadBlobToOss } from '../utils/api';
 
 interface MemoryCardModalProps {
   item: RoomItem | null;
+  canEdit: boolean;
   onClose: () => void;
-  onUpdateItem: (id: string, patch: Partial<RoomItem>) => void;
-  onDeleteItem: (id: string) => void;
+  onUpdateItem: (id: string, patch: Partial<RoomItem>) => Promise<void> | void;
+  onDeleteItem: (id: string) => Promise<void> | void;
   onStartAdjust: (item: RoomItem) => void;
 }
 
 export const MemoryCardModal: React.FC<MemoryCardModalProps> = ({
   item,
+  canEdit,
   onClose,
   onUpdateItem,
   onDeleteItem,
@@ -36,6 +40,7 @@ export const MemoryCardModal: React.FC<MemoryCardModalProps> = ({
 
   // Voice memo recording & playback
   const [isRecording, setIsRecording] = useState(false);
+  const [isUploadingAudio, setIsUploadingAudio] = useState(false);
   const [isPlaying, setIsPlaying] = useState(false);
   const [recordSeconds, setRecordSeconds] = useState(0);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
@@ -59,9 +64,9 @@ export const MemoryCardModal: React.FC<MemoryCardModalProps> = ({
     };
   }, [item?.id]);
 
-  const handleSaveText = () => {
+  const handleSaveText = async () => {
     if (!item) return;
-    onUpdateItem(item.id, {
+    await onUpdateItem(item.id, {
       title: draftTitle.trim() || item.title,
       date: draftDate || item.date,
       story: draftStory.trim(),
@@ -70,7 +75,7 @@ export const MemoryCardModal: React.FC<MemoryCardModalProps> = ({
   };
 
   const toggleRecording = async () => {
-    if (!item) return;
+    if (!item || !canEdit) return;
     if (isRecording) {
       mediaRecorderRef.current?.stop();
       setIsRecording(false);
@@ -85,16 +90,19 @@ export const MemoryCardModal: React.FC<MemoryCardModalProps> = ({
       recorder.ondataavailable = (e) => {
         if (e.data.size > 0) audioChunksRef.current.push(e.data);
       };
-      recorder.onstop = () => {
+      recorder.onstop = async () => {
         stream.getTracks().forEach((t) => t.stop());
-        const blob = new Blob(audioChunksRef.current, { type: recorder.mimeType || 'audio/webm' });
-        const reader = new FileReader();
-        reader.onloadend = () => {
-          if (typeof reader.result === 'string') {
-            onUpdateItem(item.id, { audioUrl: reader.result });
-          }
-        };
-        reader.readAsDataURL(blob);
+        const rawMime = (recorder.mimeType || 'audio/webm').split(';')[0].trim();
+        const blob = new Blob(audioChunksRef.current, { type: rawMime || 'audio/webm' });
+        setIsUploadingAudio(true);
+        try {
+          const { objectKey } = await uploadBlobToOss(blob, 'audio');
+          await onUpdateItem(item.id, { audioKey: objectKey });
+        } catch (err) {
+          alert((err as Error).message || '语音上传失败');
+        } finally {
+          setIsUploadingAudio(false);
+        }
       };
       mediaRecorderRef.current = recorder;
       recorder.start();
@@ -118,7 +126,7 @@ export const MemoryCardModal: React.FC<MemoryCardModalProps> = ({
     const audio = new Audio(item.audioUrl);
     audioElRef.current = audio;
     audio.onended = () => setIsPlaying(false);
-    audio.play();
+    audio.play().catch(() => setIsPlaying(false));
     setIsPlaying(true);
   };
 
@@ -177,7 +185,7 @@ export const MemoryCardModal: React.FC<MemoryCardModalProps> = ({
                   <Calendar className="h-3.5 w-3.5" />
                   {item.date}
                 </span>
-                {!isEditingText && (
+                {canEdit && !isEditingText && (
                   <button
                     onClick={() => setIsEditingText(true)}
                     className="ml-auto inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs text-[#8C7A6E] transition hover:bg-[#EFE3D1]/60 hover:text-[#3A2E28]"
@@ -227,73 +235,90 @@ export const MemoryCardModal: React.FC<MemoryCardModalProps> = ({
                 <>
                   <h3 className="font-serif text-xl font-bold text-[#3A2E28]">{item.title}</h3>
                   <p className="mt-2.5 whitespace-pre-wrap text-sm leading-7 text-[#5A4A40]">
-                    {item.story || '还没有写下故事，点击右上角「编辑文字」记录这一刻的爱吧。'}
+                    {item.story || '这件物品静静地躺在屋里，等待屋主写下它的故事。'}
                   </p>
                 </>
               )}
 
               {/* Voice Memo Bar */}
-              <div className="mt-4 flex items-center justify-between rounded-2xl border border-[#EADBC8] bg-[#F8F1E7]/75 px-3.5 py-2.5">
-                {item.audioUrl ? (
-                  <button
-                    onClick={togglePlayAudio}
-                    className="inline-flex items-center gap-2 text-xs font-medium text-[#3A2E28]"
-                  >
-                    <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[#D97B66] text-white shadow-sm">
-                      {isPlaying ? <Pause className="h-3.5 w-3.5" /> : <Play className="ml-0.5 h-3.5 w-3.5" />}
-                    </span>
-                    <span>{isPlaying ? '正在播放语音留言...' : '播放这件物品的语音记忆'}</span>
-                  </button>
-                ) : (
-                  <span className="text-xs text-[#8C7A6E]">
-                    {isRecording ? `正在录音 ${recordSeconds}s...` : '留一段语音给未来的TA或自己'}
-                  </span>
-                )}
-
-                <button
-                  onClick={toggleRecording}
-                  className={`inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-medium transition ${
-                    isRecording
-                      ? 'animate-pulse bg-rose-500 text-white'
-                      : 'bg-white text-[#6C584C] shadow-sm hover:bg-[#FFF8EE]'
-                  }`}
-                >
-                  {isRecording ? (
-                    <>
-                      <Square className="h-3 w-3 fill-current" /> 停止
-                    </>
+              {(item.audioUrl || canEdit) && (
+                <div className="mt-4 flex items-center justify-between rounded-2xl border border-[#EADBC8] bg-[#F8F1E7]/75 px-3.5 py-2.5">
+                  {item.audioUrl ? (
+                    <button
+                      onClick={togglePlayAudio}
+                      className="inline-flex items-center gap-2 text-xs font-medium text-[#3A2E28]"
+                    >
+                      <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[#D97B66] text-white shadow-sm">
+                        {isPlaying ? (
+                          <Pause className="h-3.5 w-3.5" />
+                        ) : (
+                          <Play className="ml-0.5 h-3.5 w-3.5" />
+                        )}
+                      </span>
+                      <span>{isPlaying ? '正在播放语音留言...' : '播放这件物品的语音记忆'}</span>
+                    </button>
                   ) : (
-                    <>
-                      <Mic className="h-3.5 w-3.5" /> {item.audioUrl ? '重录' : '录音'}
-                    </>
+                    <span className="text-xs text-[#8C7A6E]">
+                      {isUploadingAudio
+                        ? '正在上传语音至云端 OSS...'
+                        : isRecording
+                          ? `正在录音 ${recordSeconds}s...`
+                          : '留一段语音给未来的TA或自己'}
+                    </span>
                   )}
-                </button>
-              </div>
 
-              {/* Footer Actions */}
-              <div className="mt-5 flex items-center justify-between border-t border-[#EFE3D1] pt-4">
-                <button
-                  onClick={() => {
-                    onStartAdjust(item);
-                    onClose();
-                  }}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#EFE3D1]/80 px-3.5 py-2 text-xs font-medium text-[#3A2E28] transition hover:bg-[#E7D4BC]"
-                >
-                  <Move className="h-3.5 w-3.5" /> 调整摆放位置
-                </button>
+                  {canEdit && (
+                    <button
+                      disabled={isUploadingAudio}
+                      onClick={toggleRecording}
+                      className={`inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-medium transition ${
+                        isRecording
+                          ? 'animate-pulse bg-rose-500 text-white'
+                          : 'bg-white text-[#6C584C] shadow-sm hover:bg-[#FFF8EE]'
+                      }`}
+                    >
+                      {isUploadingAudio ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : isRecording ? (
+                        <>
+                          <Square className="h-3 w-3 fill-current" /> 停止
+                        </>
+                      ) : (
+                        <>
+                          <Mic className="h-3.5 w-3.5" /> {item.audioUrl ? '重录' : '录音'}
+                        </>
+                      )}
+                    </button>
+                  )}
+                </div>
+              )}
 
-                <button
-                  onClick={() => {
-                    if (window.confirm(`确定把「${item.title}」移出这间小屋吗？`)) {
-                      onDeleteItem(item.id);
+              {/* Footer Actions (owner only) */}
+              {canEdit && (
+                <div className="mt-5 flex items-center justify-between border-t border-[#EFE3D1] pt-4">
+                  <button
+                    onClick={() => {
+                      onStartAdjust(item);
                       onClose();
-                    }
-                  }}
-                  className="inline-flex items-center gap-1 rounded-xl px-3 py-2 text-xs text-rose-600/80 transition hover:bg-rose-50 hover:text-rose-700"
-                >
-                  <Trash2 className="h-3.5 w-3.5" /> 移出房间
-                </button>
-              </div>
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#EFE3D1]/80 px-3.5 py-2 text-xs font-medium text-[#3A2E28] transition hover:bg-[#E7D4BC]"
+                  >
+                    <Move className="h-3.5 w-3.5" /> 调整摆放位置
+                  </button>
+
+                  <button
+                    onClick={async () => {
+                      if (window.confirm(`确定把「${item.title}」移出这间小屋吗？`)) {
+                        await onDeleteItem(item.id);
+                        onClose();
+                      }
+                    }}
+                    className="inline-flex items-center gap-1 rounded-xl px-3 py-2 text-xs text-rose-600/80 transition hover:bg-rose-50 hover:text-rose-700"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" /> 移出房间
+                  </button>
+                </div>
+              )}
             </div>
           </motion.div>
         </motion.div>

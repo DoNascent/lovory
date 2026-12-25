@@ -5,72 +5,94 @@ import {
   Home,
   Lock,
   Plus,
-  RotateCcw,
   Share2,
   X,
   Check,
+  Compass,
+  Loader2,
+  Trash2,
 } from 'lucide-react';
 import {
+  AuthUser,
   LOVE_TARGET_META,
   LoveTarget,
-  RoomData,
+  RoomSummary,
   RoomThemeId,
 } from '../types/room';
 import { THEME_LIST } from '../data/themes';
 
 interface RoomSwitcherModalProps {
   open: boolean;
-  rooms: RoomData[];
+  user: AuthUser | null;
+  myRooms: RoomSummary[];
+  publicRooms: RoomSummary[];
   activeRoomId: string;
   onClose: () => void;
   onSelectRoom: (id: string) => void;
-  onCreateRoom: (room: RoomData) => void;
-  onTogglePublic: (id: string) => void;
-  onResetDemo: () => void;
+  onCreateRoom: (payload: {
+    name: string;
+    subtitle: string;
+    loveTarget: LoveTarget;
+    themeId: RoomThemeId;
+    isPublic: boolean;
+  }) => Promise<void>;
+  onTogglePublic: (room: RoomSummary) => Promise<void>;
+  onDeleteRoom: (id: string) => Promise<void>;
+  onOpenAuth: () => void;
 }
 
 export const RoomSwitcherModal: React.FC<RoomSwitcherModalProps> = ({
   open,
-  rooms,
+  user,
+  myRooms,
+  publicRooms,
   activeRoomId,
   onClose,
   onSelectRoom,
   onCreateRoom,
   onTogglePublic,
-  onResetDemo,
+  onDeleteRoom,
+  onOpenAuth,
 }) => {
+  const [tab, setTab] = useState<'public' | 'mine'>(user ? 'mine' : 'public');
   const [creating, setCreating] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
   const [name, setName] = useState('');
   const [subtitle, setSubtitle] = useState('');
-  const [loveTarget, setLoveTarget] = useState<LoveTarget>('self');
+  const [loveTarget, setLoveTarget] = useState<LoveTarget>('partner');
   const [themeId, setThemeId] = useState<RoomThemeId>('cream-wood');
   const [isPublic, setIsPublic] = useState(true);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
-  const handleCreate = () => {
-    const newRoom: RoomData = {
-      id: `room-${Date.now()}`,
-      name: name.trim() || '我的新爱物集屋',
-      subtitle: subtitle.trim() || '装满所爱之物的小宇宙',
-      loveTarget,
-      themeId,
-      isPublic,
-      items: [],
-      createdAt: Date.now(),
-    };
-    onCreateRoom(newRoom);
-    setName('');
-    setSubtitle('');
-    setCreating(false);
-    onClose();
+  const handleCreate = async () => {
+    setSubmitting(true);
+    try {
+      await onCreateRoom({
+        name: name.trim() || '我的新爱物集屋',
+        subtitle: subtitle.trim() || '装满所爱之物的小宇宙',
+        loveTarget,
+        themeId,
+        isPublic,
+      });
+      setName('');
+      setSubtitle('');
+      setCreating(false);
+      onClose();
+    } catch (err) {
+      alert((err as Error).message || '创建失败');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
-  const copyShareLink = (room: RoomData) => {
+  const copyShareLink = (room: RoomSummary) => {
     const shareUrl = `${window.location.origin}/?room=${room.id}`;
     navigator.clipboard?.writeText(shareUrl).catch(() => {});
     setCopiedId(room.id);
     window.setTimeout(() => setCopiedId(null), 2000);
   };
+
+  const listToRender = tab === 'mine' ? myRooms : publicRooms;
 
   return (
     <AnimatePresence>
@@ -89,11 +111,12 @@ export const RoomSwitcherModal: React.FC<RoomSwitcherModalProps> = ({
             exit={{ opacity: 0, scale: 0.94, y: 14 }}
             onClick={(e) => e.stopPropagation()}
           >
+            {/* Header */}
             <div className="flex items-center justify-between border-b border-[#EFE3D1] px-5 py-4">
               <div className="flex items-center gap-2">
                 <Home className="h-4.5 w-4.5 text-[#D97B66]" />
                 <h2 className="font-serif text-base font-bold text-[#3A2E28]">
-                  {creating ? '新建一间爱物集屋' : '我的爱物集屋'}
+                  {creating ? '新建一间爱物集屋' : '探索与管理小屋'}
                 </h2>
               </div>
               <button
@@ -103,6 +126,32 @@ export const RoomSwitcherModal: React.FC<RoomSwitcherModalProps> = ({
                 <X className="h-4 w-4" />
               </button>
             </div>
+
+            {/* Tabs */}
+            {!creating && (
+              <div className="flex gap-2 border-b border-[#EFE3D1] bg-[#FAF4EB]/60 px-5 py-2.5">
+                <button
+                  onClick={() => setTab('public')}
+                  className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
+                    tab === 'public'
+                      ? 'bg-[#D97B66] text-white shadow-sm'
+                      : 'text-[#7E6C60] hover:bg-[#EFE3D1]/60'
+                  }`}
+                >
+                  <Compass className="h-3.5 w-3.5" /> 公开广场 ({publicRooms.length})
+                </button>
+                <button
+                  onClick={() => setTab('mine')}
+                  className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
+                    tab === 'mine'
+                      ? 'bg-[#D97B66] text-white shadow-sm'
+                      : 'text-[#7E6C60] hover:bg-[#EFE3D1]/60'
+                  }`}
+                >
+                  <Home className="h-3.5 w-3.5" /> 我的小屋 ({myRooms.length})
+                </button>
+              </div>
+            )}
 
             <div className="lovory-scroll flex-1 overflow-y-auto p-5">
               {creating ? (
@@ -180,7 +229,7 @@ export const RoomSwitcherModal: React.FC<RoomSwitcherModalProps> = ({
                     <div>
                       <div className="text-xs font-semibold text-[#3A2E28]">公开房间</div>
                       <div className="text-[11px] text-[#8C7A6E]">
-                        开启后，朋友拿到链接即可走进来参观你的小屋
+                        开启后将展示在公开广场，朋友拿到链接可直接参观
                       </div>
                     </div>
                     <input
@@ -198,18 +247,39 @@ export const RoomSwitcherModal: React.FC<RoomSwitcherModalProps> = ({
                       返回列表
                     </button>
                     <button
+                      disabled={submitting}
                       onClick={handleCreate}
-                      className="rounded-xl bg-[#D97B66] px-5 py-2 text-xs font-semibold text-white shadow-sm hover:bg-[#C66A56]"
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#D97B66] px-5 py-2 text-xs font-semibold text-white shadow-sm hover:bg-[#C66A56] disabled:opacity-50"
                     >
+                      {submitting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                       创建并进入
                     </button>
                   </div>
                 </div>
+              ) : tab === 'mine' && !user ? (
+                <div className="flex flex-col items-center py-8 text-center">
+                  <p className="text-sm font-semibold text-[#3A2E28]">
+                    登录后即可拥有无限间专属 3D 爱物集屋
+                  </p>
+                  <p className="mt-1 text-xs text-[#8C7A6E]">
+                    支持手机号短信登录，或一键免注册游客体验
+                  </p>
+                  <button
+                    onClick={() => {
+                      onClose();
+                      onOpenAuth();
+                    }}
+                    className="mt-4 rounded-xl bg-[#D97B66] px-5 py-2.5 text-xs font-semibold text-white shadow-soft hover:bg-[#C66A56]"
+                  >
+                    立即登录 / 一键体验
+                  </button>
+                </div>
               ) : (
                 <div className="space-y-3">
-                  {rooms.map((room) => {
+                  {listToRender.map((room) => {
                     const isActive = room.id === activeRoomId;
-                    const targetMeta = LOVE_TARGET_META[room.loveTarget];
+                    const targetMeta =
+                      LOVE_TARGET_META[room.loveTarget] || LOVE_TARGET_META.partner;
                     return (
                       <div
                         key={room.id}
@@ -227,7 +297,7 @@ export const RoomSwitcherModal: React.FC<RoomSwitcherModalProps> = ({
                             }}
                             className="flex-1 text-left"
                           >
-                            <div className="flex items-center gap-2">
+                            <div className="flex flex-wrap items-center gap-2">
                               <span className="font-serif text-base font-bold text-[#3A2E28]">
                                 {room.name}
                               </span>
@@ -239,29 +309,35 @@ export const RoomSwitcherModal: React.FC<RoomSwitcherModalProps> = ({
                             </div>
                             <p className="mt-1 text-xs text-[#7E6C60]">{room.subtitle}</p>
                             <p className="mt-1.5 text-[11px] text-[#9A877B]">
-                              已珍藏 {room.items.length} 件爱物
+                              屋主：{room.ownerNickname} · 已珍藏 {room.itemCount} 件爱物
                             </p>
                           </button>
 
                           <div className="flex flex-col items-end gap-1.5">
-                            <button
-                              onClick={() => onTogglePublic(room.id)}
-                              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-medium transition ${
-                                room.isPublic
-                                  ? 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
-                                  : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
-                              }`}
-                            >
-                              {room.isPublic ? (
-                                <>
-                                  <Globe className="h-3 w-3" /> 已公开
-                                </>
-                              ) : (
-                                <>
-                                  <Lock className="h-3 w-3" /> 私密
-                                </>
-                              )}
-                            </button>
+                            {room.isOwner ? (
+                              <button
+                                onClick={() => onTogglePublic(room)}
+                                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-medium transition ${
+                                  room.isPublic
+                                    ? 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+                                    : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
+                                }`}
+                              >
+                                {room.isPublic ? (
+                                  <>
+                                    <Globe className="h-3 w-3" /> 已公开
+                                  </>
+                                ) : (
+                                  <>
+                                    <Lock className="h-3 w-3" /> 私密
+                                  </>
+                                )}
+                              </button>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-medium text-emerald-700">
+                                <Globe className="h-3 w-3" /> 公开参观
+                              </span>
+                            )}
 
                             {room.isPublic && (
                               <button
@@ -279,6 +355,19 @@ export const RoomSwitcherModal: React.FC<RoomSwitcherModalProps> = ({
                                 )}
                               </button>
                             )}
+
+                            {room.isOwner && myRooms.length > 1 && (
+                              <button
+                                onClick={() => {
+                                  if (window.confirm(`确定删除房间「${room.name}」？`)) {
+                                    void onDeleteRoom(room.id);
+                                  }
+                                }}
+                                className="inline-flex items-center gap-0.5 text-[10px] text-rose-500/80 hover:text-rose-600"
+                              >
+                                <Trash2 className="h-2.5 w-2.5" /> 删除
+                              </button>
+                            )}
                           </div>
                         </div>
                       </div>
@@ -286,7 +375,14 @@ export const RoomSwitcherModal: React.FC<RoomSwitcherModalProps> = ({
                   })}
 
                   <button
-                    onClick={() => setCreating(true)}
+                    onClick={() => {
+                      if (!user) {
+                        onClose();
+                        onOpenAuth();
+                        return;
+                      }
+                      setCreating(true);
+                    }}
                     className="flex w-full items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-[#DFCBB3] py-3.5 text-xs font-semibold text-[#6C584C] transition hover:border-[#D97B66] hover:bg-[#FDF5EE] hover:text-[#D97B66]"
                   >
                     <Plus className="h-4 w-4" /> 新建一间专属爱物集屋
@@ -294,24 +390,6 @@ export const RoomSwitcherModal: React.FC<RoomSwitcherModalProps> = ({
                 </div>
               )}
             </div>
-
-            {!creating && (
-              <div className="flex items-center justify-between border-t border-[#EFE3D1] bg-[#FAF4EB]/80 px-5 py-3">
-                <span className="text-[11px] text-[#8C7A6E]">
-                  数据暂存于本机浏览器 · 后端接入后云端同步
-                </span>
-                <button
-                  onClick={() => {
-                    if (window.confirm('重置为初始演示房间？你上传的本地贴纸将被清空。')) {
-                      onResetDemo();
-                    }
-                  }}
-                  className="inline-flex items-center gap-1 text-[11px] text-[#8C7A6E] hover:text-[#3A2E28]"
-                >
-                  <RotateCcw className="h-3 w-3" /> 重置演示
-                </button>
-              </div>
-            )}
           </motion.div>
         </motion.div>
       )}

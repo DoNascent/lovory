@@ -23,12 +23,14 @@ import {
   processPhotoToSticker,
   StickerizeResult,
 } from '../utils/stickerizer';
+import { createRoomItem, dataUrlToBlob, uploadBlobToOss } from '../utils/api';
 
 interface StickerStudioModalProps {
   open: boolean;
+  roomId: string;
   defaultLoveTarget: LoveTarget;
   onClose: () => void;
-  onAddItem: (item: RoomItem) => void;
+  onItemCreated: (item: RoomItem) => void;
 }
 
 const STYLE_OPTIONS: { id: StickerStyle; name: string; desc: string }[] = [
@@ -58,9 +60,10 @@ function defaultPosForZone(zone: SurfaceZone): [number, number, number] {
 
 export const StickerStudioModal: React.FC<StickerStudioModalProps> = ({
   open,
+  roomId,
   defaultLoveTarget,
   onClose,
-  onAddItem,
+  onItemCreated,
 }) => {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -71,6 +74,8 @@ export const StickerStudioModal: React.FC<StickerStudioModalProps> = ({
   const [borderSize, setBorderSize] = useState(48);
 
   const [isProcessing, setIsProcessing] = useState(false);
+  const [isUploading, setIsUploading] = useState(false);
+  const [uploadError, setUploadError] = useState('');
   const [progressText, setProgressText] = useState('');
   const [progressRatio, setProgressRatio] = useState(0);
   const [result, setResult] = useState<StickerizeResult | null>(null);
@@ -85,6 +90,7 @@ export const StickerStudioModal: React.FC<StickerStudioModalProps> = ({
   useEffect(() => {
     if (open) {
       setLoveTarget(defaultLoveTarget);
+      setUploadError('');
     }
   }, [open, defaultLoveTarget]);
 
@@ -96,6 +102,8 @@ export const StickerStudioModal: React.FC<StickerStudioModalProps> = ({
     setProgressText('');
     setProgressRatio(0);
     setIsProcessing(false);
+    setIsUploading(false);
+    setUploadError('');
   };
 
   const runPipeline = async (
@@ -107,6 +115,7 @@ export const StickerStudioModal: React.FC<StickerStudioModalProps> = ({
     captionText?: string,
   ) => {
     setIsProcessing(true);
+    setUploadError('');
     setProgressRatio(0.05);
     setProgressText('准备处理照片...');
     try {
@@ -124,7 +133,7 @@ export const StickerStudioModal: React.FC<StickerStudioModalProps> = ({
       setResult(res);
     } catch (err) {
       console.error(err);
-      alert('图片处理失败，请换一张照片试试。');
+      setUploadError('图片处理失败，请换一张照片试试。');
     } finally {
       setIsProcessing(false);
     }
@@ -147,27 +156,35 @@ export const StickerStudioModal: React.FC<StickerStudioModalProps> = ({
     void runPipeline(sourceFile, style, autoCutout, warmth, borderSize, title || date);
   };
 
-  const handleSubmit = () => {
-    if (!result) return;
-    const newItem: RoomItem = {
-      id: `item-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      title: title.trim() || '我的珍藏物件',
-      loveTarget,
-      date,
-      story: story.trim(),
-      imageUrl: result.dataUrl,
-      aspectRatio: result.aspectRatio,
-      stickerStyle: style,
-      zone,
-      position: defaultPosForZone(zone),
-      scale: style === 'polaroid' ? 0.9 : 0.85,
-      rotation: zone === 'back-wall' || zone === 'left-wall' ? (Math.random() - 0.5) * 0.1 : 0.2,
-      tapeColor: TAPE_COLORS[Math.floor(Math.random() * TAPE_COLORS.length)],
-      createdAt: Date.now(),
-    };
-    onAddItem(newItem);
-    resetAll();
-    onClose();
+  const handleSubmit = async () => {
+    if (!result || isUploading) return;
+    setIsUploading(true);
+    setUploadError('');
+    try {
+      const blob = await dataUrlToBlob(result.dataUrl);
+      const { objectKey } = await uploadBlobToOss(blob, 'sticker');
+      const created = await createRoomItem(roomId, {
+        title: title.trim() || '我的珍藏物件',
+        loveTarget,
+        date,
+        story: story.trim(),
+        imageKey: objectKey,
+        aspectRatio: result.aspectRatio,
+        stickerStyle: style,
+        zone,
+        position: defaultPosForZone(zone),
+        scale: style === 'polaroid' ? 0.9 : 0.85,
+        rotation: zone === 'back-wall' || zone === 'left-wall' ? (Math.random() - 0.5) * 0.1 : 0.2,
+        tapeColor: TAPE_COLORS[Math.floor(Math.random() * TAPE_COLORS.length)],
+      });
+      onItemCreated(created);
+      resetAll();
+      onClose();
+    } catch (err) {
+      setUploadError((err as Error).message || '上传保存失败，请稍后重试');
+    } finally {
+      setIsUploading(false);
+    }
   };
 
   return (
@@ -198,7 +215,7 @@ export const StickerStudioModal: React.FC<StickerStudioModalProps> = ({
                     爱物贴纸工坊
                   </h2>
                   <p className="text-[11px] text-[#8C7A6E]">
-                    本地 AI 自动抠图 · 不重绘原物 · 自动压成超轻透明 WebP
+                    本地 AI 自动抠图 · 压缩透明 WebP · 直传阿里云私有 OSS
                   </p>
                 </div>
               </div>
@@ -223,7 +240,7 @@ export const StickerStudioModal: React.FC<StickerStudioModalProps> = ({
                 />
 
                 <div
-                  onClick={() => !isProcessing && fileInputRef.current?.click()}
+                  onClick={() => !isProcessing && !isUploading && fileInputRef.current?.click()}
                   className="relative flex min-h-[230px] cursor-pointer flex-col items-center justify-center overflow-hidden rounded-2xl border-2 border-dashed border-[#DFCBB3] bg-[#F5ECDF]/75 p-4 transition hover:border-[#D97B66]"
                   style={{
                     backgroundImage:
@@ -458,13 +475,19 @@ export const StickerStudioModal: React.FC<StickerStudioModalProps> = ({
                     className="w-full resize-none rounded-xl border border-[#E2CEB3] bg-white p-3 text-sm leading-relaxed text-[#3A2E28] outline-none focus:border-[#D97B66]"
                   />
                 </div>
+
+                {uploadError && (
+                  <div className="rounded-xl bg-rose-50 px-3 py-2 text-xs text-rose-600">
+                    {uploadError}
+                  </div>
+                )}
               </div>
             </div>
 
             {/* Footer */}
             <div className="flex items-center justify-between border-t border-[#EFE3D1] bg-[#FAF4EB]/90 px-5 py-3.5">
               <span className="text-[11px] text-[#8C7A6E]">
-                放进房间后还可以随时拖拽位置与缩放大小
+                图片直传阿里云私有 OSS，不占服务器带宽
               </span>
               <div className="flex items-center gap-2">
                 <button
@@ -474,11 +497,19 @@ export const StickerStudioModal: React.FC<StickerStudioModalProps> = ({
                   取消
                 </button>
                 <button
-                  disabled={!result || isProcessing}
+                  disabled={!result || isProcessing || isUploading}
                   onClick={handleSubmit}
                   className="inline-flex items-center gap-1.5 rounded-xl bg-[#D97B66] px-5 py-2 text-xs font-semibold text-white shadow-soft transition hover:bg-[#C66A56] disabled:cursor-not-allowed disabled:opacity-45"
                 >
-                  <Check className="h-4 w-4" /> 放入爱物集屋
+                  {isUploading ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" /> 正在上传至云端...
+                    </>
+                  ) : (
+                    <>
+                      <Check className="h-4 w-4" /> 放入爱物集屋
+                    </>
+                  )}
                 </button>
               </div>
             </div>

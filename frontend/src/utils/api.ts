@@ -1,0 +1,249 @@
+import { AuthUser, RoomData, RoomItem, RoomSummary } from '../types/room';
+import {
+  DEMO_STICKER_BEAR,
+  DEMO_STICKER_LIGHTSTICK,
+  DEMO_STICKER_MUG,
+  DEMO_STICKER_PAW,
+  DEMO_STICKER_POLAROID,
+  DEMO_STICKER_TICKET,
+} from './demoStickers';
+
+const TOKEN_KEY = 'lovory_auth_token_v1';
+
+const DEMO_ASSET_MAP: Record<string, string> = {
+  'demo:polaroid': DEMO_STICKER_POLAROID,
+  'demo:ticket': DEMO_STICKER_TICKET,
+  'demo:bear': DEMO_STICKER_BEAR,
+  'demo:mug': DEMO_STICKER_MUG,
+  'demo:lightstick': DEMO_STICKER_LIGHTSTICK,
+  'demo:paw': DEMO_STICKER_PAW,
+};
+
+export function resolveMediaUrl(url: string): string {
+  return DEMO_ASSET_MAP[url] || url;
+}
+
+export function hydrateRoomUrls(room: RoomData): RoomData {
+  return {
+    ...room,
+    items: (room.items || []).map((item) => ({
+      ...item,
+      imageUrl: resolveMediaUrl(item.imageUrl),
+    })),
+  };
+}
+
+export function getAuthToken(): string | null {
+  try {
+    return localStorage.getItem(TOKEN_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function setAuthToken(token: string | null): void {
+  try {
+    if (token) {
+      localStorage.setItem(TOKEN_KEY, token);
+    } else {
+      localStorage.removeItem(TOKEN_KEY);
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> {
+  const token = getAuthToken();
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    ...((options.headers as Record<string, string>) || {}),
+  };
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+
+  const res = await fetch(path, { ...options, headers });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error((data as { error?: string }).error || `请求失败 (${res.status})`);
+  }
+  return data as T;
+}
+
+export async function dataUrlToBlob(dataUrl: string): Promise<Blob> {
+  const res = await fetch(dataUrl);
+  return await res.blob();
+}
+
+/**
+ * Direct-to-OSS upload using backend-signed V4 presigned PUT URL (0 server bandwidth).
+ */
+export async function uploadBlobToOss(
+  blob: Blob,
+  purpose: 'sticker' | 'audio' | 'avatar' = 'sticker',
+): Promise<{ objectKey: string }> {
+  const contentType = (blob.type || 'image/webp').split(';')[0].trim().toLowerCase();
+  const presign = await apiFetch<{
+    objectKey: string;
+    uploadUrl: string;
+    contentType: string;
+  }>('/api/uploads/presign', {
+    method: 'POST',
+    body: JSON.stringify({
+      purpose,
+      contentType,
+      sizeBytes: blob.size,
+    }),
+  });
+
+  try {
+    const putRes = await fetch(presign.uploadUrl, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': presign.contentType,
+      },
+      body: blob,
+    });
+    if (!putRes.ok) {
+      throw new Error(`OSS 直传返回状态 ${putRes.status}`);
+    }
+  } catch (err) {
+    console.error('[Lovory OSS Direct Upload Error]:', err);
+    throw new Error(
+      '直传阿里云 OSS 失败：请确认 OSS 桶 rcc-lovory 已配置跨域（CORS）允许当前域名 PUT/GET。',
+    );
+  }
+
+  return { objectKey: presign.objectKey };
+}
+
+// === AUTH ===
+export async function fetchMe(): Promise<AuthUser | null> {
+  const res = await apiFetch<{ user: AuthUser | null }>('/api/auth/me');
+  return res.user;
+}
+
+export async function sendSmsCode(phone: string): Promise<{ ok: boolean; cooldownSeconds: number }> {
+  return apiFetch('/api/auth/sms/send', {
+    method: 'POST',
+    body: JSON.stringify({ phone }),
+  });
+}
+
+export async function verifySmsCode(
+  phone: string,
+  code: string,
+  nickname?: string,
+): Promise<{ token: string; user: AuthUser }> {
+  const res = await apiFetch<{ token: string; user: AuthUser }>('/api/auth/sms/verify', {
+    method: 'POST',
+    body: JSON.stringify({ phone, code, nickname }),
+  });
+  setAuthToken(res.token);
+  return res;
+}
+
+export async function loginAsGuest(): Promise<{ token: string; user: AuthUser }> {
+  const res = await apiFetch<{ token: string; user: AuthUser }>('/api/auth/guest', {
+    method: 'POST',
+  });
+  setAuthToken(res.token);
+  return res;
+}
+
+// === ROOMS ===
+export async function fetchPublicRooms(): Promise<RoomSummary[]> {
+  const res = await apiFetch<{ rooms: RoomSummary[] }>('/api/rooms/public');
+  return res.rooms;
+}
+
+export async function fetchMyRooms(): Promise<RoomSummary[]> {
+  const res = await apiFetch<{ rooms: RoomSummary[] }>('/api/rooms/mine');
+  return res.rooms;
+}
+
+export async function fetchRoomById(id: string): Promise<RoomData> {
+  const res = await apiFetch<{ room: RoomData }>(`/api/rooms/${encodeURIComponent(id)}`);
+  return hydrateRoomUrls(res.room);
+}
+
+export async function createRoom(payload: {
+  name: string;
+  subtitle: string;
+  loveTarget: string;
+  themeId: string;
+  isPublic: boolean;
+}): Promise<RoomData> {
+  const res = await apiFetch<{ room: RoomData }>('/api/rooms', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+  return hydrateRoomUrls(res.room);
+}
+
+export async function updateRoom(
+  id: string,
+  patch: Partial<Pick<RoomData, 'name' | 'subtitle' | 'loveTarget' | 'themeId' | 'isPublic'>>,
+): Promise<RoomData> {
+  const res = await apiFetch<{ room: RoomData }>(`/api/rooms/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(patch),
+  });
+  return hydrateRoomUrls(res.room);
+}
+
+export async function deleteRoom(id: string): Promise<void> {
+  await apiFetch(`/api/rooms/${encodeURIComponent(id)}`, { method: 'DELETE' });
+}
+
+// === ITEMS ===
+export async function createRoomItem(
+  roomId: string,
+  payload: {
+    title: string;
+    loveTarget: string;
+    date: string;
+    story: string;
+    imageKey: string;
+    audioKey?: string;
+    aspectRatio: number;
+    stickerStyle: string;
+    zone: string;
+    position: [number, number, number];
+    scale: number;
+    rotation: number;
+    tapeColor?: string;
+  },
+): Promise<RoomItem> {
+  const res = await apiFetch<{ item: RoomItem }>(
+    `/api/rooms/${encodeURIComponent(roomId)}/items`,
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    },
+  );
+  return { ...res.item, imageUrl: resolveMediaUrl(res.item.imageUrl) };
+}
+
+export async function updateRoomItem(
+  roomId: string,
+  itemId: string,
+  patch: Partial<RoomItem>,
+): Promise<RoomItem> {
+  const res = await apiFetch<{ item: RoomItem }>(
+    `/api/rooms/${encodeURIComponent(roomId)}/items/${encodeURIComponent(itemId)}`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    },
+  );
+  return { ...res.item, imageUrl: resolveMediaUrl(res.item.imageUrl) };
+}
+
+export async function deleteRoomItem(roomId: string, itemId: string): Promise<void> {
+  await apiFetch(
+    `/api/rooms/${encodeURIComponent(roomId)}/items/${encodeURIComponent(itemId)}`,
+    { method: 'DELETE' },
+  );
+}

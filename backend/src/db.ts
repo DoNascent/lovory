@@ -1,0 +1,352 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import initSqlJs, { Database } from 'sql.js';
+import { config } from './config.js';
+
+let dbInstance: Database | null = null;
+let dbFilePath = '';
+
+function flushToDisk(): void {
+  if (!dbInstance || !dbFilePath) return;
+  fs.mkdirSync(path.dirname(dbFilePath), { recursive: true });
+  const data = dbInstance.export();
+  const tmpPath = `${dbFilePath}.tmp`;
+  fs.writeFileSync(tmpPath, Buffer.from(data));
+  fs.renameSync(tmpPath, dbFilePath);
+}
+
+export async function initDatabase(): Promise<Database> {
+  if (dbInstance) return dbInstance;
+  const SQL = await initSqlJs();
+  fs.mkdirSync(config.dataDir, { recursive: true });
+  dbFilePath = path.join(config.dataDir, 'lovory.sqlite');
+
+  if (fs.existsSync(dbFilePath)) {
+    const fileBuffer = fs.readFileSync(dbFilePath);
+    dbInstance = new SQL.Database(fileBuffer);
+  } else {
+    dbInstance = new SQL.Database();
+  }
+
+  dbInstance.run(`
+    PRAGMA foreign_keys = ON;
+
+    CREATE TABLE IF NOT EXISTS users (
+      id TEXT PRIMARY KEY,
+      phone_hash TEXT UNIQUE,
+      phone_masked TEXT NOT NULL,
+      nickname TEXT NOT NULL,
+      is_guest INTEGER NOT NULL DEFAULT 0,
+      created_at INTEGER NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS sms_challenges (
+      id TEXT PRIMARY KEY,
+      phone_hash TEXT NOT NULL,
+      code_hash TEXT NOT NULL,
+      salt TEXT NOT NULL,
+      client_ip TEXT NOT NULL,
+      attempts INTEGER NOT NULL DEFAULT 0,
+      max_attempts INTEGER NOT NULL DEFAULT 5,
+      expires_at INTEGER NOT NULL,
+      used_at INTEGER,
+      created_at INTEGER NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_sms_phone_created ON sms_challenges(phone_hash, created_at);
+    CREATE INDEX IF NOT EXISTS idx_sms_ip_created ON sms_challenges(client_ip, created_at);
+
+    CREATE TABLE IF NOT EXISTS rooms (
+      id TEXT PRIMARY KEY,
+      owner_id TEXT NOT NULL,
+      name TEXT NOT NULL,
+      subtitle TEXT NOT NULL DEFAULT '',
+      love_target TEXT NOT NULL DEFAULT 'partner',
+      theme_id TEXT NOT NULL DEFAULT 'cream-wood',
+      is_public INTEGER NOT NULL DEFAULT 1,
+      custom_glb_url TEXT,
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL,
+      FOREIGN KEY (owner_id) REFERENCES users(id) ON DELETE CASCADE
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_rooms_owner ON rooms(owner_id);
+    CREATE INDEX IF NOT EXISTS idx_rooms_public ON rooms(is_public, updated_at);
+
+    CREATE TABLE IF NOT EXISTS room_items (
+      id TEXT PRIMARY KEY,
+      room_id TEXT NOT NULL,
+      title TEXT NOT NULL,
+      love_target TEXT NOT NULL DEFAULT 'partner',
+      date TEXT NOT NULL DEFAULT '',
+      story TEXT NOT NULL DEFAULT '',
+      image_key TEXT NOT NULL,
+      audio_key TEXT,
+      aspect_ratio REAL NOT NULL DEFAULT 1.0,
+      sticker_style TEXT NOT NULL DEFAULT 'diecut',
+      zone TEXT NOT NULL DEFAULT 'desk',
+      pos_x REAL NOT NULL DEFAULT 0,
+      pos_y REAL NOT NULL DEFAULT 0,
+      pos_z REAL NOT NULL DEFAULT 0,
+      scale REAL NOT NULL DEFAULT 0.85,
+      rotation REAL NOT NULL DEFAULT 0,
+      tape_color TEXT,
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL,
+      FOREIGN KEY (room_id) REFERENCES rooms(id) ON DELETE CASCADE
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_items_room ON room_items(room_id);
+  `);
+
+  seedShowcaseRooms(dbInstance);
+  flushToDisk();
+  return dbInstance;
+}
+
+function getDb(): Database {
+  if (!dbInstance) {
+    throw new Error('Database not initialized');
+  }
+  return dbInstance;
+}
+
+export function queryAll<T = Record<string, unknown>>(
+  sql: string,
+  params: (string | number | null)[] = [],
+): T[] {
+  const db = getDb();
+  const stmt = db.prepare(sql);
+  stmt.bind(params);
+  const rows: T[] = [];
+  while (stmt.step()) {
+    rows.push(stmt.getAsObject() as T);
+  }
+  stmt.free();
+  return rows;
+}
+
+export function queryOne<T = Record<string, unknown>>(
+  sql: string,
+  params: (string | number | null)[] = [],
+): T | null {
+  const rows = queryAll<T>(sql, params);
+  return rows[0] ?? null;
+}
+
+export function runExec(
+  sql: string,
+  params: (string | number | null)[] = [],
+): void {
+  const db = getDb();
+  const stmt = db.prepare(sql);
+  stmt.bind(params);
+  stmt.step();
+  stmt.free();
+  flushToDisk();
+}
+
+export function hashSensitive(raw: string, salt: string): string {
+  return crypto
+    .createHash('sha256')
+    .update(`${salt}:${raw}:${config.jwtSecret}`)
+    .digest('hex');
+}
+
+export function hashPhone(phone: string): string {
+  return crypto
+    .createHash('sha256')
+    .update(`lovory-phone:${phone}:${config.jwtSecret}`)
+    .digest('hex');
+}
+
+export function maskPhone(phone: string): string {
+  if (phone.length !== 11) return '用户';
+  return `${phone.slice(0, 3)}****${phone.slice(7)}`;
+}
+
+function seedShowcaseRooms(db: Database): void {
+  const existing = db.exec(`SELECT COUNT(*) FROM rooms WHERE id = 'showcase-warm-couple'`);
+  const count = Number(existing[0]?.values[0]?.[0] ?? 0);
+  if (count > 0) return;
+
+  const now = Date.now();
+  db.run(
+    `INSERT OR IGNORE INTO users (id, phone_hash, phone_masked, nickname, is_guest, created_at)
+     VALUES (?, NULL, ?, ?, 0, ?)`,
+    ['system-showcase', '官方展馆', '爱物集屋官方', now],
+  );
+
+  db.run(
+    `INSERT INTO rooms (id, owner_id, name, subtitle, love_target, theme_id, is_public, custom_glb_url, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, 1, NULL, ?, ?)`,
+    [
+      'showcase-warm-couple',
+      'system-showcase',
+      '我们的暖光小屋',
+      '把一起走过的微小瞬间，都变成摸得到的立牌和贴纸',
+      'partner',
+      'cream-wood',
+      now - 86400000 * 2,
+      now - 86400000,
+    ],
+  );
+
+  const items1 = [
+    [
+      'demo-item-polaroid',
+      'showcase-warm-couple',
+      '海边日落拍立得',
+      'partner',
+      '2025-08-19',
+      '那天赶上末班公交去海边，风把头发吹得乱糟糟的，你按下快门的时候刚好落日掉进海里。这是我最舍不得放进抽屉的一张照片。',
+      'demo:polaroid',
+      null,
+      260 / 310,
+      'polaroid',
+      'back-wall',
+      -0.95,
+      2.05,
+      0,
+      0.92,
+      -0.06,
+      '#F3B8A8',
+    ],
+    [
+      'demo-item-ticket',
+      'showcase-warm-couple',
+      '《情书》重映电影票',
+      'partner',
+      '2025-02-14',
+      '票根已经有点泛黄了，背面还留着你当时随手画的小太阳。虽然看完电影在街口冻得直跺脚，但手里那杯热可可甜到现在。',
+      'demo:ticket',
+      null,
+      320 / 220,
+      'diecut',
+      'left-wall',
+      0.3,
+      2.02,
+      0,
+      0.85,
+      0.05,
+      '#C8DEC8',
+    ],
+    [
+      'demo-item-bear',
+      'showcase-warm-couple',
+      '红围巾小熊玩偶',
+      'partner',
+      '2025-12-24',
+      '在夜市抓了十二次才夹上来的小熊！你说以后加班回家晚了，就让它先替你在书桌上陪着我。',
+      'demo:bear',
+      null,
+      260 / 300,
+      'acrylic',
+      'desk',
+      0.18,
+      0,
+      -0.05,
+      0.82,
+      0.28,
+      null,
+    ],
+    [
+      'demo-item-mug',
+      'showcase-warm-couple',
+      '樱花粉热牛奶杯',
+      'self',
+      '2026-01-03',
+      '给自己买的第一只手工陶瓷杯。提醒自己无论多忙，每天晚上都要给自己泡一杯热牛奶，好好爱自己。',
+      'demo:mug',
+      null,
+      260 / 250,
+      'diecut',
+      'shelf',
+      0.22,
+      0,
+      0,
+      0.62,
+      0,
+      null,
+    ],
+  ];
+
+  for (const row of items1) {
+    db.run(
+      `INSERT INTO room_items (
+        id, room_id, title, love_target, date, story, image_key, audio_key,
+        aspect_ratio, sticker_style, zone, pos_x, pos_y, pos_z, scale, rotation,
+        tape_color, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [...row, now, now] as (string | number | null)[],
+    );
+  }
+
+  db.run(
+    `INSERT INTO rooms (id, owner_id, name, subtitle, love_target, theme_id, is_public, custom_glb_url, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, 1, NULL, ?, ?)`,
+    [
+      'showcase-starlight-base',
+      'system-showcase',
+      '星光与毛孩子基地',
+      '追星的应援棒、团子的小项圈，都是让我发亮的小确幸',
+      'idol',
+      'starlight-oshi',
+      now - 36000000,
+      now - 18000000,
+    ],
+  );
+
+  const items2 = [
+    [
+      'demo-item-lightstick',
+      'showcase-starlight-base',
+      '第一场演唱会应援棒',
+      'idol',
+      '2025-10-05',
+      '在体育场亮起一片星海的那一秒真的忍不住哭了。把应援棒做成立牌摆在屋里，每次疲惫的时候看一眼，就像又被充了满格电！',
+      'demo:lightstick',
+      null,
+      220 / 320,
+      'acrylic',
+      'desk',
+      0.05,
+      0,
+      0.05,
+      0.92,
+      0.2,
+      null,
+    ],
+    [
+      'demo-item-paw',
+      'showcase-starlight-base',
+      '团子的肉垫印章',
+      'pet',
+      '2025-11-11',
+      '家里橘猫“团子”一岁生日按下的爪印纪念牌，按完之后它气鼓鼓地躲到沙发底下，用一根猫条才哄回来。',
+      'demo:paw',
+      null,
+      1.0,
+      'diecut',
+      'back-wall',
+      -0.85,
+      2.0,
+      0,
+      0.8,
+      -0.04,
+      '#D8B4F8',
+    ],
+  ];
+
+  for (const row of items2) {
+    db.run(
+      `INSERT INTO room_items (
+        id, room_id, title, love_target, date, story, image_key, audio_key,
+        aspect_ratio, sticker_style, zone, pos_x, pos_y, pos_z, scale, rotation,
+        tape_color, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [...row, now, now] as (string | number | null)[],
+    );
+  }
+}
