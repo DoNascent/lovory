@@ -1,4 +1,4 @@
-import React, { Suspense, useEffect, useMemo, useRef } from 'react';
+import React, { Suspense, useCallback, useEffect, useMemo, useRef } from 'react';
 import { Canvas, useFrame } from '@react-three/fiber';
 import { OrbitControls, useGLTF, useProgress } from '@react-three/drei';
 import { Bloom, EffectComposer, Vignette } from '@react-three/postprocessing';
@@ -705,84 +705,130 @@ const DistantMountains: React.FC<{ mood: MeadowMood }> = ({ mood }) => {
 };
 
 // ==============================================================================
-// 5. GENSHIN / ZELDA FLOWING WIND TRAILS (100% NaN-Free! Luminous Head + Silky Tail!)
+// 5. BOTW / GHIBLI POETIC AMBIENT BREEZE (Sparse, Slow, Tangent-Billboarded, Random Respawn)
 // ==============================================================================
 const WIND_TRAIL_VERTEX_SHADER = /* glsl */ `
   uniform float uTime;
-  uniform float uPhase;
+  uniform float uSeed;
+
+  attribute vec3 aTangent;
+  attribute float aSide;
+  attribute float aHalfWidth;
+
   varying vec2 vUv;
+  varying float vCamDist;
+
   void main() {
     vUv = uv;
-    vec3 p = position;
-    // Subtle living breeze ripple along the ribbon path
-    float ripple = sin(uv.x * 10.0 - uTime * 3.8 + uPhase * 6.2831) * 0.08;
-    p.y += ripple * sin(uv.x * 3.14159265);
-    gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
+    vec3 localPos = position;
+
+    // Very gentle organic air undulation along the breeze path
+    float endPin = sin(clamp(uv.x, 0.0, 1.0) * 3.14159265);
+    float drift = sin(uv.x * 7.0 - uTime * 1.6 + uSeed) * 0.11 * endPin;
+    localPos.y += drift;
+
+    vec3 worldCenter = (modelMatrix * vec4(localPos, 1.0)).xyz;
+    vec3 worldTan = (modelMatrix * vec4(aTangent, 0.0)).xyz;
+    float tanLen = length(worldTan);
+    worldTan = tanLen > 0.0001 ? worldTan / tanLen : vec3(1.0, 0.0, 0.0);
+
+    vec3 toCam = cameraPosition - worldCenter;
+    float camLen = length(toCam);
+    vCamDist = camLen;
+    vec3 viewDir = camLen > 0.0001 ? toCam / camLen : vec3(0.0, 0.0, 1.0);
+
+    // Camera-aligned tangent billboard so the silk air wisp never twists or goes edge-on
+    vec3 sideDir = cross(worldTan, viewDir);
+    float sideLen = length(sideDir);
+    sideDir = sideLen > 0.001 ? sideDir / sideLen : vec3(0.0, 1.0, 0.0);
+
+    // Keep physical thickness consistent with uniform mesh scale
+    vec3 scaleX = vec3(modelMatrix[0][0], modelMatrix[0][1], modelMatrix[0][2]);
+    float meshScale = max(length(scaleX), 0.5);
+    vec3 finalWorld = worldCenter + sideDir * (aSide * aHalfWidth * meshScale);
+
+    gl_Position = projectionMatrix * viewMatrix * vec4(finalWorld, 1.0);
   }
 `;
 
 const WIND_TRAIL_FRAGMENT_SHADER = /* glsl */ `
   uniform float uTime;
-  uniform float uPhase;
-  uniform float uSpeed;
+  uniform float uProgress;
+  uniform float uSeed;
   uniform float uMaxOpacity;
   uniform vec3 uColor;
 
   varying vec2 vUv;
+  varying float vCamDist;
 
   void main() {
-    float cycle = fract(uTime * uSpeed + uPhase);
-    float head = mix(-0.08, 1.48, cycle);
+    // Slow moving air wisp window driven from 0 -> 1 in JS, then rests & respawns elsewhere
     float tailLen = 0.44;
+    float head = mix(-0.04, 1.04 + tailLen, clamp(uProgress, 0.0, 1.0));
+    float distBehind = head - vUv.x;
+    if (distBehind <= 0.0 || distBehind >= tailLen) discard;
 
-    float distBehindHead = head - vUv.x;
-    if (distBehindHead <= 0.0 || distBehindHead >= tailLen) discard;
+    // Soft atmospheric envelope (gentle mist lead + whisper-thin fade tail — never an arrow!)
+    float u = clamp(distBehind / tailLen, 0.0, 1.0);
+    float leadSoft = smoothstep(0.0, 0.26, u);
+    float tailSoft = (1.0 - u) * (1.0 - u);
+    float lengthProfile = leadSoft * tailSoft;
 
-    // 100% NaN-safe smooth fade from bright wind head to vanishing silk tail
-    float t = clamp(1.0 - distBehindHead / tailLen, 0.0, 1.0);
-    float tailFade = t * t;
-    float headTip = smoothstep(0.0, 0.045, distBehindHead);
-    float pathEnds = smoothstep(0.0, 0.08, vUv.x) * smoothstep(1.0, 0.88, vUv.x);
+    // Fade gently into and out of thin air at both ends of the curve
+    float pathEnds = smoothstep(0.0, 0.16, vUv.x) * smoothstep(1.0, 0.80, vUv.x);
 
-    float edgeDist = 1.0 - abs(vUv.y * 2.0 - 1.0);
-    float crossFade = smoothstep(0.0, 0.65, edgeDist);
+    // Ultra-feathered cross-section across ribbon width (pure NaN-safe smoothstep)
+    float edgeDist = clamp(1.0 - abs(vUv.y * 2.0 - 1.0), 0.0, 1.0);
+    float crossFade = smoothstep(0.0, 0.92, edgeDist);
+    crossFade = crossFade * crossFade;
 
-    float alpha = clamp(tailFade * headTip * pathEnds * crossFade * uMaxOpacity, 0.0, 1.0);
-    if (alpha < 0.008) discard;
+    // Subtle vaporous shimmer along the air current
+    float wispBreakup = 0.85 + 0.15 * sin(vUv.x * 16.0 - uTime * 1.9 + uSeed);
 
-    float headBoost = smoothstep(0.16, 0.0, distBehindHead) * 0.55;
-    vec3 col = clamp(uColor * (1.0 + headBoost), vec3(0.0), vec3(1.65));
-    gl_FragColor = vec4(col, alpha);
+    // Soft distance fade (neither jumps into lens nor pops at horizon)
+    float distFade = smoothstep(3.2, 7.5, vCamDist) * smoothstep(46.0, 19.0, vCamDist);
+
+    float alpha = clamp(
+      lengthProfile * pathEnds * crossFade * wispBreakup * distFade * uMaxOpacity,
+      0.0,
+      0.55
+    );
+    if (alpha < 0.005) discard;
+
+    gl_FragColor = vec4(uColor, alpha);
   }
 `;
 
 /**
- * Builds a tilted 3D silk wind ribbon (angled 42 deg around tangent so it's clearly visible from every angle!).
+ * Builds a tangent-billboarded ribbon geometry centered along a smooth 3D curve.
  */
-function buildWindRibbonGeometry(points: THREE.Vector3[], width = 0.16, segments = 64): THREE.BufferGeometry {
+function buildBreezeRibbonGeometry(
+  points: THREE.Vector3[],
+  width = 0.072,
+  segments = 64,
+): THREE.BufferGeometry {
   const curve = new THREE.CatmullRomCurve3(points);
   const positions: number[] = [];
+  const tangents: number[] = [];
+  const sides: number[] = [];
+  const halfWidths: number[] = [];
   const uvs: number[] = [];
   const indices: number[] = [];
-  const up = new THREE.Vector3(0, 1, 0);
 
   for (let i = 0; i <= segments; i++) {
     const t = i / segments;
     const p = curve.getPoint(t);
-    const tangent = curve.getTangent(t).normalize();
-    const horiz = new THREE.Vector3().crossVectors(tangent, up);
-    if (horiz.lengthSq() < 0.001) horiz.set(1, 0, 0);
-    horiz.normalize();
-    const vert = new THREE.Vector3().crossVectors(horiz, tangent).normalize();
-    // Tilt ribbon 42 deg between horizontal & vertical so it never disappears edge-on!
-    const side = horiz.multiplyScalar(0.72).add(vert.multiplyScalar(0.69)).normalize();
+    const tan = curve.getTangent(t).normalize();
+    const taper = 0.35 + 0.65 * Math.sin(t * Math.PI);
+    const hw = width * 0.5 * taper;
 
-    const taper = Math.sin(t * Math.PI) * 0.72 + 0.28;
-    const halfW = width * 0.5 * taper;
-
-    positions.push(p.x - side.x * halfW, p.y - side.y * halfW, p.z - side.z * halfW);
-    positions.push(p.x + side.x * halfW, p.y + side.y * halfW, p.z + side.z * halfW);
-    uvs.push(t, 0, t, 1);
+    for (let s = 0; s < 2; s++) {
+      positions.push(p.x, p.y, p.z);
+      tangents.push(tan.x, tan.y, tan.z);
+      sides.push(s === 0 ? -1.0 : 1.0);
+      halfWidths.push(hw);
+      uvs.push(t, s);
+    }
   }
 
   for (let i = 0; i < segments; i++) {
@@ -792,95 +838,221 @@ function buildWindRibbonGeometry(points: THREE.Vector3[], width = 0.16, segments
 
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('aTangent', new THREE.Float32BufferAttribute(tangents, 3));
+  geo.setAttribute('aSide', new THREE.Float32BufferAttribute(sides, 1));
+  geo.setAttribute('aHalfWidth', new THREE.Float32BufferAttribute(halfWidths, 1));
   geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
   geo.setIndex(indices);
   return geo;
 }
 
+// Aligned with grass wind direction vec2(0.88, 0.42): rotate local +X by -atan2(0.42, 0.88)
+const GRASS_WIND_YAW = -Math.atan2(0.42, 0.88);
+
+interface BreezeSlotState {
+  active: boolean;
+  timer: number;
+  duration: number;
+  restDuration: number;
+  seed: number;
+}
+
 const WindRibbons: React.FC<{ mood: MeadowMood }> = ({ mood }) => {
-  const matsRef = useRef<(THREE.ShaderMaterial | null)[]>([]);
-  const trails = useMemo(() => {
-    // Placed right across the foreground/midground green meadow & sky with crisp swooping speeds!
-    const configs = [
-      { origin: [-6.5, 1.45, 5.8], dir: [0.95, 0.18], len: 12.5, curl: 0.72, width: 0.15, speed: 0.42, phase: 0.00 },
-      { origin: [-8.0, 2.35, 3.2], dir: [0.94, 0.25], len: 13.5, curl: 0.82, width: 0.17, speed: 0.36, phase: 0.21 },
-      { origin: [-2.5, 1.25, 7.2], dir: [0.92, 0.22], len: 11.0, curl: 0.65, width: 0.14, speed: 0.46, phase: 0.45 },
-      { origin: [-9.5, 3.45, -1.5], dir: [0.95, 0.28], len: 15.0, curl: 0.90, width: 0.18, speed: 0.34, phase: 0.67 },
-      { origin: [0.5, 1.85, 5.4], dir: [0.90, 0.28], len: 11.5, curl: 0.70, width: 0.15, speed: 0.40, phase: 0.83 },
-      { origin: [-4.5, 4.10, -5.0], dir: [0.96, 0.22], len: 15.0, curl: 0.92, width: 0.18, speed: 0.32, phase: 0.33 },
-      { origin: [-10.0, 1.75, 4.6], dir: [0.92, 0.30], len: 12.5, curl: 0.68, width: 0.15, speed: 0.39, phase: 0.12 },
-      { origin: [2.4, 2.75, 2.0], dir: [0.89, 0.32], len: 12.0, curl: 0.78, width: 0.16, speed: 0.37, phase: 0.58 },
-      { origin: [-3.0, 1.95, 8.2], dir: [0.96, 0.16], len: 10.5, curl: 0.60, width: 0.13, speed: 0.44, phase: 0.91 },
+  const meshRefs = useRef<(THREE.Mesh | null)[]>([]);
+  const matRefs = useRef<(THREE.ShaderMaterial | null)[]>([]);
+
+  // 4 distinct, serene local-space breeze silhouettes (centered around origin along +X)
+  const slots = useMemo(() => {
+    const specs = [
+      // 0: Gentle meadow glide
+      { len: 10.5, zSway: 0.55, yArc: 0.42, yLift: 0.15, curl: 0.0, width: 0.068, initialWait: 0.0, startProgress: 0.18 },
+      // 1: Wide hillside drift
+      { len: 12.2, zSway: -0.68, yArc: 0.50, yLift: 0.35, curl: 0.0, width: 0.074, initialWait: 1.9, startProgress: 0.0 },
+      // 2: Soft Ghibli breath with subtle delicate end-eddy
+      { len: 9.8, zSway: 0.44, yArc: 0.35, yLift: 0.25, curl: 0.34, width: 0.064, initialWait: 3.8, startProgress: 0.0 },
+      // 3: Slow rising meadow breeze
+      { len: 11.4, zSway: -0.42, yArc: 0.32, yLift: 1.05, curl: 0.0, width: 0.070, initialWait: 5.4, startProgress: 0.0 },
     ];
 
-    return configs.map((cfg, idx) => {
+    return specs.map((spec, idx) => {
       const pts: THREE.Vector3[] = [];
-      const [ox, oy, oz] = cfg.origin;
-      const dx = cfg.dir[0];
-      const dz = cfg.dir[1];
-      const steps = 16;
+      const steps = 18;
       for (let k = 0; k <= steps; k++) {
         const t = k / steps;
-        let x = ox + dx * t * cfg.len;
-        let z = oz + dz * t * cfg.len + Math.sin(t * Math.PI * 1.4 + idx) * 0.75;
-        let y = oy + Math.sin(t * Math.PI) * 0.72 + Math.cos(t * Math.PI * 2.0) * 0.16;
-        if (t > 0.72) {
-          const ct = (t - 0.72) / 0.28;
-          const ang = ct * Math.PI * 1.75;
-          y += Math.sin(ang) * cfg.curl * 0.58 + ct * 0.30;
-          x += (Math.cos(ang) - 1.0) * cfg.curl * 0.48;
+        let x = (t - 0.5) * spec.len;
+        let z = Math.sin(t * Math.PI * 1.35 + idx * 1.7) * spec.zSway;
+        let y = Math.sin(t * Math.PI) * spec.yArc + (t - 0.5) * spec.yLift;
+        if (spec.curl > 0.01 && t > 0.76) {
+          const ct = (t - 0.76) / 0.24;
+          const ang = ct * Math.PI * 1.45;
+          y += Math.sin(ang) * spec.curl * 0.55 + ct * 0.22;
+          x += (Math.cos(ang) - 1.0) * spec.curl * 0.42;
         }
         pts.push(new THREE.Vector3(x, y, z));
       }
-      // Persistent memoized uniforms object so uTime NEVER resets on React re-render!
+
       const uniforms = {
         uTime: { value: 0 },
-        uPhase: { value: cfg.phase },
-        uSpeed: { value: cfg.speed },
-        uMaxOpacity: { value: 0.78 },
-        uColor: { value: new THREE.Color('#FFFFFF') },
+        uProgress: { value: spec.startProgress },
+        uSeed: { value: idx * 3.17 + 1.1 },
+        uMaxOpacity: { value: 0.32 },
+        uColor: { value: new THREE.Color('#F2FBFF') },
       };
+
       return {
-        geo: buildWindRibbonGeometry(pts, cfg.width, 64),
+        geo: buildBreezeRibbonGeometry(pts, spec.width, 64),
         uniforms,
+        initialWait: spec.initialWait,
+        startProgress: spec.startProgress,
       };
     });
   }, []);
 
+  const stateRef = useRef<BreezeSlotState[]>(
+    slots.map((s, idx) => ({
+      active: s.initialWait <= 0,
+      timer: s.initialWait <= 0 ? s.startProgress * 5.4 : 0,
+      duration: 5.0 + idx * 0.45,
+      restDuration: s.initialWait,
+      seed: idx * 3.17 + 1.1,
+    })),
+  );
+
+  // Pick a fresh, non-repeating random world spot across the meadow (avoiding cottage interior)
+  const placeSlotRandomly = useCallback(
+    (idx: number, camPos: THREE.Vector3, preferViewBand: boolean) => {
+      const mesh = meshRefs.current[idx];
+      const mat = matRefs.current[idx];
+      if (!mesh) return;
+
+      // Softly bias 65% of spawns into the wide panoramic field around the current view direction
+      const camAngle = Math.atan2(camPos.z, camPos.x);
+      let angle: number;
+      if (preferViewBand && Math.random() < 0.65) {
+        // Wide +-105 deg panorama around the side/front/back of the cottage in view
+        angle = camAngle + (Math.random() - 0.5) * 3.4;
+      } else {
+        angle = Math.random() * Math.PI * 2;
+      }
+
+      const radius = 4.6 + Math.random() * 11.8;
+      const cx = Math.cos(angle) * radius;
+      const cz = Math.sin(angle) * radius;
+      // Sample terrain along the wind direction so the breeze never clips into hillside crests
+      const groundY = Math.max(
+        terrainHeight(cx, cz),
+        terrainHeight(cx - 4.2, cz - 2.0),
+        terrainHeight(cx + 4.2, cz + 2.0),
+      );
+
+      // If passing near the cottage footprint, glide gracefully over the roof; else skim over the grass
+      const nearCottage = Math.hypot(cx, cz) < 5.4;
+      const cy = nearCottage
+        ? Math.max(groundY + 4.5, 4.7) + Math.random() * 1.9
+        : groundY + 1.15 + Math.random() * 2.75;
+
+      const scale = 0.78 + Math.random() * 0.52;
+      const yawJitter = (Math.random() - 0.5) * 0.24;
+      const zFlip = Math.random() < 0.5 ? 1 : -1;
+
+      mesh.position.set(cx, cy, cz);
+      mesh.rotation.set(0, GRASS_WIND_YAW + yawJitter, (Math.random() - 0.5) * 0.06);
+      mesh.scale.set(scale, scale, scale * zFlip);
+
+      const newSeed = Math.random() * 50.0;
+      stateRef.current[idx].seed = newSeed;
+      if (mat) {
+        mat.uniforms.uSeed.value = newSeed;
+        mat.uniforms.uProgress.value = 0;
+      }
+    },
+    [],
+  );
+
+  // Initialize starting transforms once on mount
+  useEffect(() => {
+    const defaultCam = new THREE.Vector3(7.6, 3.8, 12.2);
+    for (let i = 0; i < slots.length; i++) {
+      placeSlotRandomly(i, defaultCam, true);
+      const mesh = meshRefs.current[i];
+      if (mesh) {
+        mesh.visible = stateRef.current[i].active;
+      }
+    }
+  }, [slots, placeSlotRandomly]);
+
   useEffect(() => {
     const col =
-      mood === 'night' ? '#C4E2FF' : mood === 'golden' ? '#FFF4D6' : '#FFFFFF';
-    const op = mood === 'night' ? 0.54 : 0.78;
-    matsRef.current.forEach((m) => {
+      mood === 'night' ? '#B8DCFF' : mood === 'golden' ? '#FFE9CC' : '#F4FCFF';
+    // Envelope peak is ~0.52x uMaxOpacity -> effective peak alpha ~0.31 (sunny), 0.29 (golden), 0.22 (night)
+    const op = mood === 'night' ? 0.42 : mood === 'golden' ? 0.56 : 0.60;
+    matRefs.current.forEach((m) => {
       if (!m) return;
       m.uniforms.uColor.value.set(col);
       m.uniforms.uMaxOpacity.value = op;
     });
-  }, [mood, trails]);
+  }, [mood, slots]);
 
-  useFrame((_, delta) => {
+  useFrame((state, delta) => {
     const dt = Math.min(delta, 0.05);
-    for (let i = 0; i < matsRef.current.length; i++) {
-      const m = matsRef.current[i];
-      if (m) m.uniforms.uTime.value += dt;
+    const stList = stateRef.current;
+
+    for (let i = 0; i < stList.length; i++) {
+      const s = stList[i];
+      const mesh = meshRefs.current[i];
+      const mat = matRefs.current[i];
+      if (!mesh || !mat) continue;
+
+      mat.uniforms.uTime.value += dt;
+      s.timer += dt;
+
+      if (s.active) {
+        const progress = s.timer / s.duration;
+        if (progress >= 1.0) {
+          // Glide complete -> hide and rest quietly before respawning at a brand-new random spot
+          s.active = false;
+          s.timer = 0;
+          s.restDuration = 2.4 + Math.random() * 4.4;
+          mesh.visible = false;
+          mat.uniforms.uProgress.value = 0;
+        } else {
+          mesh.visible = true;
+          mat.uniforms.uProgress.value = progress;
+        }
+      } else if (s.timer >= s.restDuration) {
+        // Wake up at a completely new random meadow location, speed, and scale
+        s.active = true;
+        s.timer = 0;
+        s.duration = 4.6 + Math.random() * 2.4;
+        placeSlotRandomly(i, state.camera.position, true);
+        mesh.visible = true;
+        mat.uniforms.uProgress.value = 0;
+      }
     }
   });
 
   return (
     <group>
-      {trails.map((tr, i) => (
-        <mesh key={i} geometry={tr.geo}>
+      {slots.map((slot, i) => (
+        <mesh
+          key={i}
+          ref={(el) => {
+            meshRefs.current[i] = el;
+          }}
+          geometry={slot.geo}
+          frustumCulled={false}
+        >
           <shaderMaterial
             ref={(el) => {
-              matsRef.current[i] = el;
+              matRefs.current[i] = el;
             }}
             vertexShader={WIND_TRAIL_VERTEX_SHADER}
             fragmentShader={WIND_TRAIL_FRAGMENT_SHADER}
-            uniforms={tr.uniforms}
+            uniforms={slot.uniforms}
             transparent
             depthWrite={false}
             side={THREE.DoubleSide}
-            toneMapped={false}
+            toneMapped
           />
         </mesh>
       ))}
