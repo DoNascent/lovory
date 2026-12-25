@@ -1077,6 +1077,14 @@ async function bootstrap() {
   // === SERVE BUILT FRONTEND STATIC ASSETS & SPA FALLBACK ===
   if (fs.existsSync(config.staticDir)) {
     app.use(
+      '/assets',
+      express.static(path.join(config.staticDir, 'assets'), {
+        maxAge: '365d',
+        immutable: true,
+      }),
+    );
+
+    app.use(
       express.static(config.staticDir, {
         maxAge: '7d',
         setHeaders(res, filePath) {

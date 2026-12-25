@@ -195,7 +195,7 @@ export const LandingOverlay: React.FC<LandingOverlayProps> = ({
             爱物集屋
           </h1>
 
-          <p className="mt-2.5 font-serif text-base font-medium text-white/95 drop-shadow-[0_2px_10px_rgba(0,0,0,0.35)] sm:text-lg">
+          <p className="mt-2.5 text-balance font-serif text-[15px] font-medium text-white/95 drop-shadow-[0_2px_10px_rgba(0,0,0,0.35)] sm:text-lg">
             把关于「我爱你」的每一件小物，珍藏进这栋房子
           </p>
 

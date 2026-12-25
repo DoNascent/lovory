@@ -5,6 +5,9 @@ import { Bloom, EffectComposer, Vignette } from '@react-three/postprocessing';
 import * as THREE from 'three';
 import { getModelUrl } from '../data/furnitureCatalog';
 
+// Preload hero cottage immediately so it arrives in parallel with shader compilation
+useGLTF.preload(getModelUrl('lovory_cottage.glb'));
+
 export type MeadowMood = 'sunny' | 'golden' | 'night';
 
 interface MeadowHomeSceneProps {
@@ -519,7 +522,7 @@ const VelvetGrassSea: React.FC<{ mood: MeadowMood; sunDir: THREE.Vector3; isMobi
     const segs = 4;
     const positions: number[] = [];
     const indices: number[] = [];
-    const baseHalfW = isMobile ? 0.072 : 0.056;
+    const baseHalfW = isMobile ? 0.082 : 0.064;
 
     for (let i = 0; i <= segs; i++) {
       const t = i / segs;
@@ -542,7 +545,7 @@ const VelvetGrassSea: React.FC<{ mood: MeadowMood; sunDir: THREE.Vector3; isMobi
     instGeo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
     instGeo.setIndex(indices);
 
-    const TARGET = isMobile ? 18000 : 45000;
+    const TARGET = isMobile ? 13500 : 30000;
     const offsets = new Float32Array(TARGET * 3);
     const scales = new Float32Array(TARGET * 2);
     const rotations = new Float32Array(TARGET);
@@ -1374,6 +1377,13 @@ const MeadowLoadingCurtain: React.FC<{ mood: MeadowMood }> = ({ mood }) => {
 
 export const MeadowHomeScene: React.FC<MeadowHomeSceneProps> = ({ mood }) => {
   const isMobile = useMemo(() => isMobileViewport(), []);
+  const isPortrait = useMemo(
+    () =>
+      typeof window !== 'undefined' &&
+      window.innerHeight > window.innerWidth &&
+      window.innerWidth < 768,
+    [],
+  );
 
   const sunDir = useMemo(() => {
     if (mood === 'night') return new THREE.Vector3(-0.38, 0.42, -0.82).normalize();
@@ -1391,7 +1401,12 @@ export const MeadowHomeScene: React.FC<MeadowHomeSceneProps> = ({ mood }) => {
       <Canvas
         shadows
         dpr={isMobile ? [1, 1.5] : [1, 2]}
-        camera={{ position: [7.6, 3.8, 12.2], fov: 39, near: 0.5, far: 180 }}
+        camera={{
+          position: isPortrait ? [9.2, 4.4, 15.0] : [7.6, 3.8, 12.2],
+          fov: isPortrait ? 44 : 39,
+          near: 0.5,
+          far: 180,
+        }}
         gl={{
           antialias: true,
           powerPreference: 'high-performance',

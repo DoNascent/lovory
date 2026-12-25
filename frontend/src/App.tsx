@@ -656,11 +656,11 @@ export default function App() {
           {/* === INTERACTIVE 3D ROOM HUD === */}
           {(
             <>
-              <header className="pointer-events-none fixed inset-x-0 top-0 z-20 flex items-start justify-between gap-2 p-3.5 sm:p-5">
-                {/* Left: Room Info + Navigation Pills */}
-                <div className="pointer-events-auto flex flex-wrap items-center gap-2">
+              <header className="pointer-events-none fixed inset-x-0 top-0 z-20 flex flex-col gap-2 p-3 sm:flex-row sm:items-start sm:justify-between sm:p-5">
+                {/* Row 1 (Mobile) / Left (Desktop): Room Info Badge + Mobile Account Shortcut */}
+                <div className="pointer-events-auto flex items-center justify-between gap-2">
                   <div
-                    className={`flex items-center gap-2.5 rounded-2xl border px-3.5 py-2 shadow-soft backdrop-blur-md ${hudGlass}`}
+                    className={`flex min-w-0 items-center gap-2 rounded-2xl border px-3 py-2 shadow-soft backdrop-blur-md sm:gap-2.5 sm:px-3.5 ${hudGlass}`}
                   >
                     <button
                       onClick={() => navigateTo('landing')}
@@ -669,9 +669,9 @@ export default function App() {
                     >
                       <Heart className="h-4 w-4 fill-current" />
                     </button>
-                    <div className="text-left">
-                      <div className="flex items-center gap-1.5">
-                        <div className="max-w-[130px] truncate font-serif text-sm font-bold leading-tight sm:max-w-[220px] sm:text-base">
+                    <div className="min-w-0 text-left">
+                      <div className="flex items-center gap-1">
+                        <div className="max-w-[140px] truncate font-serif text-sm font-bold leading-tight sm:max-w-[220px] sm:text-base">
                           {activeRoom.name}
                         </div>
                         {canEdit && (
@@ -685,7 +685,7 @@ export default function App() {
                                 isPublic: activeRoom.isPublic,
                               })
                             }
-                            className="flex h-6 w-6 items-center justify-center rounded-lg text-[#D97B66] transition hover:bg-black/5"
+                            className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg text-[#D97B66] transition hover:bg-black/5"
                             title="房间设置（改名 / 寄语 / 公开权限）"
                           >
                             <SlidersHorizontal className="h-3.5 w-3.5" />
@@ -693,9 +693,11 @@ export default function App() {
                         )}
                       </div>
                       <div className={`flex items-center gap-1.5 text-[11px] ${hudSubtleText}`}>
-                        <span>屋主 · {activeRoom.ownerNickname || '官方'}</span>
+                        <span className="max-w-[90px] truncate sm:max-w-none">
+                          屋主 · {activeRoom.ownerNickname || '官方'}
+                        </span>
                         <span>·</span>
-                        <span>
+                        <span className="shrink-0">
                           {(LOVE_TARGET_META[activeRoom.loveTarget] || LOVE_TARGET_META.partner).emoji}{' '}
                           {(LOVE_TARGET_META[activeRoom.loveTarget] || LOVE_TARGET_META.partner).label}
                         </span>
@@ -712,14 +714,36 @@ export default function App() {
                       </div>
                     </div>
                   </div>
+
+                  {/* Mobile-only My House / Login pill on Row 1 so Row 2 never overflows 390px */}
+                  <div className="shrink-0 sm:hidden">
+                    {user ? (
+                      <button
+                        onClick={() => navigateTo('house')}
+                        className={`inline-flex items-center gap-1 rounded-2xl border px-3 py-2.5 text-xs font-semibold shadow-soft backdrop-blur-md ${hudGlass}`}
+                        title="我的房子"
+                      >
+                        <Home className="h-4 w-4 text-[#D97B66]" />
+                        <span>房子</span>
+                      </button>
+                    ) : (
+                      <button
+                        onClick={() => setAuthOpen(true)}
+                        className="inline-flex items-center gap-1 rounded-2xl bg-[#D97B66] px-3 py-2.5 text-xs font-semibold text-white shadow-soft"
+                      >
+                        <User className="h-3.5 w-3.5" />
+                        <span>登录</span>
+                      </button>
+                    )}
+                  </div>
                 </div>
 
-                {/* Right: Heart Like, Share, Theme, Account */}
-                <div className="pointer-events-auto relative flex items-center gap-1.5 sm:gap-2">
+                {/* Row 2 (Mobile) / Right (Desktop): Heart Like, Items, Postcard, Share, Theme, Account */}
+                <div className="pointer-events-auto relative flex items-center justify-end gap-1.5 sm:gap-2">
                   {activeRoom.isPublic && (
                     <button
                       onClick={() => void handleLikeRoom(activeRoom.id)}
-                      className={`inline-flex items-center gap-1 rounded-2xl border px-3 py-2.5 text-xs font-semibold shadow-soft backdrop-blur-md transition hover:scale-[1.03] ${
+                      className={`inline-flex items-center gap-1 rounded-2xl border px-2.5 py-2 text-xs font-semibold shadow-soft backdrop-blur-md transition hover:scale-[1.03] sm:px-3 sm:py-2.5 ${
                         likedIds.has(activeRoom.id)
                           ? 'border-rose-300 bg-rose-50 text-rose-600'
                           : hudGlass
@@ -740,7 +764,7 @@ export default function App() {
                       setItemsDrawerOpen((o) => !o);
                       setThemeDrawerOpen(false);
                     }}
-                    className={`inline-flex items-center gap-1.5 rounded-2xl border px-3 py-2.5 text-xs font-semibold shadow-soft backdrop-blur-md transition ${hudGlass}`}
+                    className={`inline-flex items-center gap-1 rounded-2xl border px-2.5 py-2 text-xs font-semibold shadow-soft backdrop-blur-md transition sm:gap-1.5 sm:px-3 sm:py-2.5 ${hudGlass}`}
                     title="查看屋内全部爱物"
                   >
                     <Layers className="h-4 w-4 text-[#D97B66]" />
@@ -750,7 +774,7 @@ export default function App() {
 
                   <button
                     onClick={handleSnapshotPostcard}
-                    className={`inline-flex items-center gap-1.5 rounded-2xl border px-3 py-2.5 text-xs font-semibold shadow-soft backdrop-blur-md transition ${hudGlass}`}
+                    className={`inline-flex items-center gap-1.5 rounded-2xl border px-2.5 py-2 text-xs font-semibold shadow-soft backdrop-blur-md transition sm:px-3 sm:py-2.5 ${hudGlass}`}
                     title="拍一张 3D 房间纪念明信片"
                   >
                     <ImageDown className="h-4 w-4 text-[#D97B66]" />
@@ -759,7 +783,7 @@ export default function App() {
 
                   <button
                     onClick={handleShareActive}
-                    className={`inline-flex items-center gap-1.5 rounded-2xl border px-3 py-2.5 text-xs font-semibold shadow-soft backdrop-blur-md transition ${hudGlass}`}
+                    className={`inline-flex items-center gap-1.5 rounded-2xl border px-2.5 py-2 text-xs font-semibold shadow-soft backdrop-blur-md transition sm:px-3 sm:py-2.5 ${hudGlass}`}
                     title="复制分享链接"
                   >
                     {copiedShare ? (
@@ -775,7 +799,7 @@ export default function App() {
                       setThemeDrawerOpen((o) => !o);
                       setItemsDrawerOpen(false);
                     }}
-                    className={`inline-flex items-center gap-1.5 rounded-2xl border px-3 py-2.5 text-xs font-semibold shadow-soft backdrop-blur-md transition ${hudGlass}`}
+                    className={`inline-flex items-center gap-1.5 rounded-2xl border px-2.5 py-2 text-xs font-semibold shadow-soft backdrop-blur-md transition sm:px-3 sm:py-2.5 ${hudGlass}`}
                     title="切换房间画风"
                   >
                     <Palette className="h-4 w-4 text-[#D97B66]" />
@@ -785,15 +809,15 @@ export default function App() {
                   {user ? (
                     <button
                       onClick={() => navigateTo('house')}
-                      className={`inline-flex items-center gap-1.5 rounded-2xl border px-3 py-2.5 text-xs font-semibold shadow-soft backdrop-blur-md transition hover:scale-[1.02] ${hudGlass}`}
+                      className={`hidden items-center gap-1.5 rounded-2xl border px-3 py-2.5 text-xs font-semibold shadow-soft backdrop-blur-md transition hover:scale-[1.02] sm:inline-flex ${hudGlass}`}
                     >
                       <Home className="h-3.5 w-3.5 text-[#D97B66]" />
-                      <span className="hidden sm:inline">我的房子</span>
+                      <span>我的房子</span>
                     </button>
                   ) : (
                     <button
                       onClick={() => setAuthOpen(true)}
-                      className="inline-flex items-center gap-1.5 rounded-2xl bg-[#D97B66] px-3.5 py-2.5 text-xs font-semibold text-white shadow-soft hover:bg-[#C66A56]"
+                      className="hidden items-center gap-1.5 rounded-2xl bg-[#D97B66] px-3.5 py-2.5 text-xs font-semibold text-white shadow-soft hover:bg-[#C66A56] sm:inline-flex"
                     >
                       <User className="h-3.5 w-3.5" />
                       <span>登录</span>

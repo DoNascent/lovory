@@ -294,11 +294,21 @@ export const RoomScene: React.FC<RoomSceneProps> = ({
   onSurfacePlace,
 }) => {
   const furnitureList = room.furniture ?? DEFAULT_ROOM_FURNITURE;
-  const isMobile = useMemo(() => {
-    if (typeof window === 'undefined') return false;
-    return window.innerWidth < 768 || /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent);
+  const { isMobile, isPortrait } = useMemo(() => {
+    if (typeof window === 'undefined') return { isMobile: false, isPortrait: false };
+    return {
+      isMobile: window.innerWidth < 768 || /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent),
+      isPortrait: window.innerHeight > window.innerWidth && window.innerWidth < 768,
+    };
   }, []);
   const shadowSize = isMobile ? 1024 : 2048;
+  const furnitureSig = useMemo(
+    () =>
+      furnitureList
+        .map((f) => `${f.id}:${f.position.join(',')}:${f.rotation.toFixed(2)}:${f.scale}`)
+        .join('|'),
+    [furnitureList],
+  );
 
   return (
     <div
@@ -311,7 +321,12 @@ export const RoomScene: React.FC<RoomSceneProps> = ({
         id="lovory-room-canvas"
         shadows
         dpr={isMobile ? [1, 1.5] : [1, 2]}
-        camera={{ position: [5.7, 4.6, 6.1], fov: 35, near: 0.1, far: 50 }}
+        camera={{
+          position: isPortrait ? [8.4, 6.4, 8.9] : [5.7, 4.6, 6.1],
+          fov: isPortrait ? 42 : 35,
+          near: 0.1,
+          far: 50,
+        }}
         gl={{
           antialias: true,
           preserveDrawingBuffer: true,
@@ -396,6 +411,9 @@ export const RoomScene: React.FC<RoomSceneProps> = ({
           />
 
           <ContactShadows
+            key={furnitureSig}
+            frames={1}
+            resolution={isMobile ? 256 : 512}
             position={[0, -0.43, 0]}
             opacity={theme.isDark ? 0.55 : 0.30}
             scale={11.5}
@@ -413,7 +431,7 @@ export const RoomScene: React.FC<RoomSceneProps> = ({
           autoRotate={autoRotate}
           autoRotateSpeed={0.6}
           minDistance={3.6}
-          maxDistance={11.0}
+          maxDistance={isPortrait ? 15.5 : 11.0}
           minPolarAngle={Math.PI / 6}
           maxPolarAngle={Math.PI / 2 - 0.08}
           minAzimuthAngle={-0.12}
