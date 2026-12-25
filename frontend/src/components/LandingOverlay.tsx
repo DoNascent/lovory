@@ -1,12 +1,14 @@
-import React from 'react';
-import { motion } from 'framer-motion';
+import React, { useEffect, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
 import {
   ArrowRight,
+  Check,
+  ChevronDown,
   Compass,
-  Heart,
   Home,
   Loader2,
   Moon,
+  Smartphone,
   Sparkles,
   Sun,
   Sunset,
@@ -26,10 +28,30 @@ interface LandingOverlayProps {
   onPlayShowcase: () => void;
 }
 
-const MOOD_BUTTONS: { id: MeadowMood; label: string; icon: React.ReactNode }[] = [
-  { id: 'sunny', label: '云野晴空', icon: <Sun className="h-3.5 w-3.5 text-[#E59E35]" /> },
-  { id: 'golden', label: '蒙德黄昏', icon: <Sunset className="h-3.5 w-3.5 text-[#D97B66]" /> },
-  { id: 'night', label: '静谧星夜', icon: <Moon className="h-3.5 w-3.5 text-[#5E7CE2]" /> },
+const MOOD_OPTIONS: {
+  id: MeadowMood;
+  label: string;
+  desc: string;
+  icon: React.ReactNode;
+}[] = [
+  {
+    id: 'sunny',
+    label: '云野晴空',
+    desc: '通透蔚蓝 · 流动云海',
+    icon: <Sun className="h-4 w-4 text-[#F2A93B]" />,
+  },
+  {
+    id: 'golden',
+    label: '蒙德黄昏',
+    desc: '日落余晖 · 金色麦浪',
+    icon: <Sunset className="h-4 w-4 text-[#E37A59]" />,
+  },
+  {
+    id: 'night',
+    label: '静谧星夜',
+    desc: '繁星月光 · 萤火暖灯',
+    icon: <Moon className="h-4 w-4 text-[#7C9BFF]" />,
+  },
 ];
 
 export const LandingOverlay: React.FC<LandingOverlayProps> = ({
@@ -43,173 +65,216 @@ export const LandingOverlay: React.FC<LandingOverlayProps> = ({
   onEnterLobby,
   onPlayShowcase,
 }) => {
+  const [moodMenuOpen, setMoodMenuOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement | null>(null);
+
+  const currentMood = MOOD_OPTIONS.find((m) => m.id === meadowMood) || MOOD_OPTIONS[0];
   const isNight = meadowMood === 'night';
-  const pillGlass = isNight
-    ? 'border-white/15 bg-[#19233D]/78 text-[#F2F6FF]'
-    : 'border-white/65 bg-[#FFFDF9]/82 text-[#3A2E28]';
+
+  useEffect(() => {
+    const handleOutside = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setMoodMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    return () => document.removeEventListener('mousedown', handleOutside);
+  }, []);
 
   return (
-    <div className="pointer-events-none fixed inset-0 z-30 flex flex-col justify-between p-4 sm:p-7">
-      {/* Top Floating Brand & Controls Bar */}
-      <header className="pointer-events-auto flex flex-wrap items-center justify-between gap-2">
-        <div
-          className={`flex items-center gap-2.5 rounded-full border px-4 py-2 shadow-soft backdrop-blur-md ${pillGlass}`}
-        >
-          <span className="flex h-7 w-7 items-center justify-center rounded-full bg-gradient-to-br from-[#E48B76] to-[#D46755] text-white">
-            <Heart className="h-3.5 w-3.5 fill-current" />
-          </span>
-          <span className="font-serif text-sm font-bold tracking-wide">
-            Lovory · 爱物集屋
-          </span>
-        </div>
+    <div className="pointer-events-none fixed inset-0 z-30 flex flex-col justify-between p-5 sm:p-9">
+      {/* Subtle cinematic bottom scrim so floating typography stays crisp across all 3 skies */}
+      <div
+        className="pointer-events-none fixed inset-x-0 bottom-0 -z-10 h-64 sm:h-56"
+        style={{
+          background:
+            'linear-gradient(to top, rgba(16, 20, 28, 0.62) 0%, rgba(16, 20, 28, 0.24) 55%, rgba(16, 20, 28, 0) 100%)',
+        }}
+      />
 
-        <div className="flex flex-wrap items-center gap-2">
-          {/* 3-Time-of-Day Mood Switcher */}
-          <div
-            className={`flex items-center gap-0.5 rounded-full border p-1 shadow-soft backdrop-blur-md ${pillGlass}`}
+      {/* Top Row: Left completely open to sky & clouds; Right holds minimal 天色 dropdown icon */}
+      <header className="flex items-start justify-end">
+        <div ref={menuRef} className="pointer-events-auto relative">
+          <button
+            onClick={() => setMoodMenuOpen((o) => !o)}
+            aria-label="切换天色"
+            title="切换天色"
+            className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-2 shadow-soft backdrop-blur-md transition hover:scale-[1.03] ${
+              isNight
+                ? 'border-white/20 bg-[#141D35]/72 text-white hover:bg-[#1C2847]/85'
+                : 'border-white/65 bg-white/75 text-[#3A2E28] hover:bg-white/92'
+            }`}
           >
-            {MOOD_BUTTONS.map((m) => (
-              <button
-                key={m.id}
-                onClick={() => onSelectMood(m.id)}
-                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold transition ${
-                  meadowMood === m.id
-                    ? isNight
-                      ? 'bg-white/20 text-white shadow-sm'
-                      : 'bg-[#3A2E28] text-[#FFF8EE] shadow-sm'
-                    : 'opacity-75 hover:opacity-100'
+            {currentMood.icon}
+            <ChevronDown
+              className={`h-3.5 w-3.5 opacity-70 transition-transform ${
+                moodMenuOpen ? 'rotate-180' : ''
+              }`}
+            />
+          </button>
+
+          <AnimatePresence>
+            {moodMenuOpen && (
+              <motion.div
+                initial={{ opacity: 0, y: -6, scale: 0.96 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: -6, scale: 0.96 }}
+                transition={{ duration: 0.16 }}
+                className={`absolute right-0 top-12 w-48 overflow-hidden rounded-2xl border p-1.5 shadow-paper backdrop-blur-xl ${
+                  isNight
+                    ? 'border-white/15 bg-[#151E36]/90 text-[#F4F7FF]'
+                    : 'border-white/80 bg-[#FFFDF9]/92 text-[#3A2E28]'
                 }`}
               >
-                {m.icon}
-                <span className="hidden md:inline">{m.label}</span>
-              </button>
-            ))}
-          </div>
-
-          <button
-            onClick={onEnterLobby}
-            className={`rounded-full border px-4 py-2 text-xs font-semibold shadow-soft backdrop-blur-md transition hover:scale-[1.02] ${pillGlass}`}
-          >
-            爱意大厅
-          </button>
-
-          <button
-            onClick={onEnterMyHouse}
-            className="rounded-full bg-[#D97B66] px-4 py-2 text-xs font-semibold text-white shadow-soft transition hover:bg-[#C66A56]"
-          >
-            {user ? `${user.nickname}的房子` : '手机号登录'}
-          </button>
+                <div
+                  className={`px-2.5 py-1 text-[10px] font-semibold tracking-wider ${
+                    isNight ? 'text-[#9BAAD0]' : 'text-[#8C7A6E]'
+                  }`}
+                >
+                  天色
+                </div>
+                <div className="space-y-0.5">
+                  {MOOD_OPTIONS.map((opt) => {
+                    const active = opt.id === meadowMood;
+                    return (
+                      <button
+                        key={opt.id}
+                        onClick={() => {
+                          onSelectMood(opt.id);
+                          setMoodMenuOpen(false);
+                        }}
+                        className={`flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left transition ${
+                          active
+                            ? isNight
+                              ? 'bg-white/15'
+                              : 'bg-[#F6E9DC]'
+                            : isNight
+                              ? 'hover:bg-white/10'
+                              : 'hover:bg-black/5'
+                        }`}
+                      >
+                        <span className="shrink-0">{opt.icon}</span>
+                        <div className="min-w-0 flex-1">
+                          <div className="text-xs font-semibold leading-tight">{opt.label}</div>
+                          <div
+                            className={`text-[10px] ${
+                              isNight ? 'text-[#9BAAD0]' : 'text-[#8C7A6E]'
+                            }`}
+                          >
+                            {opt.desc}
+                          </div>
+                        </div>
+                        {active && <Check className="h-3.5 w-3.5 text-[#D97B66]" />}
+                      </button>
+                    );
+                  })}
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
         </div>
       </header>
 
-      {/* Bottom-Left Compact Editorial Hero Card */}
-      <div className="flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-end">
-        <motion.main
-          initial={{ opacity: 0, y: 24 }}
+      {/* Bottom Balanced Cinematic Row: Bottom-Left Brand Copy + Bottom-Right Action Cluster */}
+      <footer className="flex flex-col justify-between gap-6 sm:flex-row sm:items-end">
+        {/* Bottom-Left: Editorial Brand Title & Poetic Subtitle (Zero boxy card!) */}
+        <motion.div
+          initial={{ opacity: 0, y: 18 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.6, ease: 'easeOut' }}
-          className={`pointer-events-auto w-full max-w-md rounded-3xl border p-5 shadow-paper backdrop-blur-xl sm:p-6 ${
-            isNight
-              ? 'border-white/15 bg-[#141D35]/80 text-[#F5F7FF]'
-              : 'border-white/75 bg-[#FFFDF9]/82 text-[#3A2E28]'
-          }`}
+          transition={{ duration: 0.65, ease: 'easeOut' }}
+          className="pointer-events-auto max-w-xl"
         >
-          <div
-            className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-semibold ${
-              isNight
-                ? 'bg-[#D97B66]/25 text-[#FFD2B8]'
-                : 'bg-[#F8E7DC]/95 text-[#B95E4B]'
-            }`}
-          >
-            <Sparkles className="h-3.5 w-3.5" />
-            <span>赛题「我爱你」· 开放草原上的 3D 爱物之屋</span>
+          <div className="flex items-center gap-2">
+            <span className="h-1.5 w-1.5 rounded-full bg-[#F29F80] shadow-[0_0_8px_#F29F80]" />
+            <span className="text-[11px] font-semibold tracking-[0.28em] text-white/85">
+              LOVORY
+            </span>
           </div>
 
-          <h1 className="mt-3 font-serif text-2xl font-bold leading-snug sm:text-3xl">
-            把关于「我爱你」的小物，
-            <br />
-            <span className={isNight ? 'text-[#FFB48C]' : 'text-[#D46B57]'}>
-              珍藏进草原上的这栋小屋
-            </span>
+          <h1 className="mt-1.5 font-serif text-4xl font-bold tracking-wider text-white drop-shadow-[0_4px_20px_rgba(0,0,0,0.32)] sm:text-5xl">
+            爱物集屋
           </h1>
 
-          <p
-            className={`mt-2.5 text-xs leading-6 sm:text-[13px] ${
-              isNight ? 'text-[#CBD5EB]' : 'text-[#5E4E43]'
-            }`}
-          >
-            爱人、家人、毛孩子、挚爱的星光与自己——每一份爱，都在这栋房子里拥有专属的 3D 房间。拍下实体纪念物，自动抠图化成贴纸与立牌，留住 100% 真实温度。
+          <p className="mt-2.5 font-serif text-base font-medium text-white/95 drop-shadow-[0_2px_10px_rgba(0,0,0,0.35)] sm:text-lg">
+            把关于「我爱你」的每一件小物，珍藏进这栋房子
           </p>
 
-          <div className="mt-4 flex flex-wrap items-center gap-2.5">
-            {user ? (
+          <p className="mt-1.5 text-xs leading-relaxed text-white/75 drop-shadow-[0_1px_6px_rgba(0,0,0,0.35)] sm:text-[13px]">
+            实拍自动抠图，化作贴纸与立牌——珍藏给爱人、家人、毛孩子、星光与自己的 3D 记忆
+          </p>
+        </motion.div>
+
+        {/* Bottom-Right: Balanced Primary Login/Guest Buttons + World & Showcase Links */}
+        <motion.div
+          initial={{ opacity: 0, y: 18 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.65, delay: 0.08, ease: 'easeOut' }}
+          className="pointer-events-auto flex flex-col items-start gap-3 sm:items-end"
+        >
+          {user ? (
+            <div className="flex flex-wrap items-center gap-2.5">
               <button
                 onClick={onEnterMyHouse}
-                className="inline-flex items-center gap-2 rounded-2xl bg-gradient-to-r from-[#E0836D] to-[#D46B57] px-5 py-2.5 text-xs font-bold text-white shadow-soft transition hover:brightness-105 active:scale-95 sm:text-sm"
+                className="inline-flex items-center gap-2 rounded-2xl bg-gradient-to-r from-[#E2856D] to-[#D46755] px-6 py-3 text-sm font-bold text-white shadow-[0_10px_28px_-6px_rgba(212,103,85,0.55)] transition hover:brightness-105 active:scale-95"
               >
                 <Home className="h-4 w-4" />
-                <span>推门进我的房子</span>
+                <span>进入我的房子</span>
               </button>
-            ) : (
+
+              <button
+                onClick={onEnterLobby}
+                className="inline-flex items-center gap-2 rounded-2xl border border-white/40 bg-white/18 px-5 py-3 text-sm font-semibold text-white backdrop-blur-md transition hover:bg-white/28"
+              >
+                <Compass className="h-4 w-4" />
+                <span>世界 ({publicCount})</span>
+              </button>
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-center gap-2.5">
+              <button
+                onClick={onEnterMyHouse}
+                className="inline-flex items-center gap-2 rounded-2xl bg-gradient-to-r from-[#E2856D] to-[#D46755] px-5 py-3 text-sm font-bold text-white shadow-[0_10px_28px_-6px_rgba(212,103,85,0.55)] transition hover:brightness-105 active:scale-95"
+              >
+                <Smartphone className="h-4 w-4" />
+                <span>手机号登录（推荐）</span>
+              </button>
+
               <button
                 disabled={guestEntering}
                 onClick={onQuickGuestEnter}
-                className="inline-flex items-center gap-2 rounded-2xl bg-gradient-to-r from-[#E0836D] to-[#D46B57] px-5 py-2.5 text-xs font-bold text-white shadow-soft transition hover:brightness-105 active:scale-95 disabled:opacity-60 sm:text-sm"
+                className="inline-flex items-center gap-1.5 rounded-2xl border border-white/45 bg-white/18 px-5 py-3 text-sm font-semibold text-white backdrop-blur-md transition hover:bg-white/28 disabled:opacity-60"
               >
                 {guestEntering ? (
                   <Loader2 className="h-4 w-4 animate-spin" />
                 ) : (
-                  <Home className="h-4 w-4" />
+                  <Sparkles className="h-4 w-4" />
                 )}
-                <span>游客免登录直接进屋</span>
+                <span>游客体验</span>
               </button>
-            )}
+            </div>
+          )}
 
-            <button
-              onClick={onEnterLobby}
-              className={`inline-flex items-center gap-1.5 rounded-2xl border px-4 py-2.5 text-xs font-semibold shadow-sm transition sm:text-sm ${
-                isNight
-                  ? 'border-white/20 bg-white/10 text-white hover:bg-white/20'
-                  : 'border-[#DFCBB3] bg-white/90 text-[#4A3B32] hover:border-[#D97B66] hover:bg-white'
-              }`}
-            >
-              <Compass className="h-4 w-4 text-[#D97B66]" />
-              <span>爱意大厅 ({publicCount})</span>
-            </button>
-          </div>
-
-          <div className="mt-3.5 flex flex-wrap items-center gap-4 text-[11px]">
+          {/* Clean Secondary Links Row */}
+          <div className="flex items-center gap-5 text-xs font-medium text-white/85 drop-shadow-[0_1px_6px_rgba(0,0,0,0.4)]">
             {!user && (
               <button
-                onClick={onEnterMyHouse}
-                className={`font-medium transition hover:text-[#D46B57] ${
-                  isNight ? 'text-[#B8C6E4]' : 'text-[#7E6C60]'
-                }`}
+                onClick={onEnterLobby}
+                className="inline-flex items-center gap-1.5 transition hover:text-white"
               >
-                用手机号登录永久保存 →
+                <Compass className="h-3.5 w-3.5" />
+                <span>探索世界 ({publicCount})</span>
               </button>
             )}
             <button
               onClick={onPlayShowcase}
-              className={`inline-flex items-center gap-1 font-medium transition hover:text-[#D46B57] ${
-                isNight ? 'text-[#B8C6E4]' : 'text-[#7E6C60]'
-              }`}
+              className="inline-flex items-center gap-1 transition hover:text-white"
             >
-              <span>先参观官方样板间</span>
-              <ArrowRight className="h-3 w-3" />
+              <span>参观样板间</span>
+              <ArrowRight className="h-3.5 w-3.5" />
             </button>
           </div>
-        </motion.main>
-
-        {/* Bottom-Right Subtle Orbit Hint */}
-        <div
-          className={`pointer-events-none hidden rounded-full border px-4 py-2 text-[11px] font-medium shadow-soft backdrop-blur-md sm:block ${pillGlass}`}
-        >
-          {isNight
-            ? '🌙 萤火之夜 · 自由拖动环绕草原，绝不会误触跳转'
-            : '🌿 自由拖动环绕草原与小屋 · 右上角可切换晴空 / 黄昏 / 星夜'}
-        </div>
-      </div>
+        </motion.div>
+      </footer>
     </div>
   );
 };

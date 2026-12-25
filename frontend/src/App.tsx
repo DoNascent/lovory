@@ -253,7 +253,7 @@ export default function App() {
     const updated = await updateRoom(room.id, { isPublic: !room.isPublic });
     if (activeRoom.id === room.id) setActiveRoom(updated);
     await refreshCloudLists(user);
-    notify(updated.isPublic ? '已公开至爱意大厅' : '已设为私密房间');
+    notify(updated.isPublic ? '已公开至「世界」' : '已设为私密房间');
   };
 
   const handleDeleteRoom = async (roomId: string) => {
@@ -760,7 +760,7 @@ export default function App() {
                         className="inline-flex items-center gap-1.5 rounded-full px-3.5 py-2.5 text-xs font-semibold transition hover:bg-black/5"
                       >
                         <Compass className="h-4 w-4 text-[#D97B66]" />
-                        <span>爱意大厅</span>
+                        <span>世界</span>
                       </button>
 
                       <button

@@ -117,7 +117,7 @@ export const MyHouseView: React.FC<MyHouseViewProps> = ({
               className="inline-flex items-center gap-1.5 rounded-full bg-[#EFE3D1] px-3.5 py-2 text-xs font-semibold text-[#3A2E28] transition hover:bg-[#E5D3BC]"
             >
               <Compass className="h-3.5 w-3.5 text-[#D97B66]" />
-              <span>爱意大厅</span>
+              <span>世界</span>
             </button>
             {user && (
               <button
@@ -258,7 +258,7 @@ export const MyHouseView: React.FC<MyHouseViewProps> = ({
                       onChange={(e) => setIsPublic(e.target.checked)}
                       className="h-4 w-4 accent-[#D97B66]"
                     />
-                    <span>公开到大厅广场（允许朋友通过分享链接参观）</span>
+                    <span>公开到「世界」（允许朋友通过分享链接参观）</span>
                   </label>
                   <div className="flex gap-2">
                     <button

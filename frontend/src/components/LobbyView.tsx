@@ -48,7 +48,7 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
             </span>
             <div className="text-left">
               <div className="font-serif text-sm font-bold text-[#3A2E28]">Lovory · 爱物集屋</div>
-              <div className="text-[10px] text-[#8C7A6E]">爱意公开大厅</div>
+              <div className="text-[10px] text-[#8C7A6E]">探索世界</div>
             </div>
           </button>
 
@@ -82,7 +82,7 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
               <span>发现每一间装着爱的微缩小屋</span>
             </div>
             <h1 className="mt-2 font-serif text-2xl font-bold text-[#3A2E28] sm:text-3xl">
-              爱意大厅广场
+              世界
             </h1>
             <p className="mt-1 text-xs text-[#7E6C60]">
               推门走进别人公开的 3D 记忆空间，点击里面的每一件贴纸，听见关于「我爱你」的故事
