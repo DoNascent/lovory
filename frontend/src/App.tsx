@@ -48,6 +48,7 @@ import {
   updateRoomItem,
 } from './utils/api';
 import { RoomScene } from './components/RoomScene';
+import { MeadowHomeScene, MeadowMood } from './components/MeadowHomeScene';
 import { LandingOverlay } from './components/LandingOverlay';
 import { LobbyView } from './components/LobbyView';
 import { MyHouseView } from './components/MyHouseView';
@@ -81,6 +82,7 @@ export default function App() {
   const [studioOpen, setStudioOpen] = useState(false);
   const [authOpen, setAuthOpen] = useState(false);
   const [themeDrawerOpen, setThemeDrawerOpen] = useState(false);
+  const [meadowMood, setMeadowMood] = useState<MeadowMood>('sunny');
   const [copiedShare, setCopiedShare] = useState(false);
   const [toastMsg, setToastMsg] = useState('');
 
@@ -501,19 +503,39 @@ export default function App() {
         />
       )}
 
-      {/* === 3D ROOM SCENE (Shared by Landing Hero + Interactive Room View) === */}
-      {(view === 'landing' || view === 'room') && (
+      {/* === OPEN-WORLD GHIBLI MEADOW COTTAGE HOMEPAGE === */}
+      {view === 'landing' && (
+        <>
+          <MeadowHomeScene
+            mood={meadowMood}
+            onEnterCottage={() => (user ? setView('house') : setView('lobby'))}
+          />
+          <LandingOverlay
+            user={user}
+            publicCount={publicRooms.length}
+            meadowMood={meadowMood}
+            onToggleMood={() =>
+              setMeadowMood((m) => (m === 'sunny' ? 'golden' : 'sunny'))
+            }
+            onEnterMyHouse={() => (user ? setView('house') : setAuthOpen(true))}
+            onEnterLobby={() => setView('lobby')}
+            onPlayShowcase={() => setView('room')}
+          />
+        </>
+      )}
+
+      {/* === INTERACTIVE 3D INTERIOR ROOM VIEW === */}
+      {view === 'room' && (
         <>
           <RoomScene
             room={activeRoom}
             theme={theme}
             selectedItemId={selectedItemId}
             selectedFurnitureId={selectedFurnitureId}
-            isEditMode={view === 'room' && isEditMode && canEdit}
+            isEditMode={isEditMode && canEdit}
             editTab={editTab}
-            autoRotate={view === 'landing'}
+            autoRotate={false}
             onSelectItem={(item) => {
-              if (view === 'landing') return;
               if (isEditMode && canEdit) {
                 setEditTab('stickers');
                 setSelectedItemId(item.id);
@@ -522,7 +544,7 @@ export default function App() {
               }
             }}
             onSelectFurniture={(furn) => {
-              if (view === 'room' && isEditMode && canEdit) {
+              if (isEditMode && canEdit) {
                 setEditTab('furniture');
                 setSelectedFurnitureId(furn.id);
               }
@@ -530,19 +552,8 @@ export default function App() {
             onSurfacePlace={handleSurfacePlace}
           />
 
-          {/* === LANDING HERO OVERLAY === */}
-          {view === 'landing' && (
-            <LandingOverlay
-              user={user}
-              publicCount={publicRooms.length}
-              onEnterMyHouse={() => (user ? setView('house') : setAuthOpen(true))}
-              onEnterLobby={() => setView('lobby')}
-              onPlayShowcase={() => setView('room')}
-            />
-          )}
-
           {/* === INTERACTIVE 3D ROOM HUD === */}
-          {view === 'room' && (
+          {(
             <>
               <header className="pointer-events-none fixed inset-x-0 top-0 z-20 flex items-start justify-between gap-2 p-3.5 sm:p-5">
                 {/* Left: Room Info + Navigation Pills */}
