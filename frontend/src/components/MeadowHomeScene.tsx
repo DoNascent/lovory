@@ -104,7 +104,7 @@ const SKY_FRAGMENT_SHADER = /* glsl */ `
       if (rnd > 0.962) {
         float dist = length(f - (vec2(hash(cell + 1.3), hash(cell + 7.1)) - 0.5) * 0.55);
         float twinkle = 0.65 + 0.35 * sin(uTime * (2.5 + rnd * 4.0) + rnd * 40.0);
-        float star = smoothstep(0.16, 0.01, dist) * twinkle * smoothstep(0.04, 0.25, dir.y);
+        float star = (1.0 - smoothstep(0.01, 0.16, dist)) * twinkle * smoothstep(0.04, 0.25, dir.y);
         vec3 starCol = mix(vec3(0.82, 0.90, 1.0), vec3(1.0, 0.93, 0.78), fract(rnd * 17.3));
         sky += starCol * star * 1.55 * uNightMix;
       }
@@ -763,37 +763,38 @@ const WIND_TRAIL_FRAGMENT_SHADER = /* glsl */ `
 
   void main() {
     // Slow moving air wisp window driven from 0 -> 1 in JS, then rests & respawns elsewhere
-    float tailLen = 0.44;
+    float tailLen = 0.54;
     float head = mix(-0.04, 1.04 + tailLen, clamp(uProgress, 0.0, 1.0));
     float distBehind = head - vUv.x;
     if (distBehind <= 0.0 || distBehind >= tailLen) discard;
 
-    // Soft atmospheric envelope (gentle mist lead + whisper-thin fade tail — never an arrow!)
+    // Soft atmospheric envelope (rounded mist front + long graceful silk tail — never an arrow)
     float u = clamp(distBehind / tailLen, 0.0, 1.0);
-    float leadSoft = smoothstep(0.0, 0.26, u);
-    float tailSoft = (1.0 - u) * (1.0 - u);
+    float leadSoft = smoothstep(0.0, 0.22, u);
+    float tailSoft = (1.0 - u) * (1.0 - u * 0.45);
     float lengthProfile = leadSoft * tailSoft;
 
-    // Fade gently into and out of thin air at both ends of the curve
-    float pathEnds = smoothstep(0.0, 0.16, vUv.x) * smoothstep(1.0, 0.80, vUv.x);
+    // Fade gently into and out of thin air at both ends of the curve (strict edge0 < edge1)
+    float pathEnds = smoothstep(0.0, 0.14, vUv.x) * (1.0 - smoothstep(0.82, 1.0, vUv.x));
 
-    // Ultra-feathered cross-section across ribbon width (pure NaN-safe smoothstep)
+    // Ghibli / Zelda two-layer anime breeze: crisp slender inner silk thread + dreamy soft mist sheath
     float edgeDist = clamp(1.0 - abs(vUv.y * 2.0 - 1.0), 0.0, 1.0);
-    float crossFade = smoothstep(0.0, 0.92, edgeDist);
-    crossFade = crossFade * crossFade;
+    float mistSheath = smoothstep(0.0, 0.85, edgeDist) * 0.36;
+    float silkCore = smoothstep(0.56, 0.96, edgeDist) * 0.72;
+    float crossFade = mistSheath + silkCore;
 
     // Subtle vaporous shimmer along the air current
-    float wispBreakup = 0.85 + 0.15 * sin(vUv.x * 16.0 - uTime * 1.9 + uSeed);
+    float wispBreakup = 0.90 + 0.10 * sin(vUv.x * 14.0 - uTime * 1.7 + uSeed);
 
-    // Soft distance fade (neither jumps into lens nor pops at horizon)
-    float distFade = smoothstep(3.2, 7.5, vCamDist) * smoothstep(46.0, 19.0, vCamDist);
+    // Soft distance fade (strict edge0 < edge1 for 100% GLSL spec compliance on all GPUs)
+    float distFade = smoothstep(2.6, 5.8, vCamDist) * (1.0 - smoothstep(22.0, 46.0, vCamDist));
 
     float alpha = clamp(
       lengthProfile * pathEnds * crossFade * wispBreakup * distFade * uMaxOpacity,
       0.0,
-      0.55
+      0.86
     );
-    if (alpha < 0.005) discard;
+    if (alpha < 0.01) discard;
 
     gl_FragColor = vec4(uColor, alpha);
   }
@@ -855,38 +856,45 @@ interface BreezeSlotState {
   duration: number;
   restDuration: number;
   seed: number;
+  lastX: number;
+  lastZ: number;
 }
 
 const WindRibbons: React.FC<{ mood: MeadowMood }> = ({ mood }) => {
   const meshRefs = useRef<(THREE.Mesh | null)[]>([]);
   const matRefs = useRef<(THREE.ShaderMaterial | null)[]>([]);
 
-  // 4 distinct, serene local-space breeze silhouettes (centered around origin along +X)
+  // 4 distinct, graceful Ghibli/Zelda breeze silhouettes (buoyant organic curves, never straight lines)
   const slots = useMemo(() => {
     const specs = [
-      // 0: Gentle meadow glide
-      { len: 10.5, zSway: 0.55, yArc: 0.42, yLift: 0.15, curl: 0.0, width: 0.068, initialWait: 0.0, startProgress: 0.18 },
-      // 1: Wide hillside drift
-      { len: 12.2, zSway: -0.68, yArc: 0.50, yLift: 0.35, curl: 0.0, width: 0.074, initialWait: 1.9, startProgress: 0.0 },
-      // 2: Soft Ghibli breath with subtle delicate end-eddy
-      { len: 9.8, zSway: 0.44, yArc: 0.35, yLift: 0.25, curl: 0.34, width: 0.064, initialWait: 3.8, startProgress: 0.0 },
-      // 3: Slow rising meadow breeze
-      { len: 11.4, zSway: -0.42, yArc: 0.32, yLift: 1.05, curl: 0.0, width: 0.070, initialWait: 5.4, startProgress: 0.0 },
+      // 0: Buoyant undulating S-breeze gliding across the meadow (active on load)
+      { len: 9.2, zSway: 0.78, yArc: 0.72, yWave: 0.36, yLift: 0.65, curl: 0.0, width: 0.145, initialWait: 0.0, startProgress: 0.32 },
+      // 1: Graceful Ghibli breeze with airy upward end-swirl (active staggered)
+      { len: 8.8, zSway: -0.72, yArc: 0.62, yWave: 0.30, yLift: 0.75, curl: 0.72, width: 0.155, initialWait: 0.0, startProgress: 0.64 },
+      // 2: Sweeping hillside air wave
+      { len: 10.6, zSway: 0.92, yArc: 0.85, yWave: 0.42, yLift: 0.85, curl: 0.0, width: 0.16, initialWait: 1.2, startProgress: 0.0 },
+      // 3: Rising meadow wisp with delicate curl
+      { len: 9.0, zSway: -0.68, yArc: 0.58, yWave: 0.32, yLift: 1.05, curl: 0.64, width: 0.14, initialWait: 2.6, startProgress: 0.0 },
     ];
 
     return specs.map((spec, idx) => {
       const pts: THREE.Vector3[] = [];
-      const steps = 18;
+      const steps = 28;
       for (let k = 0; k <= steps; k++) {
         const t = k / steps;
         let x = (t - 0.5) * spec.len;
-        let z = Math.sin(t * Math.PI * 1.35 + idx * 1.7) * spec.zSway;
-        let y = Math.sin(t * Math.PI) * spec.yArc + (t - 0.5) * spec.yLift;
-        if (spec.curl > 0.01 && t > 0.76) {
-          const ct = (t - 0.76) / 0.24;
-          const ang = ct * Math.PI * 1.45;
-          y += Math.sin(ang) * spec.curl * 0.55 + ct * 0.22;
-          x += (Math.cos(ang) - 1.0) * spec.curl * 0.42;
+        let z = Math.sin(t * Math.PI * 1.65 + idx * 1.4) * spec.zSway;
+        // Organic buoyant wave + gentle upward drift so breeze feels light & airy, never drooping straight
+        let y =
+          Math.sin(t * Math.PI) * spec.yArc +
+          Math.sin(t * Math.PI * 2.2 + idx * 0.9) * spec.yWave +
+          (t - 0.5) * spec.yLift;
+        if (spec.curl > 0.01 && t > 0.70) {
+          const ct = (t - 0.70) / 0.30;
+          const ang = ct * Math.PI * 1.85;
+          y += Math.sin(ang) * spec.curl * 0.62 + ct * 0.34;
+          x += (Math.cos(ang) - 1.0) * spec.curl * 0.55;
+          z += Math.sin(ang * 0.7) * spec.curl * 0.25;
         }
         pts.push(new THREE.Vector3(x, y, z));
       }
@@ -895,8 +903,8 @@ const WindRibbons: React.FC<{ mood: MeadowMood }> = ({ mood }) => {
         uTime: { value: 0 },
         uProgress: { value: spec.startProgress },
         uSeed: { value: idx * 3.17 + 1.1 },
-        uMaxOpacity: { value: 0.32 },
-        uColor: { value: new THREE.Color('#F2FBFF') },
+        uMaxOpacity: { value: 0.86 },
+        uColor: { value: new THREE.Color('#FFFFFF') },
       };
 
       return {
@@ -911,59 +919,73 @@ const WindRibbons: React.FC<{ mood: MeadowMood }> = ({ mood }) => {
   const stateRef = useRef<BreezeSlotState[]>(
     slots.map((s, idx) => ({
       active: s.initialWait <= 0,
-      timer: s.initialWait <= 0 ? s.startProgress * 5.4 : 0,
-      duration: 5.0 + idx * 0.45,
+      timer: s.initialWait <= 0 ? s.startProgress * 4.8 : 0,
+      duration: 4.5 + idx * 0.35,
       restDuration: s.initialWait,
       seed: idx * 3.17 + 1.1,
+      lastX: 999,
+      lastZ: 999,
     })),
   );
 
-  // Pick a fresh, non-repeating random world spot across the meadow (avoiding cottage interior)
+  // Pick a fresh, non-repeating random world spot inside the visible meadow panorama
   const placeSlotRandomly = useCallback(
-    (idx: number, camPos: THREE.Vector3, preferViewBand: boolean) => {
+    (idx: number, camPos: THREE.Vector3) => {
       const mesh = meshRefs.current[idx];
       const mat = matRefs.current[idx];
       if (!mesh) return;
 
-      // Softly bias 65% of spawns into the wide panoramic field around the current view direction
-      const camAngle = Math.atan2(camPos.z, camPos.x);
-      let angle: number;
-      if (preferViewBand && Math.random() < 0.65) {
-        // Wide +-105 deg panorama around the side/front/back of the cottage in view
-        angle = camAngle + (Math.random() - 0.5) * 3.4;
-      } else {
-        angle = Math.random() * Math.PI * 2;
+      const camDist = Math.hypot(camPos.x, camPos.z) || 14.4;
+      const fwdX = -camPos.x / camDist; // camera -> cottage
+      const fwdZ = -camPos.z / camDist;
+      const rightX = -fwdZ;
+      const rightZ = fwdX;
+
+      const slotState = stateRef.current[idx];
+      let cx = 0;
+      let cz = 0;
+
+      // Reject spots too close to this slot's previous location so it NEVER feels repetitive
+      for (let attempt = 0; attempt < 6; attempt++) {
+        const depth = -5.6 + Math.random() * 8.4; // foreground grass (-5.6) to cottage flanks (+2.8)
+        const distFromCam = Math.max(6.0, camDist + depth);
+        const visHalfW = distFromCam * 0.52;
+        const lateral = (Math.random() - 0.5) * 2.0 * visHalfW * 0.78;
+
+        cx = rightX * lateral + fwdX * depth;
+        cz = rightZ * lateral + fwdZ * depth;
+
+        if (Math.hypot(cx - slotState.lastX, cz - slotState.lastZ) > 3.6) break;
       }
 
-      const radius = 4.6 + Math.random() * 11.8;
-      const cx = Math.cos(angle) * radius;
-      const cz = Math.sin(angle) * radius;
-      // Sample terrain along the wind direction so the breeze never clips into hillside crests
+      slotState.lastX = cx;
+      slotState.lastZ = cz;
+
+      // Sample terrain along the wind direction so the breeze glides cleanly over hill crests
       const groundY = Math.max(
         terrainHeight(cx, cz),
-        terrainHeight(cx - 4.2, cz - 2.0),
-        terrainHeight(cx + 4.2, cz + 2.0),
+        terrainHeight(cx - 3.2, cz - 1.5),
+        terrainHeight(cx + 3.2, cz + 1.5),
       );
 
-      // If passing near the cottage footprint, glide gracefully over the roof; else skim over the grass
-      const nearCottage = Math.hypot(cx, cz) < 5.4;
+      // If passing near the cottage & front porch, glide gracefully over the roof; else skim over the green grass
+      const nearCottage = Math.hypot(cx, cz) < 5.0;
       const cy = nearCottage
-        ? Math.max(groundY + 4.5, 4.7) + Math.random() * 1.9
-        : groundY + 1.15 + Math.random() * 2.75;
+        ? Math.max(groundY + 4.4, 4.7) + Math.random() * 1.15
+        : groundY + 1.25 + Math.random() * 2.15;
 
-      const scale = 0.78 + Math.random() * 0.52;
-      const yawJitter = (Math.random() - 0.5) * 0.24;
+      const scale = 0.82 + Math.random() * 0.38;
+      const yawJitter = (Math.random() - 0.5) * 0.22;
       const zFlip = Math.random() < 0.5 ? 1 : -1;
 
       mesh.position.set(cx, cy, cz);
-      mesh.rotation.set(0, GRASS_WIND_YAW + yawJitter, (Math.random() - 0.5) * 0.06);
+      mesh.rotation.set(0, GRASS_WIND_YAW + yawJitter, (Math.random() - 0.5) * 0.05);
       mesh.scale.set(scale, scale, scale * zFlip);
 
       const newSeed = Math.random() * 50.0;
-      stateRef.current[idx].seed = newSeed;
+      slotState.seed = newSeed;
       if (mat) {
         mat.uniforms.uSeed.value = newSeed;
-        mat.uniforms.uProgress.value = 0;
       }
     },
     [],
@@ -973,7 +995,7 @@ const WindRibbons: React.FC<{ mood: MeadowMood }> = ({ mood }) => {
   useEffect(() => {
     const defaultCam = new THREE.Vector3(7.6, 3.8, 12.2);
     for (let i = 0; i < slots.length; i++) {
-      placeSlotRandomly(i, defaultCam, true);
+      placeSlotRandomly(i, defaultCam);
       const mesh = meshRefs.current[i];
       if (mesh) {
         mesh.visible = stateRef.current[i].active;
@@ -983,9 +1005,8 @@ const WindRibbons: React.FC<{ mood: MeadowMood }> = ({ mood }) => {
 
   useEffect(() => {
     const col =
-      mood === 'night' ? '#B8DCFF' : mood === 'golden' ? '#FFE9CC' : '#F4FCFF';
-    // Envelope peak is ~0.52x uMaxOpacity -> effective peak alpha ~0.31 (sunny), 0.29 (golden), 0.22 (night)
-    const op = mood === 'night' ? 0.42 : mood === 'golden' ? 0.56 : 0.60;
+      mood === 'night' ? '#D6ECFF' : mood === 'golden' ? '#FFF6E3' : '#FFFFFF';
+    const op = mood === 'night' ? 0.68 : mood === 'golden' ? 0.82 : 0.88;
     matRefs.current.forEach((m) => {
       if (!m) return;
       m.uniforms.uColor.value.set(col);
@@ -1012,7 +1033,7 @@ const WindRibbons: React.FC<{ mood: MeadowMood }> = ({ mood }) => {
           // Glide complete -> hide and rest quietly before respawning at a brand-new random spot
           s.active = false;
           s.timer = 0;
-          s.restDuration = 2.4 + Math.random() * 4.4;
+          s.restDuration = 0.9 + Math.random() * 2.2;
           mesh.visible = false;
           mat.uniforms.uProgress.value = 0;
         } else {
@@ -1023,8 +1044,8 @@ const WindRibbons: React.FC<{ mood: MeadowMood }> = ({ mood }) => {
         // Wake up at a completely new random meadow location, speed, and scale
         s.active = true;
         s.timer = 0;
-        s.duration = 4.6 + Math.random() * 2.4;
-        placeSlotRandomly(i, state.camera.position, true);
+        s.duration = 4.2 + Math.random() * 1.8;
+        placeSlotRandomly(i, state.camera.position);
         mesh.visible = true;
         mat.uniforms.uProgress.value = 0;
       }
