@@ -43,6 +43,7 @@ import {
   fetchPublicRooms,
   fetchRoomById,
   likeRoom,
+  loginAsGuest,
   setAuthToken,
   updateRoom,
   updateRoomItem,
@@ -83,6 +84,7 @@ export default function App() {
   const [authOpen, setAuthOpen] = useState(false);
   const [themeDrawerOpen, setThemeDrawerOpen] = useState(false);
   const [meadowMood, setMeadowMood] = useState<MeadowMood>('sunny');
+  const [guestEntering, setGuestEntering] = useState(false);
   const [copiedShare, setCopiedShare] = useState(false);
   const [toastMsg, setToastMsg] = useState('');
 
@@ -174,6 +176,22 @@ export default function App() {
     await refreshCloudLists(authedUser);
     setView('house');
     notify(`欢迎回家，${authedUser.nickname}！你的专属房子已备好`);
+  };
+
+  const handleQuickGuestEnter = async () => {
+    if (user) {
+      setView('house');
+      return;
+    }
+    setGuestEntering(true);
+    try {
+      const { user: guestUser } = await loginAsGuest();
+      await handleAuthenticated(guestUser);
+    } catch (err) {
+      notify((err as Error).message || '游客体验通道暂不可用');
+    } finally {
+      setGuestEntering(false);
+    }
   };
 
   const handleLogout = async () => {
@@ -506,18 +524,15 @@ export default function App() {
       {/* === OPEN-WORLD GHIBLI MEADOW COTTAGE HOMEPAGE === */}
       {view === 'landing' && (
         <>
-          <MeadowHomeScene
-            mood={meadowMood}
-            onEnterCottage={() => (user ? setView('house') : setView('lobby'))}
-          />
+          <MeadowHomeScene mood={meadowMood} />
           <LandingOverlay
             user={user}
             publicCount={publicRooms.length}
             meadowMood={meadowMood}
-            onToggleMood={() =>
-              setMeadowMood((m) => (m === 'sunny' ? 'golden' : 'sunny'))
-            }
+            guestEntering={guestEntering}
+            onSelectMood={(m) => setMeadowMood(m)}
             onEnterMyHouse={() => (user ? setView('house') : setAuthOpen(true))}
+            onQuickGuestEnter={() => void handleQuickGuestEnter()}
             onEnterLobby={() => setView('lobby')}
             onPlayShowcase={() => setView('room')}
           />

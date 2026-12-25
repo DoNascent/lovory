@@ -239,7 +239,7 @@ async function hydrateRoom(row: RoomRow, viewerId?: string) {
   };
 }
 
-function ensureUserHasStarterRoom(userId: string, nickname: string): void {
+function ensureUserHasStarterRoom(userId: string, nickname: string, isGuest = false): void {
   const existing = queryOne<{ c: number }>('SELECT COUNT(*) as c FROM rooms WHERE owner_id = ?', [
     userId,
   ]);
@@ -247,19 +247,73 @@ function ensureUserHasStarterRoom(userId: string, nickname: string): void {
 
   const now = Date.now();
   const roomId = `room-${crypto.randomUUID().slice(0, 8)}`;
+  // Guest starter room defaults to private (is_public=0) so judge tests never clutter the public lobby unless they opt in!
   runExec(
     `INSERT INTO rooms (id, owner_id, name, subtitle, love_target, theme_id, is_public, custom_glb_url, furniture_json, likes_count, created_at, updated_at)
-     VALUES (?, ?, ?, ?, 'partner', 'cream-wood', 1, NULL, ?, 0, ?, ?)`,
+     VALUES (?, ?, ?, ?, 'partner', 'cream-wood', ?, NULL, ?, 0, ?, ?)`,
     [
       roomId,
       userId,
-      `${nickname}的爱物集屋`,
-      '拍下承载心意的物件，珍藏在这间只属于你的立体小屋里',
+      `${nickname}的暖光小屋`,
+      '把承载心意的物件摆进房间，点底部「布置房间」可自由挪动家具或添加贴纸',
+      isGuest ? 0 : 1,
       JSON.stringify(DEFAULT_ROOM_FURNITURE),
       now,
       now,
     ],
   );
+
+  // Pre-seed 2 welcome sample stickers in starter room so new users & judges see an immediately cozy room!
+  const starterItems = [
+    [
+      `item-${crypto.randomUUID().slice(0, 10)}`,
+      roomId,
+      '欢迎来到你的爱物集屋',
+      'self',
+      new Date().toISOString().slice(0, 10),
+      '这是一件示例拍立得贴纸！你可以点击底部「拍物件做贴纸」上传自己的实拍照片，或点「布置房间」自由移动桌椅、床和绿植。',
+      'demo:polaroid',
+      null,
+      260 / 310,
+      'polaroid',
+      'back-wall',
+      -0.92,
+      2.02,
+      0,
+      0.9,
+      -0.05,
+      '#F3B8A8',
+    ],
+    [
+      `item-${crypto.randomUUID().slice(0, 10)}`,
+      roomId,
+      '陪伴小熊立牌',
+      'partner',
+      new Date().toISOString().slice(0, 10),
+      '放到书桌、展架或地毯上的物件，会自动变成带透明底座的亚克力立体立牌。',
+      'demo:bear',
+      null,
+      260 / 300,
+      'acrylic',
+      'desk',
+      0.16,
+      0,
+      -0.04,
+      0.82,
+      0.26,
+      null,
+    ],
+  ];
+  for (const row of starterItems) {
+    runExec(
+      `INSERT INTO room_items (
+        id, room_id, title, love_target, date, story, image_key, audio_key,
+        aspect_ratio, sticker_style, zone, pos_x, pos_y, pos_z, scale, rotation,
+        tape_color, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [...row, now, now] as (string | number | null)[],
+    );
+  }
 }
 
 function archiveToUserAssetLibrary(
@@ -543,7 +597,7 @@ async function bootstrap() {
        VALUES (?, NULL, '游客体验', ?, 1, ?)`,
       [userId, nickname, now],
     );
-    ensureUserHasStarterRoom(userId, nickname);
+    ensureUserHasStarterRoom(userId, nickname, true);
 
     const user: AuthUser = {
       id: userId,

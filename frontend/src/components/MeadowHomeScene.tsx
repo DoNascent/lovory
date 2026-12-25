@@ -1,21 +1,16 @@
-import React, { Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, useEffect, useMemo, useRef } from 'react';
 import { Canvas, useFrame } from '@react-three/fiber';
 import { OrbitControls, useGLTF, useProgress } from '@react-three/drei';
 import { Bloom, EffectComposer, Vignette } from '@react-three/postprocessing';
 import * as THREE from 'three';
 import { getModelUrl } from '../data/furnitureCatalog';
 
-export type MeadowMood = 'sunny' | 'golden';
+export type MeadowMood = 'sunny' | 'golden' | 'night';
 
 interface MeadowHomeSceneProps {
   mood: MeadowMood;
-  onEnterCottage: () => void;
 }
 
-/**
- * Rolling Ghibli / Sky / Genshin hillside terrain height function.
- * Keeps a calm plateau around (0, 0) for the cottage & walkway, then rolls into sweeping hills.
- */
 function terrainHeight(x: number, z: number): number {
   const dist = Math.hypot(x, z);
   const plateau = THREE.MathUtils.smoothstep(dist, 5.2, 14.5);
@@ -36,8 +31,13 @@ function isClearedForCottageOrPath(x: number, z: number): boolean {
   return false;
 }
 
+function isMobileViewport(): boolean {
+  if (typeof window === 'undefined') return false;
+  return window.innerWidth < 768 || /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+}
+
 // ==============================================================================
-// 1. ANIME / SKY: CHILDREN OF THE LIGHT SKY DOME + VOLUMETRIC PAINTED CLOUDS
+// 1. ANIME SKY DOME: SUNNY CLOUD SEA / GOLDEN SUNSET / STARRY MOONLIT NIGHT
 // ==============================================================================
 const SKY_VERTEX_SHADER = /* glsl */ `
   varying vec3 vWorldDir;
@@ -50,6 +50,7 @@ const SKY_VERTEX_SHADER = /* glsl */ `
 
 const SKY_FRAGMENT_SHADER = /* glsl */ `
   uniform float uTime;
+  uniform float uNightMix;
   uniform vec3 uZenithColor;
   uniform vec3 uMidSkyColor;
   uniform vec3 uHorizonColor;
@@ -91,40 +92,50 @@ const SKY_FRAGMENT_SHADER = /* glsl */ `
     vec3 dir = normalize(vWorldDir);
     float elev = clamp(dir.y, 0.0, 1.0);
 
-    // Three-stop ethereal anime sky gradient
     vec3 sky = mix(uHorizonColor, uMidSkyColor, pow(elev, 0.48));
     sky = mix(sky, uZenithColor, smoothstep(0.28, 0.92, elev));
 
-    // Soft Mie scattering glow + bright Bloom-triggering sun disc
-    float sunDot = max(dot(dir, normalize(uSunDir)), 0.0);
-    float mieHalo = pow(sunDot, 7.0) * 0.45 + pow(sunDot, 42.0) * 0.75;
-    float sunDisc = smoothstep(0.9968, 0.9992, sunDot) * 2.2;
-    sky += uSunColor * (mieHalo + sunDisc);
+    // Twinkling anime starfield & subtle Milky Way ribbon at night!
+    if (uNightMix > 0.01 && dir.y > 0.04) {
+      vec2 starUv = dir.xz / (dir.y + 0.35) * 42.0;
+      vec2 cell = floor(starUv);
+      vec2 f = fract(starUv) - 0.5;
+      float rnd = hash(cell);
+      if (rnd > 0.962) {
+        float dist = length(f - (vec2(hash(cell + 1.3), hash(cell + 7.1)) - 0.5) * 0.55);
+        float twinkle = 0.65 + 0.35 * sin(uTime * (2.5 + rnd * 4.0) + rnd * 40.0);
+        float star = smoothstep(0.16, 0.01, dist) * twinkle * smoothstep(0.04, 0.25, dir.y);
+        vec3 starCol = mix(vec3(0.82, 0.90, 1.0), vec3(1.0, 0.93, 0.78), fract(rnd * 17.3));
+        sky += starCol * star * 1.65 * uNightMix;
+      }
+    }
 
-    // Painted volumetric FBM cloud sea projected onto upper sky hemisphere
+    // Sun / Luminous Moon Halo
+    float sunDot = max(dot(dir, normalize(uSunDir)), 0.0);
+    float mieHalo = pow(sunDot, 7.0) * (0.45 - uNightMix * 0.18) + pow(sunDot, 42.0) * 0.72;
+    float disc = smoothstep(0.9968, 0.9992, sunDot) * (2.1 - uNightMix * 0.35);
+    sky += uSunColor * (mieHalo + disc);
+
+    // Painted Volumetric FBM Cloud Sea
     if (dir.y > 0.015) {
       vec2 cloudUv = dir.xz / (dir.y + 0.24) * 1.15;
       vec2 wind = vec2(uTime * 0.022, uTime * 0.008);
       float baseN = fbm(cloudUv + wind);
       float detailN = fbm(cloudUv * 2.3 - wind * 1.4 + vec2(baseN * 0.65));
-      float cloudDensity = smoothstep(0.46, 0.78, baseN * 0.68 + detailN * 0.36);
-
-      // Soft horizon fade so cloud sea melts seamlessly into Sky mist
+      float cloudDensity = smoothstep(0.47 + uNightMix * 0.07, 0.78, baseN * 0.68 + detailN * 0.36);
       float horizonFade = smoothstep(0.02, 0.24, dir.y);
       cloudDensity *= horizonFade;
 
-      // Directional sunlight shading on clouds (bright sunlit silver-gold rims!)
       float lightSample = fbm(cloudUv + wind + normalize(uSunDir.xz) * 0.14);
       float cloudLight = clamp((baseN - lightSample) * 2.4 + 0.58 + pow(sunDot, 3.0) * 0.45, 0.0, 1.25);
       vec3 cloudCol = mix(uCloudShadowColor, uCloudLitColor, clamp(cloudLight, 0.0, 1.0));
-      cloudCol += uSunColor * pow(sunDot, 6.0) * 0.35;
+      cloudCol += uSunColor * pow(sunDot, 6.0) * 0.32;
 
-      sky = mix(sky, cloudCol, cloudDensity * 0.92);
+      sky = mix(sky, cloudCol, cloudDensity * (0.90 - uNightMix * 0.28));
     }
 
-    // Horizon creamy luminous band (iconic Sky: Children of the Light look)
     float horizonGlow = exp(-abs(dir.y) * 9.5);
-    sky = mix(sky, uHorizonColor * 1.08, horizonGlow * 0.55);
+    sky = mix(sky, uHorizonColor * (1.08 - uNightMix * 0.05), horizonGlow * 0.52);
 
     gl_FragColor = vec4(sky, 1.0);
   }
@@ -136,6 +147,7 @@ const AnimeSkyDome: React.FC<{ mood: MeadowMood; sunDir: THREE.Vector3 }> = ({ m
   const uniforms = useMemo(
     () => ({
       uTime: { value: 0 },
+      uNightMix: { value: 0 },
       uZenithColor: { value: new THREE.Color('#2B7BE4') },
       uMidSkyColor: { value: new THREE.Color('#7CC8FA') },
       uHorizonColor: { value: new THREE.Color('#E3F6FF') },
@@ -150,7 +162,16 @@ const AnimeSkyDome: React.FC<{ mood: MeadowMood; sunDir: THREE.Vector3 }> = ({ m
   useEffect(() => {
     if (!matRef.current) return;
     matRef.current.uniforms.uSunDir.value.copy(sunDir);
-    if (mood === 'golden') {
+    if (mood === 'night') {
+      matRef.current.uniforms.uNightMix.value = 1.0;
+      matRef.current.uniforms.uZenithColor.value.set('#0B122B');
+      matRef.current.uniforms.uMidSkyColor.value.set('#182852');
+      matRef.current.uniforms.uHorizonColor.value.set('#314B75');
+      matRef.current.uniforms.uSunColor.value.set('#DCEBFF');
+      matRef.current.uniforms.uCloudLitColor.value.set('#5C7AA8');
+      matRef.current.uniforms.uCloudShadowColor.value.set('#1C2A4A');
+    } else if (mood === 'golden') {
+      matRef.current.uniforms.uNightMix.value = 0.0;
       matRef.current.uniforms.uZenithColor.value.set('#3E4D85');
       matRef.current.uniforms.uMidSkyColor.value.set('#D9877C');
       matRef.current.uniforms.uHorizonColor.value.set('#FFE0B2');
@@ -158,6 +179,7 @@ const AnimeSkyDome: React.FC<{ mood: MeadowMood; sunDir: THREE.Vector3 }> = ({ m
       matRef.current.uniforms.uCloudLitColor.value.set('#FFF0D4');
       matRef.current.uniforms.uCloudShadowColor.value.set('#9E758A');
     } else {
+      matRef.current.uniforms.uNightMix.value = 0.0;
       matRef.current.uniforms.uZenithColor.value.set('#2B7BE4');
       matRef.current.uniforms.uMidSkyColor.value.set('#7CC8FA');
       matRef.current.uniforms.uHorizonColor.value.set('#E3F6FF');
@@ -190,7 +212,7 @@ const AnimeSkyDome: React.FC<{ mood: MeadowMood; sunDir: THREE.Vector3 }> = ({ m
 };
 
 // ==============================================================================
-// 2. SHARED CLOUD-SHADOW ROLLING TERRAIN SHADER (Seamless Under 65k Grass!)
+// 2. CLOUD-SHADOW ROLLING ANIME TERRAIN
 // ==============================================================================
 const TERRAIN_VERTEX_SHADER = /* glsl */ `
   attribute float aPathMask;
@@ -251,17 +273,14 @@ const TERRAIN_FRAGMENT_SHADER = /* glsl */ `
     float ndl = dot(normalize(vNormal), normalize(uSunDir)) * 0.5 + 0.5;
     float cs = cloudShadow(vWorldPos.xz, uTime);
 
-    // Smooth blend from deep shaded root green near camera to lush sunlit velvet hills afar
     float farMix = smoothstep(14.0, 34.0, length(vWorldPos.xz));
     vec3 col = mix(uGrassNearColor, uGrassFarColor, farMix);
     col = mix(col, uPathColor, vPathMask);
 
-    // Soft anime directional shading + rolling cloud shadow sweeps!
     float lightFactor = mix(0.76, 1.12, smoothstep(0.25, 0.85, ndl));
     col *= lightFactor;
     col = mix(col * uShadowTint, col, mix(0.45, 1.0, cs));
 
-    // Seamless atmospheric fog matching sky horizon
     float fog = smoothstep(uFogNear, uFogFar, vDist);
     col = mix(col, uFogColor, fog);
 
@@ -276,7 +295,7 @@ const RollingAnimeTerrain: React.FC<{ mood: MeadowMood; sunDir: THREE.Vector3 }>
   const matRef = useRef<THREE.ShaderMaterial>(null);
 
   const geo = useMemo(() => {
-    const g = new THREE.PlaneGeometry(130, 130, 110, 110);
+    const g = new THREE.PlaneGeometry(130, 130, 96, 96);
     g.rotateX(-Math.PI / 2);
     const pos = g.attributes.position;
     const pathMask = new Float32Array(pos.count);
@@ -310,7 +329,13 @@ const RollingAnimeTerrain: React.FC<{ mood: MeadowMood; sunDir: THREE.Vector3 }>
   useEffect(() => {
     if (!matRef.current) return;
     matRef.current.uniforms.uSunDir.value.copy(sunDir);
-    if (mood === 'golden') {
+    if (mood === 'night') {
+      matRef.current.uniforms.uGrassNearColor.value.set('#10262A');
+      matRef.current.uniforms.uGrassFarColor.value.set('#1D3B46');
+      matRef.current.uniforms.uShadowTint.value.set('#445A80');
+      matRef.current.uniforms.uPathColor.value.set('#595763');
+      matRef.current.uniforms.uFogColor.value.set('#2B4268');
+    } else if (mood === 'golden') {
       matRef.current.uniforms.uGrassNearColor.value.set('#3A592A');
       matRef.current.uniforms.uGrassFarColor.value.set('#9E9A42');
       matRef.current.uniforms.uShadowTint.value.set('#7A667E');
@@ -344,7 +369,7 @@ const RollingAnimeTerrain: React.FC<{ mood: MeadowMood; sunDir: THREE.Vector3 }>
 };
 
 // ==============================================================================
-// 3. 65,000-BLADE VELVET GENSHIN/SKY GRASS SEA (Cloud Shadows + Backlit Glow!)
+// 3. ADAPTIVE VELVET GRASS SEA (45,000 Desktop / 18,000 Mobile · 1 Draw Call!)
 // ==============================================================================
 const GRASS_VERTEX_SHADER = /* glsl */ `
   uniform float uTime;
@@ -386,7 +411,6 @@ const GRASS_VERTEX_SHADER = /* glsl */ `
     vec3 localPos = position;
     localPos.x *= aScale.x;
     localPos.y *= aScale.y;
-    // Graceful organic curve along blade length
     localPos.z += h * h * 0.16 * aScale.y;
 
     float c = cos(aRotation);
@@ -397,7 +421,6 @@ const GRASS_VERTEX_SHADER = /* glsl */ `
       localPos.x * s + localPos.z * c
     );
 
-    // Sweeping anime wind waves rolling diagonally across the grass sea
     vec2 windDir = normalize(vec2(0.88, 0.42));
     float gust1 = noise2D(aOffset.xz * 0.12 - windDir * (uTime * 0.92));
     float gust2 = noise2D(aOffset.xz * 0.28 - windDir * (uTime * 1.55));
@@ -461,25 +484,20 @@ const GRASS_FRAGMENT_SHADER = /* glsl */ `
   }
 
   void main() {
-    // Rich Sky/Genshin painted jade -> sunlit chartreuse gradient
     vec3 col = mix(uBaseColor, uMidColor, smoothstep(0.0, 0.54, vHeight));
     col = mix(col, uTipColor, smoothstep(0.42, 1.0, vHeight));
     col *= mix(0.88, 1.12, vColorMix);
 
-    // Sunlit wind-wave crest sheen
     float waveCrest = smoothstep(0.42, 0.92, vWindWave) * smoothstep(0.22, 1.0, vHeight);
-    col = mix(col, uSunHighlight, waveCrest * 0.45);
+    col = mix(col, uSunHighlight, waveCrest * 0.44);
 
-    // Subsurface backlit translucency when looking toward the sun!
     vec3 viewDir = normalize(vWorldPos - cameraPosition);
     float backlit = pow(max(dot(viewDir, normalize(uSunDir)), 0.0), 3.0);
-    col += uSunHighlight * backlit * vHeight * 0.28;
+    col += uSunHighlight * backlit * vHeight * 0.26;
 
-    // Shared rolling cloud shadows sweeping across the meadow!
     float cs = cloudShadow(vWorldPos.xz, uTime);
-    col = mix(col * uShadowTint, col, mix(0.45, 1.0, cs));
+    col = mix(col * uShadowTint, col, mix(0.48, 1.0, cs));
 
-    // Seamless atmospheric haze blending into horizon
     float fog = smoothstep(uFogNear, uFogFar, vDist);
     col = mix(col, uFogColor, fog);
 
@@ -487,9 +505,10 @@ const GRASS_FRAGMENT_SHADER = /* glsl */ `
   }
 `;
 
-const VelvetGrassSea: React.FC<{ mood: MeadowMood; sunDir: THREE.Vector3 }> = ({
+const VelvetGrassSea: React.FC<{ mood: MeadowMood; sunDir: THREE.Vector3; isMobile: boolean }> = ({
   mood,
   sunDir,
+  isMobile,
 }) => {
   const matRef = useRef<THREE.ShaderMaterial>(null);
 
@@ -497,10 +516,11 @@ const VelvetGrassSea: React.FC<{ mood: MeadowMood; sunDir: THREE.Vector3 }> = ({
     const segs = 4;
     const positions: number[] = [];
     const indices: number[] = [];
+    const baseHalfW = isMobile ? 0.072 : 0.056;
 
     for (let i = 0; i <= segs; i++) {
       const t = i / segs;
-      const halfW = 0.052 * (1.0 - t * 0.88);
+      const halfW = baseHalfW * (1.0 - t * 0.88);
       if (i < segs) {
         positions.push(-halfW, t, 0);
         positions.push(halfW, t, 0);
@@ -519,8 +539,7 @@ const VelvetGrassSea: React.FC<{ mood: MeadowMood; sunDir: THREE.Vector3 }> = ({
     instGeo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
     instGeo.setIndex(indices);
 
-    // 65,000 lush blades tightly packed across r = 2..30m (1 single GPU draw call!)
-    const TARGET = 65000;
+    const TARGET = isMobile ? 18000 : 45000;
     const offsets = new Float32Array(TARGET * 3);
     const scales = new Float32Array(TARGET * 2);
     const rotations = new Float32Array(TARGET);
@@ -537,7 +556,7 @@ const VelvetGrassSea: React.FC<{ mood: MeadowMood; sunDir: THREE.Vector3 }> = ({
     let attempts = 0;
     while (placed < TARGET && attempts < TARGET * 2.5) {
       attempts++;
-      const r = Math.pow(rand(), 0.62) * 30.0 + 1.8;
+      const r = Math.pow(rand(), 0.62) * (isMobile ? 26.0 : 30.0) + 1.8;
       const theta = rand() * Math.PI * 2;
       const x = Math.cos(theta) * r;
       const z = Math.sin(theta) * r;
@@ -548,7 +567,7 @@ const VelvetGrassSea: React.FC<{ mood: MeadowMood; sunDir: THREE.Vector3 }> = ({
       offsets[placed * 3 + 2] = z;
 
       const nearGarden = THREE.MathUtils.smoothstep(Math.hypot(x, z), 3.0, 8.0);
-      scales[placed * 2] = 0.85 + rand() * 0.65;
+      scales[placed * 2] = 0.88 + rand() * 0.65;
       scales[placed * 2 + 1] = (0.42 + rand() * 0.58) * (0.68 + nearGarden * 0.45);
       rotations[placed] = rand() * Math.PI * 2;
       phases[placed] = rand() * Math.PI * 2;
@@ -565,7 +584,7 @@ const VelvetGrassSea: React.FC<{ mood: MeadowMood; sunDir: THREE.Vector3 }> = ({
     instGeo.setAttribute('aColorMix', new THREE.InstancedBufferAttribute(colorMix, 1));
     instGeo.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0, 0), 65);
     return instGeo;
-  }, []);
+  }, [isMobile]);
 
   const uniforms = useMemo(
     () => ({
@@ -587,7 +606,14 @@ const VelvetGrassSea: React.FC<{ mood: MeadowMood; sunDir: THREE.Vector3 }> = ({
   useEffect(() => {
     if (!matRef.current) return;
     matRef.current.uniforms.uSunDir.value.copy(sunDir);
-    if (mood === 'golden') {
+    if (mood === 'night') {
+      matRef.current.uniforms.uBaseColor.value.set('#0D232A');
+      matRef.current.uniforms.uMidColor.value.set('#1C464F');
+      matRef.current.uniforms.uTipColor.value.set('#4A7E8C');
+      matRef.current.uniforms.uSunHighlight.value.set('#AEE0FF');
+      matRef.current.uniforms.uShadowTint.value.set('#445A80');
+      matRef.current.uniforms.uFogColor.value.set('#2B4268');
+    } else if (mood === 'golden') {
       matRef.current.uniforms.uBaseColor.value.set('#314C24');
       matRef.current.uniforms.uMidColor.value.set('#809638');
       matRef.current.uniforms.uTipColor.value.set('#F2C15A');
@@ -624,7 +650,7 @@ const VelvetGrassSea: React.FC<{ mood: MeadowMood; sunDir: THREE.Vector3 }> = ({
 };
 
 // ==============================================================================
-// 4. AERIAL-PERSPECTIVE DISTANT MOUNTAIN SILHOUETTES (Sky / Genshin Horizon!)
+// 4. DISTANT ATMOSPHERIC MOUNTAIN SILHOUETTES
 // ==============================================================================
 const DistantMountains: React.FC<{ mood: MeadowMood }> = ({ mood }) => {
   const { innerGeo, outerGeo } = useMemo(() => {
@@ -640,7 +666,6 @@ const DistantMountains: React.FC<{ mood: MeadowMood }> = ({ mood }) => {
           Math.pow(0.5 + 0.5 * Math.sin(a * 5.0 + seedPhase), 1.6) * peakH * 0.65 +
           Math.pow(0.5 + 0.5 * Math.cos(a * 9.0 - seedPhase * 1.4), 1.8) * peakH * 0.45 +
           Math.sin(a * 17.0 + seedPhase * 2.0) * peakH * 0.12;
-        // Keep front-viewer opening slightly lower so sky feels wide open
         const frontDip = 0.65 + 0.35 * THREE.MathUtils.smoothstep(-Math.sin(a), -0.8, 0.6);
         positions.push(x, baseH - 6.0, z);
         positions.push(x, baseH + ridge * frontDip, z);
@@ -661,25 +686,25 @@ const DistantMountains: React.FC<{ mood: MeadowMood }> = ({ mood }) => {
     };
   }, []);
 
-  const nearCol = mood === 'golden' ? '#C48A8A' : '#85C3DE';
-  const farCol = mood === 'golden' ? '#DEAB9A' : '#B3DDF2';
+  const nearCol = mood === 'night' ? '#192B47' : mood === 'golden' ? '#C48A8A' : '#85C3DE';
+  const farCol = mood === 'night' ? '#233859' : mood === 'golden' ? '#DEAB9A' : '#B3DDF2';
 
   return (
     <group>
       <mesh geometry={innerGeo}>
-        <meshBasicMaterial color={nearCol} side={THREE.DoubleSide} transparent opacity={0.78} />
+        <meshBasicMaterial color={nearCol} side={THREE.DoubleSide} transparent opacity={0.82} />
       </mesh>
       <mesh geometry={outerGeo}>
-        <meshBasicMaterial color={farCol} side={THREE.DoubleSide} transparent opacity={0.58} />
+        <meshBasicMaterial color={farCol} side={THREE.DoubleSide} transparent opacity={0.62} />
       </mesh>
     </group>
   );
 };
 
 // ==============================================================================
-// 5. GENSHIN / ZELDA VISIBLE WIND RIBBON STREAKS SWEEPING ABOVE THE MEADOW!
+// 5. VISIBLE WIND RIBBONS & NIGHT FIREFLIES / SKY LIGHT MOTES
 // ==============================================================================
-const WindRibbons: React.FC = () => {
+const WindRibbons: React.FC<{ mood: MeadowMood }> = ({ mood }) => {
   const groupRef = useRef<THREE.Group>(null);
   const ribbons = useMemo(() => {
     return Array.from({ length: 7 }).map((_, i) => {
@@ -696,13 +721,12 @@ const WindRibbons: React.FC = () => {
         );
       }
       const curve = new THREE.CatmullRomCurve3(pts);
-      const geo = new THREE.TubeGeometry(curve, 28, 0.022, 6, false);
+      const geo = new THREE.TubeGeometry(curve, 24, 0.022, 6, false);
       return {
         geo,
         baseX: -14 + i * 4.5,
         baseY: 1.6 + (i % 4) * 1.15,
         baseZ: -8 + ((i * 5) % 18),
-        speed: 3.4 + (i % 3) * 1.1,
         phase: i * 1.7,
       };
     });
@@ -713,13 +737,17 @@ const WindRibbons: React.FC = () => {
     const t = state.clock.elapsedTime;
     groupRef.current.children.forEach((child, i) => {
       const r = ribbons[i];
-      const cycle = ((t * 0.22 + r.phase * 0.17) % 1.0);
+      const cycle = (t * 0.22 + r.phase * 0.17) % 1.0;
       const travel = (cycle - 0.5) * 28.0;
-      child.position.set(r.baseX + travel * 0.88, r.baseY + Math.sin(t * 1.4 + r.phase) * 0.25, r.baseZ + travel * 0.42);
+      child.position.set(
+        r.baseX + travel * 0.88,
+        r.baseY + Math.sin(t * 1.4 + r.phase) * 0.25,
+        r.baseZ + travel * 0.42,
+      );
       child.rotation.y = -0.44;
       const mat = (child as THREE.Mesh).material as THREE.MeshBasicMaterial;
       if (mat) {
-        mat.opacity = Math.sin(cycle * Math.PI) * 0.34;
+        mat.opacity = Math.sin(cycle * Math.PI) * (mood === 'night' ? 0.16 : 0.34);
       }
     });
   });
@@ -729,9 +757,9 @@ const WindRibbons: React.FC = () => {
       {ribbons.map((r, i) => (
         <mesh key={i} geometry={r.geo}>
           <meshBasicMaterial
-            color="#FFFFFF"
+            color={mood === 'night' ? '#A8D2FF' : '#FFFFFF'}
             transparent
-            opacity={0.28}
+            opacity={0.25}
             depthWrite={false}
             toneMapped={false}
           />
@@ -741,13 +769,10 @@ const WindRibbons: React.FC = () => {
   );
 };
 
-// ==============================================================================
-// 6. SKY: CHILDREN OF THE LIGHT FLOATING LUMINOUS SPIRIT MOTES (Triggers Bloom!)
-// ==============================================================================
 const LuminousLightMotes: React.FC<{ mood: MeadowMood }> = ({ mood }) => {
   const meshRef = useRef<THREE.InstancedMesh>(null);
   const dummy = useMemo(() => new THREE.Object3D(), []);
-  const count = 90;
+  const count = 130;
 
   const motes = useMemo(() => {
     let seed = 4421;
@@ -756,15 +781,14 @@ const LuminousLightMotes: React.FC<{ mood: MeadowMood }> = ({ mood }) => {
       return (seed - 1) / 2147483646;
     };
     return Array.from({ length: count }).map(() => {
-      const r = 3.0 + rand() * 22.0;
+      const r = 2.8 + rand() * 21.0;
       const a = rand() * Math.PI * 2;
       return {
         x: Math.cos(a) * r,
         z: Math.sin(a) * r,
-        yOffset: 0.6 + rand() * 5.2,
-        speed: 0.28 + rand() * 0.45,
+        speed: 0.22 + rand() * 0.42,
         phase: rand() * Math.PI * 2,
-        size: 0.035 + rand() * 0.045,
+        size: 0.036 + rand() * 0.05,
       };
     });
   }, []);
@@ -772,36 +796,43 @@ const LuminousLightMotes: React.FC<{ mood: MeadowMood }> = ({ mood }) => {
   useFrame((state) => {
     if (!meshRef.current) return;
     const t = state.clock.elapsedTime;
+    const isNight = mood === 'night';
     for (let i = 0; i < count; i++) {
       const m = motes[i];
       const baseH = terrainHeight(m.x, m.z);
-      const lift = ((t * m.speed + m.phase) % 5.5);
-      const driftX = m.x + Math.sin(t * 0.7 + m.phase) * 0.8 + lift * 0.35;
-      const driftZ = m.z + Math.cos(t * 0.6 + m.phase) * 0.6;
-      const pulse = Math.sin((lift / 5.5) * Math.PI);
-      dummy.position.set(driftX, baseH + 0.5 + lift, driftZ);
-      dummy.scale.setScalar(m.size * (0.4 + pulse * 0.9));
+      const lift = (t * m.speed + m.phase) % 5.2;
+      const driftX = m.x + Math.sin(t * 0.8 + m.phase) * 0.9 + lift * 0.28;
+      const driftZ = m.z + Math.cos(t * 0.7 + m.phase) * 0.7;
+      const pulse = isNight
+        ? 0.45 + 0.55 * Math.sin(t * 3.2 + m.phase * 4.0)
+        : Math.sin((lift / 5.2) * Math.PI);
+      const y = isNight ? baseH + 0.65 + (lift * 0.65) : baseH + 0.5 + lift;
+      dummy.position.set(driftX, y, driftZ);
+      dummy.scale.setScalar(m.size * (isNight ? 1.25 : 1.0) * (0.35 + pulse * 0.9));
       dummy.updateMatrix();
       meshRef.current.setMatrixAt(i, dummy.matrix);
     }
     meshRef.current.instanceMatrix.needsUpdate = true;
   });
 
+  const moteColor = useMemo(() => {
+    if (mood === 'night') return new THREE.Color(2.9, 2.35, 0.75); // Warm firefly gold!
+    if (mood === 'golden') return new THREE.Color(2.4, 1.85, 0.9);
+    return new THREE.Color(2.2, 2.1, 1.5);
+  }, [mood]);
+
   return (
     <instancedMesh ref={meshRef} args={[undefined, undefined, count]}>
       <sphereGeometry args={[1, 8, 8]} />
-      <meshBasicMaterial
-        color={mood === 'golden' ? new THREE.Color(2.4, 1.85, 0.9) : new THREE.Color(2.2, 2.1, 1.5)}
-        toneMapped={false}
-      />
+      <meshBasicMaterial color={moteColor} toneMapped={false} />
     </instancedMesh>
   );
 };
 
 // ==============================================================================
-// 7. DELICATE SWAYING MEADOW WILDFLOWERS (850 Blossoms)
+// 6. SWAYING WILDFLOWERS & CHIMNEY SMOKE
 // ==============================================================================
-const SwayingWildflowers: React.FC = () => {
+const SwayingWildflowers: React.FC<{ isMobile: boolean }> = ({ isMobile }) => {
   const meshRef = useRef<THREE.InstancedMesh>(null);
   const dummy = useMemo(() => new THREE.Object3D(), []);
 
@@ -817,8 +848,9 @@ const SwayingWildflowers: React.FC = () => {
       new THREE.Color('#FFB8C8'),
       new THREE.Color('#D5EEFF'),
     ];
+    const target = isMobile ? 380 : 750;
     const list: { x: number; y: number; z: number; s: number; phase: number; color: THREE.Color }[] = [];
-    for (let i = 0; i < 850; i++) {
+    for (let i = 0; i < target; i++) {
       const r = Math.pow(rand(), 0.7) * 24.0 + 2.4;
       const theta = rand() * Math.PI * 2;
       const x = Math.cos(theta) * r;
@@ -834,7 +866,7 @@ const SwayingWildflowers: React.FC = () => {
       });
     }
     return list;
-  }, []);
+  }, [isMobile]);
 
   useEffect(() => {
     if (!meshRef.current) return;
@@ -865,9 +897,6 @@ const SwayingWildflowers: React.FC = () => {
   );
 };
 
-// ==============================================================================
-// 8. CHIMNEY SMOKE + INTERACTIVE BLOOM-ENHANCED BLENDER COTTAGE
-// ==============================================================================
 const ChimneySmoke: React.FC = () => {
   const puffsRef = useRef<THREE.Group>(null);
   const puffCount = 6;
@@ -884,7 +913,7 @@ const ChimneySmoke: React.FC = () => {
       );
       child.scale.setScalar(0.18 + cycle * 0.56);
       const mat = (child as THREE.Mesh).material as THREE.MeshStandardMaterial;
-      if (mat) mat.opacity = Math.sin(cycle * Math.PI) * 0.36;
+      if (mat) mat.opacity = Math.sin(cycle * Math.PI) * 0.34;
     });
   });
 
@@ -900,11 +929,12 @@ const ChimneySmoke: React.FC = () => {
   );
 };
 
-const HeroCottageModel: React.FC<{ onEnterCottage: () => void }> = ({ onEnterCottage }) => {
+// ==============================================================================
+// 7. HERO BLENDER COTTAGE (Non-clickable so orbiting NEVER accidentally navigates!)
+// ==============================================================================
+const HeroCottageModel: React.FC<{ mood: MeadowMood }> = ({ mood }) => {
   const url = useMemo(() => getModelUrl('lovory_cottage.glb'), []);
   const { scene } = useGLTF(url);
-  const groupRef = useRef<THREE.Group>(null);
-  const [hovered, setHovered] = useState(false);
 
   const cloned = useMemo(() => {
     const c = scene.clone(true);
@@ -917,16 +947,7 @@ const HeroCottageModel: React.FC<{ onEnterCottage: () => void }> = ({ onEnterCot
           const mats = Array.isArray(m.material) ? m.material : [m.material];
           const upgraded = mats.map((orig) => {
             const mat = orig.clone() as THREE.MeshStandardMaterial;
-            // Make windows & lantern softly trigger the Sky/Genshin Bloom halo!
-            if (mat.name?.startsWith('Window_WarmGlow')) {
-              mat.emissive = new THREE.Color('#FFC66D');
-              mat.emissiveIntensity = 1.9;
-              mat.toneMapped = false;
-            } else if (mat.name?.startsWith('Lantern_Glow')) {
-              mat.emissive = new THREE.Color('#FFD27A');
-              mat.emissiveIntensity = 2.6;
-              mat.toneMapped = false;
-            } else if (mat.name?.startsWith('Foliage_')) {
+            if (mat.name?.startsWith('Foliage_')) {
               mat.roughness = 0.94;
               mat.metalness = 0.0;
             }
@@ -939,47 +960,44 @@ const HeroCottageModel: React.FC<{ onEnterCottage: () => void }> = ({ onEnterCot
     return c;
   }, [scene]);
 
+  // Dynamically intensify warm window & lantern Bloom glow at night!
   useEffect(() => {
-    document.body.style.cursor = hovered ? 'pointer' : 'auto';
-    return () => {
-      document.body.style.cursor = 'auto';
-    };
-  }, [hovered]);
-
-  useFrame((_, delta) => {
-    if (!groupRef.current) return;
-    const target = hovered ? 1.022 : 1.0;
-    const next = THREE.MathUtils.lerp(groupRef.current.scale.x, target, Math.min(1, delta * 8));
-    groupRef.current.scale.setScalar(next);
-  });
+    const isNight = mood === 'night';
+    cloned.traverse((obj) => {
+      if (!(obj as THREE.Mesh).isMesh) return;
+      const m = obj as THREE.Mesh;
+      const mats = Array.isArray(m.material) ? m.material : [m.material];
+      mats.forEach((raw) => {
+        const mat = raw as THREE.MeshStandardMaterial;
+        if (mat.name?.startsWith('Window_WarmGlow')) {
+          mat.emissive = new THREE.Color(isNight ? '#FFB64D' : '#FFC66D');
+          mat.emissiveIntensity = isNight ? 2.85 : 1.75;
+          mat.toneMapped = false;
+        } else if (mat.name?.startsWith('Lantern_Glow')) {
+          mat.emissive = new THREE.Color('#FFC85E');
+          mat.emissiveIntensity = isNight ? 3.8 : 2.4;
+          mat.toneMapped = false;
+        }
+      });
+    });
+  }, [cloned, mood]);
 
   return (
-    <group
-      ref={groupRef}
-      onClick={(e) => {
-        e.stopPropagation();
-        onEnterCottage();
-      }}
-      onPointerOver={(e) => {
-        e.stopPropagation();
-        setHovered(true);
-      }}
-      onPointerOut={() => setHovered(false)}
-    >
+    <group>
       <primitive object={cloned} />
       <pointLight
         position={[-0.1, 2.05, 2.65]}
-        color="#FFC46B"
-        intensity={2.8}
-        distance={8.0}
-        decay={1.8}
+        color="#FFBE63"
+        intensity={mood === 'night' ? 6.2 : 2.6}
+        distance={mood === 'night' ? 12.0 : 8.0}
+        decay={1.7}
       />
       <pointLight
         position={[1.05, 1.55, 2.3]}
-        color="#FFBE66"
-        intensity={1.8}
-        distance={6.0}
-        decay={2.0}
+        color="#FFB55A"
+        intensity={mood === 'night' ? 4.2 : 1.7}
+        distance={mood === 'night' ? 9.5 : 6.0}
+        decay={1.9}
       />
     </group>
   );
@@ -994,74 +1012,72 @@ const MeadowLoadingCurtain: React.FC<{ mood: MeadowMood }> = ({ mood }) => {
       className="pointer-events-none absolute inset-0 z-20 flex flex-col items-center justify-center transition-opacity duration-500"
       style={{
         background:
-          mood === 'golden'
-            ? 'linear-gradient(180deg, #D9877C 0%, #FFE0B2 100%)'
-            : 'linear-gradient(180deg, #5EB4F5 0%, #E3F6FF 100%)',
+          mood === 'night'
+            ? 'linear-gradient(180deg, #0D1633 0%, #2B4268 100%)'
+            : mood === 'golden'
+              ? 'linear-gradient(180deg, #D9877C 0%, #FFE0B2 100%)'
+              : 'linear-gradient(180deg, #5EB4F5 0%, #E3F6FF 100%)',
       }}
     >
-      <div className="flex flex-col items-center gap-3 rounded-3xl bg-white/82 px-7 py-5 shadow-paper backdrop-blur-md">
+      <div className="flex flex-col items-center gap-3 rounded-3xl bg-white/85 px-7 py-5 shadow-paper backdrop-blur-md">
         <div className="h-9 w-9 animate-spin rounded-full border-2 border-[#D97B66]/25 border-t-[#D97B66]" />
         <p className="font-serif text-sm font-bold text-[#3A2E28]">
-          正在步入云野草原… {Math.round(progress)}%
+          正在步入爱物草原… {Math.round(progress)}%
         </p>
       </div>
     </div>
   );
 };
 
-export const MeadowHomeScene: React.FC<MeadowHomeSceneProps> = ({
-  mood,
-  onEnterCottage,
-}) => {
-  const sunDir = useMemo(
-    () =>
-      mood === 'golden'
-        ? new THREE.Vector3(0.55, 0.22, -0.80).normalize()
-        : new THREE.Vector3(0.45, 0.44, -0.77).normalize(),
-    [mood],
-  );
+export const MeadowHomeScene: React.FC<MeadowHomeSceneProps> = ({ mood }) => {
+  const isMobile = useMemo(() => isMobileViewport(), []);
 
-  const fogColor = mood === 'golden' ? '#FFDAB0' : '#DDF3FF';
+  const sunDir = useMemo(() => {
+    if (mood === 'night') return new THREE.Vector3(-0.38, 0.42, -0.82).normalize();
+    if (mood === 'golden') return new THREE.Vector3(0.55, 0.22, -0.80).normalize();
+    return new THREE.Vector3(0.45, 0.44, -0.77).normalize();
+  }, [mood]);
+
+  const fogColor = mood === 'night' ? '#2B4268' : mood === 'golden' ? '#FFDAB0' : '#DDF3FF';
+  const shadowSize = isMobile ? 1024 : 2048;
 
   return (
-    <div className="relative h-full w-full select-none bg-[#89C8F7]">
+    <div className="relative h-full w-full select-none bg-[#182852]">
       <MeadowLoadingCurtain mood={mood} />
 
       <Canvas
         shadows
-        dpr={[1, 2]}
+        dpr={isMobile ? [1, 1.5] : [1, 2]}
         camera={{ position: [7.6, 3.8, 12.2], fov: 39, near: 0.2, far: 180 }}
         gl={{
           antialias: true,
           powerPreference: 'high-performance',
           toneMapping: THREE.ACESFilmicToneMapping,
-          toneMappingExposure: mood === 'golden' ? 1.04 : 1.02,
+          toneMappingExposure: mood === 'night' ? 1.06 : mood === 'golden' ? 1.04 : 1.02,
         }}
       >
         <fog attach="fog" args={[fogColor, 32, 92]} />
 
-        {/* Anime Atmospheric Sky Dome with Painted Scrolling Clouds & Mie Sun Halo */}
         <AnimeSkyDome mood={mood} sunDir={sunDir} />
 
-        {/* Balanced Sky / Genshin Directional & Hemisphere Lighting */}
         <ambientLight
-          intensity={mood === 'golden' ? 0.52 : 0.65}
-          color={mood === 'golden' ? '#FFD5B0' : '#EAF6FF'}
+          intensity={mood === 'night' ? 0.34 : mood === 'golden' ? 0.52 : 0.65}
+          color={mood === 'night' ? '#7FA2D9' : mood === 'golden' ? '#FFD5B0' : '#EAF6FF'}
         />
         <hemisphereLight
           args={[
-            mood === 'golden' ? '#FFCAA0' : '#BCE6FF',
-            mood === 'golden' ? '#6D7A36' : '#4C9345',
-            0.78,
+            mood === 'night' ? '#4C74B3' : mood === 'golden' ? '#FFCAA0' : '#BCE6FF',
+            mood === 'night' ? '#122630' : mood === 'golden' ? '#6D7A36' : '#4C9345',
+            mood === 'night' ? 0.55 : 0.78,
           ]}
         />
         <directionalLight
           position={[sunDir.x * 26, sunDir.y * 26 + 8, sunDir.z * 26 + 18]}
-          intensity={mood === 'golden' ? 2.45 : 2.1}
-          color={mood === 'golden' ? '#FFB56E' : '#FFF4D8'}
+          intensity={mood === 'night' ? 0.85 : mood === 'golden' ? 2.45 : 2.1}
+          color={mood === 'night' ? '#B9D6FF' : mood === 'golden' ? '#FFB56E' : '#FFF4D8'}
           castShadow
-          shadow-mapSize-width={2048}
-          shadow-mapSize-height={2048}
+          shadow-mapSize-width={shadowSize}
+          shadow-mapSize-height={shadowSize}
           shadow-camera-near={1}
           shadow-camera-far={60}
           shadow-camera-left={-14}
@@ -1071,29 +1087,26 @@ export const MeadowHomeScene: React.FC<MeadowHomeSceneProps> = ({
           shadow-bias={-0.0004}
         />
 
-        {/* Open-World Layers */}
         <DistantMountains mood={mood} />
         <RollingAnimeTerrain mood={mood} sunDir={sunDir} />
-        <VelvetGrassSea mood={mood} sunDir={sunDir} />
-        <SwayingWildflowers />
-        <WindRibbons />
+        <VelvetGrassSea mood={mood} sunDir={sunDir} isMobile={isMobile} />
+        <SwayingWildflowers isMobile={isMobile} />
+        <WindRibbons mood={mood} />
         <LuminousLightMotes mood={mood} />
         <ChimneySmoke />
 
-        {/* Hero Interactive Blender Cottage */}
         <Suspense fallback={null}>
-          <HeroCottageModel onEnterCottage={onEnterCottage} />
+          <HeroCottageModel mood={mood} />
         </Suspense>
 
-        {/* Dreamy Sky: Children of the Light / Genshin Post-Processing Bloom! */}
         <EffectComposer multisampling={0}>
           <Bloom
             mipmapBlur
-            luminanceThreshold={0.92}
+            luminanceThreshold={mood === 'night' ? 0.82 : 0.92}
             luminanceSmoothing={0.35}
-            intensity={mood === 'golden' ? 0.68 : 0.52}
+            intensity={mood === 'night' ? 0.88 : mood === 'golden' ? 0.68 : 0.52}
           />
-          <Vignette eskil={false} offset={0.18} darkness={0.28} />
+          <Vignette eskil={false} offset={0.18} darkness={mood === 'night' ? 0.36 : 0.26} />
         </EffectComposer>
 
         <OrbitControls
