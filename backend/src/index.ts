@@ -612,6 +612,20 @@ async function bootstrap() {
     res.json({ user: req.user || null });
   });
 
+  app.patch('/api/auth/me', requireAuth, (req: AuthedRequest, res: Response) => {
+    const nickname = String(req.body?.nickname || '').trim().slice(0, 16);
+    if (!nickname) {
+      res.status(400).json({ error: '屋主昵称不能为空' });
+      return;
+    }
+    runExec('UPDATE users SET nickname = ? WHERE id = ?', [nickname, req.user!.id]);
+    const updated: AuthUser = {
+      ...req.user!,
+      nickname,
+    };
+    res.json({ user: updated });
+  });
+
   // === UPLOADS: PRESIGNED DIRECT PUT TO PRIVATE ALIYUN OSS ===
   app.post('/api/uploads/presign', requireAuth, async (req: AuthedRequest, res: Response) => {
     try {
@@ -634,6 +648,46 @@ async function bootstrap() {
       res.status(400).json({ error: (err as Error).message || '签发上传地址失败' });
     }
   });
+
+  // Dev-only localhost CORS helper (production strictly uses direct browser-to-OSS PUT with 0 server bandwidth)
+  if (config.nodeEnv !== 'production') {
+    app.put(
+      '/api/uploads/dev-proxy',
+      requireAuth,
+      express.raw({ type: '*/*', limit: '6mb' }),
+      async (req: AuthedRequest, res: Response) => {
+        try {
+          const objectKey = String(req.query.objectKey || '').trim();
+          const contentType = String(req.headers['content-type'] || 'application/octet-stream')
+            .split(';')[0]
+            .trim()
+            .toLowerCase();
+          if (!isValidObjectKey(objectKey)) {
+            res.status(400).json({ error: '无效 objectKey' });
+            return;
+          }
+          const bodyBuf = Buffer.isBuffer(req.body) ? req.body : Buffer.from(req.body || '');
+          if (!bodyBuf.length) {
+            res.status(400).json({ error: '上传内容为空' });
+            return;
+          }
+          const signedPut = await signPutUrl(objectKey, contentType, 120);
+          const upstream = await fetch(signedPut, {
+            method: 'PUT',
+            headers: { 'Content-Type': contentType },
+            body: bodyBuf,
+          });
+          if (!upstream.ok) {
+            res.status(502).json({ error: `OSS 返回 ${upstream.status}` });
+            return;
+          }
+          res.json({ ok: true, objectKey });
+        } catch (err) {
+          res.status(500).json({ error: (err as Error).message || '本地开发上传转发失败' });
+        }
+      },
+    );
+  }
 
   // === PERSONAL ASSET LIBRARY ("我的爱物库" — account-level reusable stickers) ===
   app.get('/api/assets/mine', requireAuth, async (req: AuthedRequest, res: Response) => {

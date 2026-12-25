@@ -66,9 +66,11 @@ export const DecorateDock: React.FC<DecorateDockProps> = ({
       initial={{ opacity: 0, y: 28 }}
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, y: 28 }}
-      className="fixed bottom-3 left-1/2 z-30 w-[calc(100%-1.25rem)] max-w-2xl -translate-x-1/2"
+      className="pointer-events-none fixed inset-x-0 bottom-3 z-30 flex justify-center px-2.5 sm:px-4"
     >
-      <div className={`rounded-3xl border p-3.5 shadow-paper backdrop-blur-xl sm:p-4 ${hudGlass}`}>
+      <div
+        className={`pointer-events-auto w-full max-w-2xl rounded-3xl border p-3.5 shadow-paper backdrop-blur-xl sm:p-4 ${hudGlass}`}
+      >
         {/* Top Dual Tabs + Done Button */}
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 rounded-full bg-black/5 p-1">

@@ -4,6 +4,8 @@ export interface StickerizeOptions {
   style: StickerStyle;
   /** Whether to run client-side AI background removal first */
   autoCutout: boolean;
+  /** Optional cached cutout blob so tweaking border/warmth/style refreshes instantly */
+  precomputedCutoutBlob?: Blob | null;
   /** Subtle warm lighting harmony 0..100 (non-destructive) */
   warmth: number;
   /** Outline thickness factor 0..100 */
@@ -21,6 +23,7 @@ export interface StickerizeResult {
   originalBytes: number;
   outputBytes: number;
   cutoutApplied: boolean;
+  cutoutBlob?: Blob;
 }
 
 function loadImageFromBlob(blob: Blob): Promise<HTMLImageElement> {
@@ -150,43 +153,60 @@ export async function processPhotoToSticker(
   file: Blob,
   options: StickerizeOptions,
 ): Promise<StickerizeResult> {
-  const { style, autoCutout, warmth, borderSize, polaroidCaption, onProgress } = options;
+  const {
+    style,
+    autoCutout,
+    precomputedCutoutBlob,
+    warmth,
+    borderSize,
+    polaroidCaption,
+    onProgress,
+  } = options;
   const originalBytes = file.size;
 
-  onProgress?.('正在压缩原图以提升处理速度...', 0.08);
-  const resizedBlob = await resizeImageToBlob(file, 960);
-
-  let workingBlob = resizedBlob;
+  let workingBlob: Blob;
   let cutoutApplied = false;
+  let cachedCutoutBlob: Blob | undefined = precomputedCutoutBlob || undefined;
 
-  if (autoCutout && style !== 'polaroid') {
-    onProgress?.('正在从阿里云杭州 OSS 极速加载轻量抠图模型...', 0.14);
-    try {
-      const { removeBackground } = await import('@imgly/background-removal');
-      const ossPublicPath = `${window.location.origin}/api/assets/bg-removal/`;
-      workingBlob = await removeBackground(resizedBlob, {
-        model: 'isnet_quint8',
-        publicPath: ossPublicPath,
-        progress: (key: string, current: number, total: number) => {
-          if (total > 0) {
-            const p = Math.min(1, current / total);
-            const label = key.includes('fetch')
-              ? `正在从阿里云 OSS 加速加载轻量抠图权重 (${Math.round(p * 100)}%)...`
-              : `正在智能识别主体并自动抠图 (${Math.round(p * 100)}%)...`;
-            onProgress?.(label, 0.14 + p * 0.68);
-          }
-        },
-        output: {
-          format: 'image/png',
-          quality: 0.92,
-        },
-      });
-      cutoutApplied = true;
-    } catch (err) {
-      console.warn('[Lovory] AI cutout failed, falling back to original image:', err);
-      onProgress?.('AI 抠图暂不可用，已自动切换为原图贴纸模式...', 0.8);
-      workingBlob = resizedBlob;
-      cutoutApplied = false;
+  if (autoCutout && style !== 'polaroid' && precomputedCutoutBlob) {
+    workingBlob = precomputedCutoutBlob;
+    cutoutApplied = true;
+    onProgress?.('正在刷新贴纸描边与暖光质感...', 0.72);
+  } else {
+    onProgress?.('正在优化原图尺寸...', 0.08);
+    const resizedBlob = await resizeImageToBlob(file, 960);
+    workingBlob = resizedBlob;
+
+    if (autoCutout && style !== 'polaroid') {
+      onProgress?.('正在加载智能抠图模型...', 0.14);
+      try {
+        const { removeBackground } = await import('@imgly/background-removal');
+        const ossPublicPath = `${window.location.origin}/api/assets/bg-removal/`;
+        workingBlob = await removeBackground(resizedBlob, {
+          model: 'isnet_quint8',
+          publicPath: ossPublicPath,
+          progress: (key: string, current: number, total: number) => {
+            if (total > 0) {
+              const p = Math.min(1, current / total);
+              const label = key.includes('fetch')
+                ? `正在加载轻量抠图模型 (${Math.round(p * 100)}%)...`
+                : `正在智能识别主体并自动抠图 (${Math.round(p * 100)}%)...`;
+              onProgress?.(label, 0.14 + p * 0.68);
+            }
+          },
+          output: {
+            format: 'image/png',
+            quality: 0.92,
+          },
+        });
+        cutoutApplied = true;
+        cachedCutoutBlob = workingBlob;
+      } catch (err) {
+        console.warn('[Lovory] AI cutout failed, falling back to original image:', err);
+        onProgress?.('AI 抠图暂不可用，已自动切换为原图贴纸模式...', 0.8);
+        workingBlob = resizedBlob;
+        cutoutApplied = false;
+      }
     }
   }
 
@@ -352,6 +372,7 @@ export async function processPhotoToSticker(
     originalBytes,
     outputBytes: estimateDataUrlBytes(dataUrl),
     cutoutApplied,
+    cutoutBlob: cachedCutoutBlob,
   };
 }
 

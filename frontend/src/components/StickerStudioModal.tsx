@@ -66,6 +66,7 @@ export const StickerStudioModal: React.FC<StickerStudioModalProps> = ({
   onItemCreated,
 }) => {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const cutoutBlobRef = useRef<Blob | null>(null);
 
   const [sourceFile, setSourceFile] = useState<File | null>(null);
   const [style, setStyle] = useState<StickerStyle>('diecut');
@@ -96,6 +97,7 @@ export const StickerStudioModal: React.FC<StickerStudioModalProps> = ({
 
   const resetAll = () => {
     setSourceFile(null);
+    cutoutBlobRef.current = null;
     setResult(null);
     setTitle('');
     setStory('');
@@ -122,6 +124,7 @@ export const StickerStudioModal: React.FC<StickerStudioModalProps> = ({
       const res = await processPhotoToSticker(file, {
         style: nextStyle,
         autoCutout: nextCutout,
+        precomputedCutoutBlob: nextCutout ? cutoutBlobRef.current : null,
         warmth: nextWarmth,
         borderSize: nextBorder,
         polaroidCaption: captionText || date,
@@ -130,6 +133,9 @@ export const StickerStudioModal: React.FC<StickerStudioModalProps> = ({
           setProgressRatio(ratio);
         },
       });
+      if (res.cutoutBlob) {
+        cutoutBlobRef.current = res.cutoutBlob;
+      }
       setResult(res);
     } catch (err) {
       console.error(err);
@@ -141,6 +147,7 @@ export const StickerStudioModal: React.FC<StickerStudioModalProps> = ({
 
   const handleFileChange = (file: File | undefined) => {
     if (!file) return;
+    cutoutBlobRef.current = null;
     setSourceFile(file);
     if (!title) {
       const cleanName = file.name.replace(/\.[^/.]+$/, '').slice(0, 14);
@@ -215,7 +222,7 @@ export const StickerStudioModal: React.FC<StickerStudioModalProps> = ({
                     爱物贴纸工坊
                   </h2>
                   <p className="text-[11px] text-[#8C7A6E]">
-                    本地 AI 自动抠图 · 压缩透明 WebP · 直传阿里云私有 OSS
+                    智能自动抠图 · 保留原物真实细节 · 化作专属贴纸与立牌
                   </p>
                 </div>
               </div>
@@ -354,6 +361,11 @@ export const StickerStudioModal: React.FC<StickerStudioModalProps> = ({
                         max={100}
                         value={borderSize}
                         onChange={(e) => setBorderSize(Number(e.target.value))}
+                        onPointerUp={() => {
+                          if (sourceFile && !isProcessing) {
+                            void runPipeline(sourceFile, style, autoCutout, warmth, borderSize, title || date);
+                          }
+                        }}
                         className="mt-1 w-full accent-[#D97B66]"
                       />
                     </div>
@@ -370,6 +382,11 @@ export const StickerStudioModal: React.FC<StickerStudioModalProps> = ({
                       max={100}
                       value={warmth}
                       onChange={(e) => setWarmth(Number(e.target.value))}
+                      onPointerUp={() => {
+                        if (sourceFile && !isProcessing) {
+                          void runPipeline(sourceFile, style, autoCutout, warmth, borderSize, title || date);
+                        }
+                      }}
                       className="mt-1 w-full accent-[#D97B66]"
                     />
                   </div>
@@ -487,7 +504,7 @@ export const StickerStudioModal: React.FC<StickerStudioModalProps> = ({
             {/* Footer */}
             <div className="flex items-center justify-between border-t border-[#EFE3D1] bg-[#FAF4EB]/90 px-5 py-3.5">
               <span className="text-[11px] text-[#8C7A6E]">
-                图片直传阿里云私有 OSS，不占服务器带宽
+                自动归档进你的个人爱物库，其他房间随时复用
               </span>
               <div className="flex items-center gap-2">
                 <button

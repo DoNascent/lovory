@@ -4,6 +4,7 @@ import {
   ArrowRight,
   Check,
   Compass,
+  Edit3,
   Globe,
   Heart,
   Home,
@@ -12,8 +13,10 @@ import {
   LogOut,
   Plus,
   Share2,
+  SlidersHorizontal,
   Sparkles,
   Trash2,
+  X,
 } from 'lucide-react';
 import {
   AuthUser,
@@ -37,6 +40,8 @@ interface MyHouseViewProps {
     themeId: RoomThemeId;
     isPublic: boolean;
   }) => Promise<void>;
+  onEditRoom: (room: RoomSummary) => void;
+  onUpdateNickname: (nickname: string) => Promise<void>;
   onTogglePublic: (room: RoomSummary) => Promise<void>;
   onDeleteRoom: (id: string) => Promise<void>;
   onDeleteAsset: (assetId: string) => Promise<void>;
@@ -52,6 +57,8 @@ export const MyHouseView: React.FC<MyHouseViewProps> = ({
   myAssets,
   onOpenRoom,
   onCreateRoom,
+  onEditRoom,
+  onUpdateNickname,
   onTogglePublic,
   onDeleteRoom,
   onDeleteAsset,
@@ -68,6 +75,25 @@ export const MyHouseView: React.FC<MyHouseViewProps> = ({
   const [themeId, setThemeId] = useState<RoomThemeId>('cream-wood');
   const [isPublic, setIsPublic] = useState(true);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+
+  // Inline house owner nickname edit
+  const [editingNick, setEditingNick] = useState(false);
+  const [nickDraft, setNickDraft] = useState('');
+  const [savingNick, setSavingNick] = useState(false);
+
+  const handleSaveNickname = async () => {
+    const clean = nickDraft.trim();
+    if (!clean || savingNick) return;
+    setSavingNick(true);
+    try {
+      await onUpdateNickname(clean);
+      setEditingNick(false);
+    } catch (err) {
+      alert((err as Error).message || '昵称更新失败');
+    } finally {
+      setSavingNick(false);
+    }
+  };
 
   const handleCreate = async () => {
     setSubmitting(true);
@@ -156,9 +182,52 @@ export const MyHouseView: React.FC<MyHouseViewProps> = ({
             {/* House Header Banner */}
             <div className="mb-6 flex flex-col justify-between gap-4 rounded-3xl border border-[#E7D8C5] bg-gradient-to-r from-[#FFFDF9] via-[#FDF5EA] to-[#F7E8D8] p-6 shadow-soft sm:flex-row sm:items-center">
               <div>
-                <div className="text-xs font-semibold text-[#C66B57]">
-                  屋主：{user.nickname}（{user.phoneMasked}）
-                </div>
+                {editingNick ? (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <input
+                      value={nickDraft}
+                      maxLength={16}
+                      autoFocus
+                      onChange={(e) => setNickDraft(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') void handleSaveNickname();
+                        if (e.key === 'Escape') setEditingNick(false);
+                      }}
+                      placeholder="输入新的屋主昵称"
+                      className="rounded-lg border border-[#D97B66] bg-white px-2.5 py-1 text-xs font-semibold text-[#3A2E28] outline-none"
+                    />
+                    <button
+                      disabled={savingNick}
+                      onClick={() => void handleSaveNickname()}
+                      className="inline-flex items-center gap-1 rounded-lg bg-[#D97B66] px-2.5 py-1 text-[11px] font-bold text-white"
+                    >
+                      {savingNick ? <Loader2 className="h-3 w-3 animate-spin" /> : <Check className="h-3 w-3" />}
+                      保存
+                    </button>
+                    <button
+                      onClick={() => setEditingNick(false)}
+                      className="rounded-lg p-1 text-[#8C7A6E] hover:bg-black/5"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                ) : (
+                  <div className="flex items-center gap-1.5 text-xs font-semibold text-[#C66B57]">
+                    <span>
+                      屋主：{user.nickname}（{user.phoneMasked}）
+                    </span>
+                    <button
+                      onClick={() => {
+                        setNickDraft(user.nickname);
+                        setEditingNick(true);
+                      }}
+                      className="inline-flex items-center gap-0.5 rounded-full bg-white/80 px-2 py-0.5 text-[10px] font-medium text-[#7E6C60] transition hover:bg-white hover:text-[#3A2E28]"
+                      title="修改屋主昵称"
+                    >
+                      <Edit3 className="h-2.5 w-2.5" /> 改昵称
+                    </button>
+                  </div>
+                )}
                 <h1 className="mt-1 font-serif text-2xl font-bold text-[#3A2E28]">
                   我的这栋爱物集屋 · 共 {myRooms.length} 间房
                 </h1>
@@ -373,19 +442,28 @@ export const MyHouseView: React.FC<MyHouseViewProps> = ({
                             )}
                           </div>
 
-                          {myRooms.length > 1 && (
+                          <div className="flex items-center gap-1">
                             <button
-                              onClick={() => {
-                                if (window.confirm(`确定拆除房间「${room.name}」？里面的爱物仍保留在你的爱物库里。`)) {
-                                  void onDeleteRoom(room.id);
-                                }
-                              }}
-                              className="rounded-lg p-1 text-rose-500/70 hover:bg-rose-50 hover:text-rose-600"
-                              title="删除房间"
+                              onClick={() => onEditRoom(room)}
+                              className="inline-flex items-center gap-1 rounded-full bg-[#F5ECE0] px-2.5 py-1 text-[11px] font-medium text-[#5A4A40] hover:bg-[#EAE0D2]"
+                              title="编辑房间信息"
                             >
-                              <Trash2 className="h-3.5 w-3.5" />
+                              <SlidersHorizontal className="h-3 w-3" /> 设置
                             </button>
-                          )}
+                            {myRooms.length > 1 && (
+                              <button
+                                onClick={() => {
+                                  if (window.confirm(`确定拆除房间「${room.name}」？里面的爱物仍保留在你的爱物库里。`)) {
+                                    void onDeleteRoom(room.id);
+                                  }
+                                }}
+                                className="rounded-lg p-1 text-rose-500/70 hover:bg-rose-50 hover:text-rose-600"
+                                title="删除房间"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            )}
+                          </div>
                         </div>
                       </div>
                     </div>
@@ -421,7 +499,7 @@ export const MyHouseView: React.FC<MyHouseViewProps> = ({
 
               {myAssets.length === 0 ? (
                 <div className="rounded-2xl border border-[#E7D8C5] bg-white/60 px-5 py-8 text-center text-xs text-[#8C7A6E]">
-                  还没有上传过实拍爱物贴纸，进入任意房间点底部「拍物件做贴纸」试试阿里云 OSS 极速 AI 抠图吧！
+                  还没有上传过实拍爱物贴纸，进入任意房间点底部「拍物件做贴纸」试试智能自动抠图吧！
                 </div>
               ) : (
                 <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 md:grid-cols-6">

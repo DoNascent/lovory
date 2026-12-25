@@ -110,13 +110,29 @@ export async function uploadBlobToOss(
       body: blob,
     });
     if (!putRes.ok) {
-      throw new Error(`OSS 直传返回状态 ${putRes.status}`);
+      throw new Error(`云端存储返回状态 ${putRes.status}`);
     }
   } catch (err) {
+    // Local dev convenience: localhost origin is not in production OSS CORS, so use dev-only proxy
+    if (import.meta.env.DEV) {
+      const token = getAuthToken();
+      const proxyRes = await fetch(
+        `/api/uploads/dev-proxy?objectKey=${encodeURIComponent(presign.objectKey)}`,
+        {
+          method: 'PUT',
+          headers: {
+            'Content-Type': presign.contentType,
+            ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          },
+          body: blob,
+        },
+      );
+      if (proxyRes.ok) {
+        return { objectKey: presign.objectKey };
+      }
+    }
     console.error('[Lovory OSS Direct Upload Error]:', err);
-    throw new Error(
-      '直传阿里云 OSS 失败：请确认 OSS 桶 rcc-lovory 的跨域规则（CORS）已包含当前访问来源。',
-    );
+    throw new Error('图片上传失败，请检查网络连接后重试');
   }
 
   return { objectKey: presign.objectKey };
@@ -125,6 +141,14 @@ export async function uploadBlobToOss(
 // === AUTH ===
 export async function fetchMe(): Promise<AuthUser | null> {
   const res = await apiFetch<{ user: AuthUser | null }>('/api/auth/me');
+  return res.user;
+}
+
+export async function updateMyNickname(nickname: string): Promise<AuthUser> {
+  const res = await apiFetch<{ user: AuthUser }>('/api/auth/me', {
+    method: 'PATCH',
+    body: JSON.stringify({ nickname }),
+  });
   return res.user;
 }
 

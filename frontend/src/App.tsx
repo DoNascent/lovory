@@ -7,9 +7,13 @@ import {
   Globe,
   Heart,
   Home,
+  ImageDown,
+  Layers,
   Lock,
+  Mic,
   Palette,
   Share2,
+  SlidersHorizontal,
   Sofa,
   Sparkles,
   User,
@@ -44,9 +48,11 @@ import {
   likeRoom,
   loginAsGuest,
   setAuthToken,
+  updateMyNickname,
   updateRoom,
   updateRoomItem,
 } from './utils/api';
+import { downloadRoomPostcard } from './utils/postcard';
 import { RoomScene } from './components/RoomScene';
 import { MeadowHomeScene, MeadowMood } from './components/MeadowHomeScene';
 import { LandingOverlay } from './components/LandingOverlay';
@@ -56,6 +62,21 @@ import { DecorateDock } from './components/DecorateDock';
 import { MemoryCardModal } from './components/MemoryCardModal';
 import { StickerStudioModal } from './components/StickerStudioModal';
 import { AuthModal } from './components/AuthModal';
+import { EditableRoomMeta, RoomSettingsModal } from './components/RoomSettingsModal';
+
+const LIKED_ROOMS_KEY = 'lovory_liked_rooms_v1';
+
+function loadLikedRoomIds(): Set<string> {
+  try {
+    const raw = localStorage.getItem(LIKED_ROOMS_KEY);
+    if (!raw) return new Set();
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) return new Set(parsed.map(String));
+  } catch {
+    // ignore storage errors
+  }
+  return new Set();
+}
 
 export default function App() {
   const hasUrlRoom = Boolean(new URLSearchParams(window.location.search).get('room'));
@@ -71,10 +92,11 @@ export default function App() {
     likesCount: 28,
   });
 
-  const [likedIds, setLikedIds] = useState<Set<string>>(() => new Set());
+  const [likedIds, setLikedIds] = useState<Set<string>>(() => loadLikedRoomIds());
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
   const [selectedFurnitureId, setSelectedFurnitureId] = useState<string | null>(null);
   const [viewingItem, setViewingItem] = useState<RoomItem | null>(null);
+  const [editingRoom, setEditingRoom] = useState<EditableRoomMeta | null>(null);
 
   const [isEditMode, setIsEditMode] = useState(false);
   const [editTab, setEditTab] = useState<'furniture' | 'stickers'>('furniture');
@@ -82,6 +104,7 @@ export default function App() {
   const [studioOpen, setStudioOpen] = useState(false);
   const [authOpen, setAuthOpen] = useState(false);
   const [themeDrawerOpen, setThemeDrawerOpen] = useState(false);
+  const [itemsDrawerOpen, setItemsDrawerOpen] = useState(false);
   const [meadowMood, setMeadowMood] = useState<MeadowMood>('sunny');
   const [guestEntering, setGuestEntering] = useState(false);
   const [copiedShare, setCopiedShare] = useState(false);
@@ -92,6 +115,8 @@ export default function App() {
 
   const navigateTo = useCallback((nextView: AppView) => {
     setView(nextView);
+    setThemeDrawerOpen(false);
+    setItemsDrawerOpen(false);
     if (nextView !== 'room') {
       const url = new URL(window.location.href);
       if (url.searchParams.has('room')) {
@@ -228,7 +253,16 @@ export default function App() {
     }
     try {
       const { likesCount } = await likeRoom(roomId);
-      setLikedIds((prev) => new Set(prev).add(roomId));
+      setLikedIds((prev) => {
+        const next = new Set(prev);
+        next.add(roomId);
+        try {
+          localStorage.setItem(LIKED_ROOMS_KEY, JSON.stringify([...next]));
+        } catch {
+          // ignore storage errors
+        }
+        return next;
+      });
       setPublicRooms((prev) =>
         prev.map((r) => (r.id === roomId ? { ...r, likesCount } : r)),
       );
@@ -237,6 +271,38 @@ export default function App() {
     } catch {
       notify('点赞失败，请稍后再试');
     }
+  };
+
+  const handleUpdateNickname = async (nickname: string) => {
+    const updatedUser = await updateMyNickname(nickname);
+    setUser(updatedUser);
+    setActiveRoom((cur) =>
+      cur.isOwner ? { ...cur, ownerNickname: updatedUser.nickname } : cur,
+    );
+    await refreshCloudLists(updatedUser);
+    notify(`屋主昵称已更新为「${updatedUser.nickname}」`);
+  };
+
+  const handleSaveRoomMeta = async (
+    roomId: string,
+    patch: {
+      name: string;
+      subtitle: string;
+      loveTarget: LoveTarget;
+      isPublic: boolean;
+    },
+  ) => {
+    const updated = await updateRoom(roomId, patch);
+    if (activeRoom.id === roomId) {
+      setActiveRoom(updated);
+    }
+    await refreshCloudLists(user);
+    notify(`房间「${updated.name}」设置已保存`);
+  };
+
+  const handleSnapshotPostcard = () => {
+    const ok = downloadRoomPostcard(activeRoom);
+    notify(ok ? '纪念明信片已保存到本地！' : '场景还在加载中，请稍候再试');
   };
 
   const handleCreateRoom = async (payload: {
@@ -352,7 +418,7 @@ export default function App() {
     setEditTab('stickers');
     setIsEditMode(true);
     void refreshCloudLists(user);
-    notify('已直传云端 OSS 并自动归档进你的个人爱物库！');
+    notify('已保存并自动归档进你的个人爱物库！');
   };
 
   const handleReuseAsset = async (asset: UserAsset) => {
@@ -490,7 +556,7 @@ export default function App() {
             initial={{ opacity: 0, y: -16 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -12 }}
-            className="pointer-events-none fixed left-1/2 top-16 z-50 -translate-x-1/2"
+            className="pointer-events-none fixed inset-x-0 top-16 z-50 flex justify-center px-4"
           >
             <div className="rounded-full bg-[#3A2E28]/92 px-4 py-2 text-xs font-medium text-[#FFF8EE] shadow-paper backdrop-blur-md">
               {toastMsg}
@@ -521,6 +587,16 @@ export default function App() {
           myAssets={myAssets}
           onOpenRoom={(id) => void openRoomById(id, true)}
           onCreateRoom={handleCreateRoom}
+          onEditRoom={(r) =>
+            setEditingRoom({
+              id: r.id,
+              name: r.name,
+              subtitle: r.subtitle,
+              loveTarget: r.loveTarget,
+              isPublic: r.isPublic,
+            })
+          }
+          onUpdateNickname={handleUpdateNickname}
           onTogglePublic={handleTogglePublic}
           onDeleteRoom={handleDeleteRoom}
           onDeleteAsset={handleDeleteAsset}
@@ -594,8 +670,27 @@ export default function App() {
                       <Heart className="h-4 w-4 fill-current" />
                     </button>
                     <div className="text-left">
-                      <div className="max-w-[140px] truncate font-serif text-sm font-bold leading-tight sm:max-w-[240px] sm:text-base">
-                        {activeRoom.name}
+                      <div className="flex items-center gap-1.5">
+                        <div className="max-w-[130px] truncate font-serif text-sm font-bold leading-tight sm:max-w-[220px] sm:text-base">
+                          {activeRoom.name}
+                        </div>
+                        {canEdit && (
+                          <button
+                            onClick={() =>
+                              setEditingRoom({
+                                id: activeRoom.id,
+                                name: activeRoom.name,
+                                subtitle: activeRoom.subtitle,
+                                loveTarget: activeRoom.loveTarget,
+                                isPublic: activeRoom.isPublic,
+                              })
+                            }
+                            className="flex h-6 w-6 items-center justify-center rounded-lg text-[#D97B66] transition hover:bg-black/5"
+                            title="房间设置（改名 / 寄语 / 公开权限）"
+                          >
+                            <SlidersHorizontal className="h-3.5 w-3.5" />
+                          </button>
+                        )}
                       </div>
                       <div className={`flex items-center gap-1.5 text-[11px] ${hudSubtleText}`}>
                         <span>屋主 · {activeRoom.ownerNickname || '官方'}</span>
@@ -641,6 +736,28 @@ export default function App() {
                   )}
 
                   <button
+                    onClick={() => {
+                      setItemsDrawerOpen((o) => !o);
+                      setThemeDrawerOpen(false);
+                    }}
+                    className={`inline-flex items-center gap-1.5 rounded-2xl border px-3 py-2.5 text-xs font-semibold shadow-soft backdrop-blur-md transition ${hudGlass}`}
+                    title="查看屋内全部爱物"
+                  >
+                    <Layers className="h-4 w-4 text-[#D97B66]" />
+                    <span className="hidden md:inline">爱物</span>
+                    <span>{activeRoom.items.length}</span>
+                  </button>
+
+                  <button
+                    onClick={handleSnapshotPostcard}
+                    className={`inline-flex items-center gap-1.5 rounded-2xl border px-3 py-2.5 text-xs font-semibold shadow-soft backdrop-blur-md transition ${hudGlass}`}
+                    title="拍一张 3D 房间纪念明信片"
+                  >
+                    <ImageDown className="h-4 w-4 text-[#D97B66]" />
+                    <span className="hidden lg:inline">明信片</span>
+                  </button>
+
+                  <button
                     onClick={handleShareActive}
                     className={`inline-flex items-center gap-1.5 rounded-2xl border px-3 py-2.5 text-xs font-semibold shadow-soft backdrop-blur-md transition ${hudGlass}`}
                     title="复制分享链接"
@@ -650,11 +767,14 @@ export default function App() {
                     ) : (
                       <Share2 className="h-4 w-4 text-[#D97B66]" />
                     )}
-                    <span className="hidden md:inline">{copiedShare ? '已复制' : '分享'}</span>
+                    <span className="hidden lg:inline">{copiedShare ? '已复制' : '分享'}</span>
                   </button>
 
                   <button
-                    onClick={() => setThemeDrawerOpen((o) => !o)}
+                    onClick={() => {
+                      setThemeDrawerOpen((o) => !o);
+                      setItemsDrawerOpen(false);
+                    }}
                     className={`inline-flex items-center gap-1.5 rounded-2xl border px-3 py-2.5 text-xs font-semibold shadow-soft backdrop-blur-md transition ${hudGlass}`}
                     title="切换房间画风"
                   >
@@ -679,6 +799,75 @@ export default function App() {
                       <span>登录</span>
                     </button>
                   )}
+
+                  <AnimatePresence>
+                    {itemsDrawerOpen && (
+                      <motion.div
+                        initial={{ opacity: 0, y: -8, scale: 0.96 }}
+                        animate={{ opacity: 1, y: 0, scale: 1 }}
+                        exit={{ opacity: 0, y: -8, scale: 0.96 }}
+                        className={`lovory-scroll absolute right-0 top-12 max-h-[60vh] w-64 overflow-y-auto rounded-2xl border p-2.5 shadow-paper backdrop-blur-xl sm:w-72 ${hudGlass}`}
+                      >
+                        <div className="flex items-center justify-between px-1.5 py-1">
+                          <span className={`text-[11px] font-semibold ${hudSubtleText}`}>
+                            屋内珍藏 ({activeRoom.items.length} 件)
+                          </span>
+                          {canEdit && (
+                            <button
+                              onClick={() => {
+                                setItemsDrawerOpen(false);
+                                handleOpenStickerStudio();
+                              }}
+                              className="text-[11px] font-semibold text-[#D97B66] hover:underline"
+                            >
+                              + 添新物件
+                            </button>
+                          )}
+                        </div>
+
+                        {activeRoom.items.length === 0 ? (
+                          <div className={`px-2 py-5 text-center text-xs ${hudSubtleText}`}>
+                            这间小屋暂时还是空的，点击下方按钮放进第一件珍藏吧
+                          </div>
+                        ) : (
+                          <div className="mt-1 space-y-1">
+                            {activeRoom.items.map((item) => {
+                              const meta = LOVE_TARGET_META[item.loveTarget] || LOVE_TARGET_META.partner;
+                              return (
+                                <button
+                                  key={item.id}
+                                  onClick={() => {
+                                    setItemsDrawerOpen(false);
+                                    setViewingItem(item);
+                                  }}
+                                  className="flex w-full items-center gap-2.5 rounded-xl px-2 py-1.5 text-left transition hover:bg-black/5"
+                                >
+                                  <img
+                                    src={item.imageUrl}
+                                    alt={item.title}
+                                    className="h-10 w-10 shrink-0 rounded-lg bg-white/70 object-contain p-0.5"
+                                  />
+                                  <div className="min-w-0 flex-1">
+                                    <div className="truncate text-xs font-semibold">{item.title}</div>
+                                    <div className={`flex items-center gap-1.5 text-[10px] ${hudSubtleText}`}>
+                                      <span>
+                                        {meta.emoji} {meta.label}
+                                      </span>
+                                      <span>·</span>
+                                      <span>{item.date}</span>
+                                      {item.audioUrl && (
+                                        <Mic className="h-2.5 w-2.5 text-[#D97B66]" />
+                                      )}
+                                    </div>
+                                  </div>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
 
                   <AnimatePresence>
                     {themeDrawerOpen && (
@@ -760,10 +949,10 @@ export default function App() {
                     initial={{ opacity: 0, y: 20 }}
                     animate={{ opacity: 1, y: 0 }}
                     exit={{ opacity: 0, y: 20 }}
-                    className="fixed bottom-5 left-1/2 z-20 -translate-x-1/2"
+                    className="pointer-events-none fixed inset-x-0 bottom-5 z-20 flex justify-center px-3"
                   >
                     <div
-                      className={`flex items-center gap-1.5 rounded-full border p-1.5 shadow-paper backdrop-blur-xl sm:gap-2 ${hudGlass}`}
+                      className={`pointer-events-auto flex items-center gap-1.5 rounded-full border p-1.5 shadow-paper backdrop-blur-xl sm:gap-2 ${hudGlass}`}
                     >
                       <button
                         onClick={() => navigateTo('lobby')}
@@ -836,6 +1025,12 @@ export default function App() {
         open={authOpen}
         onClose={() => setAuthOpen(false)}
         onAuthenticated={(u) => void handleAuthenticated(u)}
+      />
+
+      <RoomSettingsModal
+        room={editingRoom}
+        onClose={() => setEditingRoom(null)}
+        onSave={handleSaveRoomMeta}
       />
     </div>
   );

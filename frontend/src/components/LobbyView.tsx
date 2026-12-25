@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
-import { ArrowRight, Compass, Heart, Home, Sparkles, User } from 'lucide-react';
+import { ArrowRight, Compass, Flame, Heart, Home, Search, Sparkles, Clock, User, X } from 'lucide-react';
 import {
   AuthUser,
   LOVE_TARGET_META,
@@ -31,11 +31,25 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
   onOpenAuth,
 }) => {
   const [filter, setFilter] = useState<'all' | LoveTarget>('all');
+  const [query, setQuery] = useState('');
+  const [sortBy, setSortBy] = useState<'popular' | 'latest'>('popular');
 
   const filteredRooms = useMemo(() => {
-    if (filter === 'all') return rooms;
-    return rooms.filter((r) => r.loveTarget === filter);
-  }, [rooms, filter]);
+    const q = query.trim().toLowerCase();
+    const list = rooms.filter((r) => {
+      if (filter !== 'all' && r.loveTarget !== filter) return false;
+      if (!q) return true;
+      return (
+        r.name.toLowerCase().includes(q) ||
+        (r.subtitle || '').toLowerCase().includes(q) ||
+        (r.ownerNickname || '').toLowerCase().includes(q)
+      );
+    });
+    return [...list].sort((a, b) => {
+      if (sortBy === 'latest') return (b.createdAt || 0) - (a.createdAt || 0);
+      return (b.likesCount || 0) - (a.likesCount || 0) || (b.createdAt || 0) - (a.createdAt || 0);
+    });
+  }, [rooms, filter, query, sortBy]);
 
   return (
     <div className="lovory-scroll h-full w-full overflow-y-auto bg-[#F8F1E7]">
@@ -96,6 +110,51 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
             <Sparkles className="h-3.5 w-3.5" />
             <span>我也要布置一间屋子</span>
           </button>
+        </div>
+
+        {/* Search + Sort Toolbar */}
+        <div className="mb-4 flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+          <div className="relative flex-1 sm:max-w-sm">
+            <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#9E8B7D]" />
+            <input
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="搜索屋名、寄语或屋主…"
+              className="w-full rounded-2xl border border-[#E7D8C5] bg-white/90 py-2.5 pl-10 pr-9 text-xs text-[#3A2E28] outline-none transition focus:border-[#D97B66]"
+            />
+            {query && (
+              <button
+                onClick={() => setQuery('')}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-full p-1 text-[#9E8B7D] hover:bg-black/5"
+                aria-label="清空搜索"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
+
+          <div className="inline-flex self-start rounded-full border border-[#E7D8C5] bg-white/85 p-1 text-xs">
+            <button
+              onClick={() => setSortBy('popular')}
+              className={`inline-flex items-center gap-1 rounded-full px-3 py-1 font-semibold transition ${
+                sortBy === 'popular'
+                  ? 'bg-[#3A2E28] text-[#FFF8EE]'
+                  : 'text-[#6C584C] hover:text-[#3A2E28]'
+              }`}
+            >
+              <Flame className="h-3 w-3" /> 最多心意
+            </button>
+            <button
+              onClick={() => setSortBy('latest')}
+              className={`inline-flex items-center gap-1 rounded-full px-3 py-1 font-semibold transition ${
+                sortBy === 'latest'
+                  ? 'bg-[#3A2E28] text-[#FFF8EE]'
+                  : 'text-[#6C584C] hover:text-[#3A2E28]'
+              }`}
+            >
+              <Clock className="h-3 w-3" /> 最新发布
+            </button>
+          </div>
         </div>
 
         {/* Love Target Category Filter Pills */}

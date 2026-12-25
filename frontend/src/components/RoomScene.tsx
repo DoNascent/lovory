@@ -179,10 +179,23 @@ const ModularFurniturePiece: React.FC<{
       const localY = p.y + 1.05;
       if (instance.catalogId === 'furn_desk') {
         e.stopPropagation();
-        onSurfacePlace('desk', [(p.x + 1.82) / 0.34, 0, (p.z - 0.95) / 0.72]);
+        const dx = p.x - instance.position[0];
+        const dz = p.z - instance.position[2];
+        const cosR = Math.cos(instance.rotation);
+        const sinR = Math.sin(instance.rotation);
+        const s = instance.scale || 1;
+        const localX = (dx * cosR - dz * sinR) / s;
+        const localZ = (dx * sinR + dz * cosR) / s;
+        onSurfacePlace('desk', [localX / 0.34, 0, localZ / 0.72]);
       } else if (instance.catalogId === 'furn_shelf') {
         e.stopPropagation();
-        onSurfacePlace('shelf', [(p.z + 0.35) / 0.65, 0, 0]);
+        const dx = p.x - instance.position[0];
+        const dz = p.z - instance.position[2];
+        const cosR = Math.cos(instance.rotation);
+        const sinR = Math.sin(instance.rotation);
+        const s = instance.scale || 1;
+        const localZ = (dx * sinR + dz * cosR) / s;
+        onSurfacePlace('shelf', [localZ / 0.65, 0, 0]);
       } else if (instance.catalogId === 'furn_corkboard') {
         e.stopPropagation();
         onSurfacePlace('back-wall', [p.x, localY, 0]);
@@ -281,6 +294,11 @@ export const RoomScene: React.FC<RoomSceneProps> = ({
   onSurfacePlace,
 }) => {
   const furnitureList = room.furniture ?? DEFAULT_ROOM_FURNITURE;
+  const isMobile = useMemo(() => {
+    if (typeof window === 'undefined') return false;
+    return window.innerWidth < 768 || /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent);
+  }, []);
+  const shadowSize = isMobile ? 1024 : 2048;
 
   return (
     <div
@@ -290,11 +308,14 @@ export const RoomScene: React.FC<RoomSceneProps> = ({
       <SceneLoadingCurtain isDark={theme.isDark} />
 
       <Canvas
+        id="lovory-room-canvas"
         shadows
-        dpr={[1, 2]}
+        dpr={isMobile ? [1, 1.5] : [1, 2]}
         camera={{ position: [5.7, 4.6, 6.1], fov: 35, near: 0.1, far: 50 }}
         gl={{
           antialias: true,
+          preserveDrawingBuffer: true,
+          powerPreference: 'high-performance',
           toneMapping: THREE.ACESFilmicToneMapping,
           toneMappingExposure: theme.isDark ? 1.02 : 1.08,
         }}
@@ -307,8 +328,8 @@ export const RoomScene: React.FC<RoomSceneProps> = ({
           intensity={theme.sunIntensity * 1.15}
           color={theme.sunColor}
           castShadow
-          shadow-mapSize-width={2048}
-          shadow-mapSize-height={2048}
+          shadow-mapSize-width={shadowSize}
+          shadow-mapSize-height={shadowSize}
           shadow-camera-near={1}
           shadow-camera-far={24}
           shadow-camera-left={-4.6}
@@ -357,6 +378,7 @@ export const RoomScene: React.FC<RoomSceneProps> = ({
             <Sticker3D
               key={item.id}
               item={item}
+              furniture={furnitureList}
               isSelected={item.id === selectedItemId && editTab === 'stickers'}
               isEditMode={isEditMode}
               onSelect={onSelectItem}

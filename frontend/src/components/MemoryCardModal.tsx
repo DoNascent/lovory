@@ -260,7 +260,7 @@ export const MemoryCardModal: React.FC<MemoryCardModalProps> = ({
                   ) : (
                     <span className="text-xs text-[#8C7A6E]">
                       {isUploadingAudio
-                        ? '正在上传语音至云端 OSS...'
+                        ? '正在保存语音记忆...'
                         : isRecording
                           ? `正在录音 ${recordSeconds}s...`
                           : '留一段语音给未来的TA或自己'}

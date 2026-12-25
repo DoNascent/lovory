@@ -1,10 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { ThreeEvent, useFrame } from '@react-three/fiber';
-import { RoomItem, SurfaceZone } from '../types/room';
+import { FurnitureInstance, RoomItem, SurfaceZone } from '../types/room';
 
 interface Sticker3DProps {
   item: RoomItem;
+  furniture?: FurnitureInstance[];
   isSelected: boolean;
   isEditMode: boolean;
   onSelect: (item: RoomItem) => void;
@@ -12,6 +13,7 @@ interface Sticker3DProps {
 
 /**
  * Computes exact world transform for an item based on its snapped SurfaceZone.
+ * Desk & shelf zones dynamically follow their modular furniture instances whenever moved/rotated!
  */
 export function computeItemWorldTransform(
   zone: SurfaceZone,
@@ -19,6 +21,7 @@ export function computeItemWorldTransform(
   rotation: number,
   width: number,
   height: number,
+  furniture?: FurnitureInstance[],
 ): {
   position: [number, number, number];
   rotation: [number, number, number];
@@ -39,28 +42,46 @@ export function computeItemWorldTransform(
         rotation: [0, Math.PI / 2, rotation],
         isWall: true,
       };
-    case 'desk':
+    case 'desk': {
+      const desk = furniture?.find((f) => f.catalogId === 'furn_desk');
+      const dx = desk ? desk.position[0] : -1.85;
+      const dy = desk ? desk.position[1] : 0;
+      const dz = desk ? desk.position[2] : 0.88;
+      const ry = desk ? desk.rotation : 0;
+      const s = desk ? desk.scale : 1;
+
+      const ox = THREE.MathUtils.clamp(lx * 0.34, -0.34, 0.34) * s;
+      const oz = THREE.MathUtils.clamp(lz * 0.72, -0.68, 0.68) * s;
+      const cosR = Math.cos(ry);
+      const sinR = Math.sin(ry);
+      const wx = dx + ox * cosR + oz * sinR;
+      const wz = dz - ox * sinR + oz * cosR;
       return {
-        // Desk top is y = 0.92; standee center sits at 0.92 + baseHeight + height/2
-        position: [
-          THREE.MathUtils.clamp(-1.82 + lx * 0.34, -2.18, -1.48),
-          0.92 + 0.03 + height / 2,
-          THREE.MathUtils.clamp(0.95 + lz * 0.72, 0.25, 1.68),
-        ],
-        rotation: [0, Math.PI / 4 + rotation, 0],
+        position: [wx, dy + 0.92 * s + 0.03 + height / 2, wz],
+        rotation: [0, ry + Math.PI / 4 + rotation, 0],
         isWall: false,
       };
-    case 'shelf':
+    }
+    case 'shelf': {
+      const shelf = furniture?.find((f) => f.catalogId === 'furn_shelf');
+      const sx = shelf ? shelf.position[0] : -2.14;
+      const sy = shelf ? shelf.position[1] : 1.52;
+      const sz = shelf ? shelf.position[2] : -0.35;
+      const ry = shelf ? shelf.rotation : 0;
+      const s = shelf ? shelf.scale : 1;
+
+      const ox = 0.04 * s;
+      const oz = THREE.MathUtils.clamp(lx * 0.65, -0.66, 0.66) * s;
+      const cosR = Math.cos(ry);
+      const sinR = Math.sin(ry);
+      const wx = sx + ox * cosR + oz * sinR;
+      const wz = sz - ox * sinR + oz * cosR;
       return {
-        // Shelf top is y = 1.555
-        position: [
-          -2.1,
-          1.555 + 0.025 + height / 2,
-          THREE.MathUtils.clamp(-0.35 + lx * 0.65, -1.02, 0.32),
-        ],
-        rotation: [0, Math.PI / 2 + rotation, 0],
+        position: [wx, sy + 0.035 * s + 0.025 + height / 2, wz],
+        rotation: [0, ry + Math.PI / 2 + rotation, 0],
         isWall: false,
       };
+    }
     case 'floor':
     default:
       return {
@@ -77,6 +98,7 @@ export function computeItemWorldTransform(
 
 export const Sticker3D: React.FC<Sticker3DProps> = ({
   item,
+  furniture,
   isSelected,
   isEditMode,
   onSelect,
@@ -134,8 +156,16 @@ export const Sticker3D: React.FC<Sticker3DProps> = ({
   }, [item.aspectRatio, item.scale, item.zone]);
 
   const transform = useMemo(
-    () => computeItemWorldTransform(item.zone, item.position, item.rotation, width, height),
-    [item.zone, item.position, item.rotation, width, height],
+    () =>
+      computeItemWorldTransform(
+        item.zone,
+        item.position,
+        item.rotation,
+        width,
+        height,
+        furniture,
+      ),
+    [item.zone, item.position, item.rotation, width, height, furniture],
   );
 
   // Smooth tactile hover / selection float
