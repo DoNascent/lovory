@@ -31,4 +31,4 @@ npm-debug.log*
 *.sqlite-journal
 uploads/
 .local/
-data/
+backend/data/

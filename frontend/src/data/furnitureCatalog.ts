@@ -1,0 +1,231 @@
+import { DoorplateStyle, FurnitureInstance } from '../types/room';
+
+export interface FurnitureCatalogItem {
+  id: string;
+  name: string;
+  emoji: string;
+  category: 'floor' | 'wall';
+  glbFile: string;
+  defaultPosition: [number, number, number];
+  defaultRotation: number;
+  desc: string;
+  interactiveHint?: string;
+}
+
+export interface FurnitureColorSwatch {
+  id: string;
+  label: string;
+  /** undefined = keep the model's original material colors */
+  hex?: string;
+  swatch: string;
+}
+
+export interface DoorplateStyleConfig {
+  id: DoorplateStyle;
+  label: string;
+  bg: string;
+  border: string;
+  text: string;
+}
+
+/**
+ * Official modular Blender furniture catalog (matches frontend/public/models/*.glb).
+ * Blender (bx, by, bz) -> Three.js (bx, bz, -by)
+ */
+export const FURNITURE_CATALOG: FurnitureCatalogItem[] = [
+  {
+    id: 'furn_bed',
+    name: '奶油针织床',
+    emoji: '🛏️',
+    category: 'floor',
+    glbFile: 'furn_bed.glb',
+    defaultPosition: [1.18, 0, -1.52],
+    defaultRotation: 0,
+    desc: '带褶皱毛毯、三只抱枕与毛绒拖鞋',
+  },
+  {
+    id: 'furn_sofa',
+    name: '布艺双人沙发',
+    emoji: '🛋️',
+    category: 'floor',
+    glbFile: 'furn_sofa.glb',
+    defaultPosition: [1.05, 0, -1.62],
+    defaultRotation: 0,
+    desc: '柔软奶油布艺沙发与撞色抱枕',
+  },
+  {
+    id: 'furn_coffee_table',
+    name: '原木矮茶几',
+    emoji: '🪵',
+    category: 'floor',
+    glbFile: 'furn_coffee_table.glb',
+    defaultPosition: [0.85, 0, 0.05],
+    defaultRotation: 0,
+    desc: '北欧斜腿双层橡木茶几',
+  },
+  {
+    id: 'furn_desk',
+    name: '暖灯书桌',
+    emoji: '🪑',
+    category: 'floor',
+    glbFile: 'furn_desk.glb',
+    defaultPosition: [-1.85, 0, 0.88],
+    defaultRotation: 0,
+    desc: '北欧橡木书桌 + 可点按开关的蘑菇暖光台灯',
+    interactiveHint: '点台灯可开关暖光',
+  },
+  {
+    id: 'furn_chair',
+    name: '曲木软垫椅',
+    emoji: '💺',
+    category: 'floor',
+    glbFile: 'furn_chair.glb',
+    defaultPosition: [-1.02, 0, 1.04],
+    defaultRotation: 0,
+    desc: '圆润弧形靠背曲木椅',
+  },
+  {
+    id: 'furn_nightstand',
+    name: '黑胶床头柜',
+    emoji: '🎵',
+    category: 'floor',
+    glbFile: 'furn_nightstand.glb',
+    defaultPosition: [2.02, 0, -0.48],
+    defaultRotation: 0,
+    desc: '复古黑胶唱片机 + 原木边柜',
+    interactiveHint: '点击可放黑胶旋转',
+  },
+  {
+    id: 'furn_cabinet',
+    name: '干花储物柜',
+    emoji: '🏺',
+    category: 'floor',
+    glbFile: 'furn_cabinet.glb',
+    defaultPosition: [-1.94, 0, -1.86],
+    defaultRotation: 0,
+    desc: '双门原木储物柜 + 陶瓶干花',
+  },
+  {
+    id: 'furn_rug',
+    name: '编织圆地毯',
+    emoji: '🧶',
+    category: 'floor',
+    glbFile: 'furn_rug.glb',
+    defaultPosition: [0.38, 0, 0.58],
+    defaultRotation: 0,
+    desc: '手工三色编织圆地毯',
+  },
+  {
+    id: 'furn_pouf',
+    name: '针织懒人垫',
+    emoji: '☁️',
+    category: 'floor',
+    glbFile: 'furn_pouf.glb',
+    defaultPosition: [-0.42, 0, 1.62],
+    defaultRotation: 0,
+    desc: '蓬松棱纹坐垫',
+  },
+  {
+    id: 'furn_pet_bed',
+    name: '暖绒宠物窝',
+    emoji: '🐾',
+    category: 'floor',
+    glbFile: 'furn_pet_bed.glb',
+    defaultPosition: [-0.45, 0, -1.55],
+    defaultRotation: 0.35,
+    desc: '厚实软垫宠物小窝与小靠枕',
+  },
+  {
+    id: 'furn_pet_bowl',
+    name: '陶瓷清水碗',
+    emoji: '💧',
+    category: 'floor',
+    glbFile: 'furn_pet_bowl.glb',
+    defaultPosition: [-1.12, 0, -1.58],
+    defaultRotation: 0,
+    desc: '橡木底托 + 手工陶瓷清水碗',
+    interactiveHint: '点击泛起换水涟漪',
+  },
+  {
+    id: 'furn_plant',
+    name: '琴叶榕盆栽',
+    emoji: '🪴',
+    category: 'floor',
+    glbFile: 'furn_plant.glb',
+    defaultPosition: [1.92, 0, 1.62],
+    defaultRotation: 0,
+    desc: '陶盆多叶片手工雕塑绿植',
+  },
+  {
+    id: 'furn_corkboard',
+    name: '串灯软木板',
+    emoji: '📌',
+    category: 'wall',
+    glbFile: 'furn_corkboard.glb',
+    defaultPosition: [-0.92, 1.98, -2.37],
+    defaultRotation: 0,
+    desc: '挂墙记忆软木板 + 暖光小串灯',
+  },
+  {
+    id: 'furn_shelf',
+    name: '悬浮木展架',
+    emoji: '📚',
+    category: 'wall',
+    glbFile: 'furn_shelf.glb',
+    defaultPosition: [-2.14, 1.52, -0.35],
+    defaultRotation: 0,
+    desc: '壁挂橡木展架 + 书籍与垂蔓绿植',
+  },
+];
+
+export const FURNITURE_BY_ID: Record<string, FurnitureCatalogItem> = Object.fromEntries(
+  FURNITURE_CATALOG.map((item) => [item.id, item]),
+);
+
+const DEFAULT_FURNITURE_IDS = new Set([
+  'furn_bed',
+  'furn_desk',
+  'furn_chair',
+  'furn_nightstand',
+  'furn_cabinet',
+  'furn_rug',
+  'furn_pouf',
+  'furn_plant',
+  'furn_corkboard',
+  'furn_shelf',
+]);
+
+export const DEFAULT_ROOM_FURNITURE: FurnitureInstance[] = FURNITURE_CATALOG.filter((item) =>
+  DEFAULT_FURNITURE_IDS.has(item.id),
+).map((item) => ({
+  id: `f-${item.id.replace('furn_', '')}`,
+  catalogId: item.id,
+  position: [...item.defaultPosition] as [number, number, number],
+  rotation: item.defaultRotation,
+  scale: 1,
+}));
+
+export const FURNITURE_COLOR_PALETTE: FurnitureColorSwatch[] = [
+  { id: 'original', label: '原色', hex: undefined, swatch: 'linear-gradient(135deg,#E7D5C0,#C59B72)' },
+  { id: 'cream', label: '奶白', hex: '#F3ECE1', swatch: '#F3ECE1' },
+  { id: 'oak', label: '原木', hex: '#CFA477', swatch: '#CFA477' },
+  { id: 'walnut', label: '胡桃', hex: '#7A553E', swatch: '#7A553E' },
+  { id: 'mist-blue', label: '雾蓝', hex: '#94B0C7', swatch: '#94B0C7' },
+  { id: 'sage', label: '松绿', hex: '#93AF90', swatch: '#93AF90' },
+  { id: 'terracotta', label: '陶土', hex: '#D8836C', swatch: '#D8836C' },
+  { id: 'blush', label: '藕粉', hex: '#E6B4AE', swatch: '#E6B4AE' },
+  { id: 'charcoal', label: '炭灰', hex: '#585A63', swatch: '#585A63' },
+];
+
+export const DOORPLATE_STYLES: DoorplateStyleConfig[] = [
+  { id: 'wood', label: '原木', bg: '#C69564', border: '#8C623D', text: '#FFF8EE' },
+  { id: 'brass', label: '黄铜', bg: '#D6B162', border: '#8D6E2D', text: '#342412' },
+  { id: 'enamel', label: '搪瓷', bg: '#FAF7F0', border: '#3B5E7A', text: '#26445C' },
+  { id: 'slate', label: '黑板', bg: '#2F333A', border: '#6A5B4B', text: '#F4F1E8' },
+  { id: 'blue', label: '雾蓝', bg: '#7E9BB2', border: '#4F6C82', text: '#FFFDF8' },
+  { id: 'terracotta', label: '陶土', bg: '#C86D57', border: '#8E4433', text: '#FFF7EE' },
+];
+
+export function getModelUrl(glbFile: string): string {
+  return `/api/assets/models/${glbFile}`;
+}
