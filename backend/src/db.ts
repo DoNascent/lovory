@@ -165,6 +165,7 @@ export async function initDatabase(): Promise<Database> {
 
   seedShowcaseRooms(dbInstance);
   seedAmaoShowcaseRoom(dbInstance);
+  seedMyShowcaseRoom(dbInstance);
 
   // Bind official real-rendered 3D WebP covers for showcase rooms (idempotent)
   const officialCovers: [string, string][] = [
@@ -630,6 +631,214 @@ function seedAmaoShowcaseRoom(db: Database): void {
   ];
 
   for (const row of amaoItems) {
+    db.run(
+      `INSERT INTO room_items (
+        id, room_id, title, love_target, date, story, image_key, audio_key,
+        aspect_ratio, sticker_style, zone, pos_x, pos_y, pos_z, scale, rotation,
+        tape_color, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [...row, now, now] as (string | number | null)[],
+    );
+  }
+}
+
+/**
+ * Seeds Showcase Room 《我的》 ("showcase-my-room"), the "爱自己 / 老己" official showcase:
+ * an ordinary rented-room keepsake set without any "空位" — 8 personal things, each with one line.
+ * Static art lives in frontend/public/my-room/*.png (served at /my-room/...), cover at /my-room/cover.webp.
+ * Idempotent: only inserts when the room id is missing, never touches user rooms.
+ */
+function seedMyShowcaseRoom(db: Database): void {
+  const existing = db.exec(`SELECT COUNT(*) FROM rooms WHERE id = 'showcase-my-room'`);
+  const count = Number(existing[0]?.values[0]?.[0] ?? 0);
+  if (count > 0) return;
+
+  const now = Date.now();
+  db.run(
+    `INSERT OR IGNORE INTO users (id, phone_hash, phone_masked, nickname, is_guest, created_at)
+     VALUES (?, NULL, ?, ?, 0, ?)`,
+    ['system-showcase', '官方展馆', '爱物集屋官方', now],
+  );
+
+  db.run(
+    `INSERT INTO rooms (
+      id, owner_id, name, subtitle, love_target, theme_id, is_public,
+      custom_glb_url, furniture_json, likes_count, doorplate_style, closing_note, cover_key,
+      created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, 1, NULL, ?, 36, 'terracotta', ?, ?, ?, ?)`,
+    [
+      'showcase-my-room',
+      'system-showcase',
+      '我的',
+      '桌上的、墙上的，都是我的东西',
+      'self',
+      'cream-wood',
+      JSON.stringify(DEFAULT_ROOM_FURNITURE),
+      '没有人给我鼓掌。我自己给自己盖了一间屋。',
+      'public:my-room/cover.webp',
+      now - 86400000 * 2,
+      now - 21600000,
+    ],
+  );
+
+  // [id, room_id, title, love_target, date, story, image_key, audio_key,
+  //  aspect_ratio, sticker_style, zone, pos_x, pos_y, pos_z, scale, rotation, tape_color]
+  const myItems = [
+    [
+      'my-item-cert',
+      'showcase-my-room',
+      '优秀奖证书',
+      'self',
+      '2025-06-18',
+      '优秀奖。我也把它裱起来。',
+      '/my-room/cert_award.png',
+      null,
+      560 / 420,
+      'diecut',
+      'back-wall',
+      0.12,
+      2.14,
+      0,
+      0.55,
+      -0.03,
+      '#F3B8A8',
+    ],
+    [
+      'my-item-cet',
+      'showcase-my-room',
+      '四六级成绩单',
+      'self',
+      '2026-02-26',
+      '四级、六级都过了。真题，我一本没扔。',
+      '/my-room/cet_both.png',
+      null,
+      876 / 348,
+      'diecut',
+      'shelf',
+      0.28,
+      0,
+      0,
+      0.46,
+      0,
+      null,
+    ],
+    [
+      'my-item-bib',
+      'showcase-my-room',
+      '半马号码布',
+      'self',
+      '2026-04-12',
+      '2 小时 41 分。最后一名也跑完了。',
+      '/my-room/bib.png',
+      null,
+      460 / 320,
+      'diecut',
+      'left-wall',
+      0.72,
+      2.08,
+      0,
+      0.46,
+      -0.03,
+      '#F4D58D',
+    ],
+    [
+      'my-item-exam',
+      'showcase-my-room',
+      '61 分的补考卷',
+      'self',
+      '2025-07-02',
+      '过了。我请自己吃了顿火锅。',
+      '/my-room/exam_61.png',
+      null,
+      460 / 340,
+      'diecut',
+      'desk',
+      -0.62,
+      0,
+      -0.28,
+      0.34,
+      0.08,
+      null,
+    ],
+    [
+      'my-item-manuscript',
+      'showcase-my-room',
+      '退稿信和改了七遍的稿子',
+      'self',
+      '2025-04-12',
+      '初稿也留着。',
+      '/my-room/manuscript.png',
+      null,
+      522 / 795,
+      'diecut',
+      'desk',
+      0.02,
+      0,
+      -0.3,
+      0.44,
+      -0.1,
+      null,
+    ],
+    [
+      'my-item-ticket',
+      'showcase-my-room',
+      '没考上的准考证',
+      'self',
+      '2025-06-07',
+      '差 9 分。我留着它。',
+      '/my-room/admit_ticket.png',
+      null,
+      320 / 440,
+      'diecut',
+      'desk',
+      0.62,
+      0,
+      -0.2,
+      0.34,
+      0.12,
+      null,
+    ],
+    [
+      'my-item-badge',
+      'showcase-my-room',
+      '第一份工牌',
+      'self',
+      '2025-07-15',
+      '第一笔钱。给妈买了条围巾。',
+      '/my-room/badge.png',
+      null,
+      280 / 420,
+      'acrylic',
+      'shelf',
+      -0.55,
+      0,
+      0,
+      0.44,
+      0,
+      null,
+    ],
+    [
+      'my-item-photo',
+      'showcase-my-room',
+      '小时候的照片',
+      'self',
+      '2012-06-01',
+      '五岁。那时候还不用给自己鼓掌。',
+      '/my-room/childhood_photo.png',
+      null,
+      400 / 500,
+      'polaroid',
+      'back-wall',
+      -0.95,
+      2.02,
+      0,
+      0.86,
+      -0.05,
+      '#F4D58D',
+    ],
+  ];
+
+  for (const row of myItems) {
     db.run(
       `INSERT INTO room_items (
         id, room_id, title, love_target, date, story, image_key, audio_key,

@@ -50,16 +50,29 @@ const RoomPreviewMedia: React.FC<{ room: RoomSummary }> = ({ room }) => {
         />
       ) : (
         <div
-          className="flex h-full w-full flex-col items-center justify-center gap-2 p-4"
+          className="relative flex h-full w-full flex-col items-center justify-center gap-2 p-4"
           style={{ background: theme.bgGradient }}
         >
-          <span className="text-3xl drop-shadow-sm">{targetMeta.emoji}</span>
+          <div
+            className={`flex h-12 w-12 items-center justify-center rounded-2xl shadow-sm ${
+              theme.isDark ? 'bg-white/15 text-[#F8EFE6]' : 'bg-white/85 text-[#C97A64]'
+            }`}
+          >
+            <Home className="h-6 w-6" />
+          </div>
           <span
-            className={`rounded-full px-2.5 py-0.5 text-[10px] font-medium backdrop-blur-md ${
-              theme.isDark ? 'bg-white/15 text-[#F8EFE6]' : 'bg-white/75 text-[#5A4A40]'
+            className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold backdrop-blur-md ${
+              theme.isDark ? 'bg-white/15 text-[#F8EFE6]' : 'bg-white/80 text-[#5A4A40]'
             }`}
           >
             {theme.name} · 3D 微缩小屋
+          </span>
+          <span
+            className={`text-[10px] font-medium ${
+              theme.isDark ? 'text-white/70' : 'text-[#7A675B]'
+            }`}
+          >
+            推门进去，就是 TA 的实景小屋
           </span>
         </div>
       )}

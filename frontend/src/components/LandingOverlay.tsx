@@ -206,7 +206,12 @@ export const LandingOverlay: React.FC<LandingOverlayProps> = ({
           className="pointer-events-auto max-w-xl"
         >
           <div className="flex items-center gap-2">
-            <span className="h-1.5 w-1.5 rounded-full bg-[#F29F80] shadow-[0_0_8px_#F29F80]" />
+            <img
+              src="/lovory-icon-128.png"
+              alt=""
+              aria-hidden="true"
+              className="h-5 w-5 rounded-[6px] shadow-sm"
+            />
             <span className="text-[11px] font-semibold tracking-[0.28em] text-white/85">
               LOVORY
             </span>
@@ -222,6 +227,12 @@ export const LandingOverlay: React.FC<LandingOverlayProps> = ({
 
           <p className="mt-1.5 text-xs leading-relaxed text-white/80 drop-shadow-[0_1px_6px_rgba(0,0,0,0.35)] sm:text-[13px]">
             拍照自动抠图做成贴纸和立牌，摆进给爱人、家人、宠物、偶像、虚拟角色与老己的 3D 小屋
+          </p>
+
+          <p className="mt-2.5 inline-flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] font-medium tracking-[0.12em] text-white/85 drop-shadow-[0_1px_6px_rgba(0,0,0,0.35)] sm:text-xs">
+            <span>爱，集于一屋。</span>
+            <span className="h-1 w-1 rounded-full bg-white/60" />
+            <span>珍藏之集。</span>
           </p>
         </motion.div>
 

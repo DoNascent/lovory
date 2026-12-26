@@ -229,7 +229,10 @@ async function hydrateAsset(row: AssetRow) {
 }
 
 async function signCoverUrlIfPresent(coverKey: string | null | undefined): Promise<string | undefined> {
-  if (!coverKey || !isValidObjectKey(coverKey)) return undefined;
+  if (!coverKey) return undefined;
+  // Bundled static covers (shipped inside frontend/public, e.g. official showcase rooms) need no OSS signing.
+  if (coverKey.startsWith('public:')) return '/' + coverKey.slice('public:'.length).replace(/^\/+/, '');
+  if (!isValidObjectKey(coverKey)) return undefined;
   try {
     return await signGetUrl(coverKey, 86400);
   } catch {
@@ -424,6 +427,15 @@ async function bootstrap() {
       res.setHeader('Cache-Control', 'public, max-age=21600');
       res.redirect(302, signedUrl);
     } catch {
+      // Local dev without OSS credentials: fall back to the bundled model in frontend/public/models.
+      if (config.nodeEnv !== 'production') {
+        const localModel = path.join(config.staticDir, 'models', filename);
+        if (fs.existsSync(localModel)) {
+          res.setHeader('Cache-Control', 'public, max-age=3600');
+          res.sendFile(localModel);
+          return;
+        }
+      }
       res.status(404).json({ error: '模型资源不存在' });
     }
   });

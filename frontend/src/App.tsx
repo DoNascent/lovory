@@ -1438,6 +1438,29 @@ export default function App() {
                   </motion.nav>
                 )}
               </AnimatePresence>
+
+              {/* First-Person Walkthrough Hint */}
+              <AnimatePresence>
+                {!isEditMode && cameraMode === 'first-person' && (
+                  <motion.div
+                    initial={{ opacity: 0, y: 8 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: 8 }}
+                    className="pointer-events-none fixed inset-x-0 bottom-[4.6rem] z-20 flex justify-center px-4"
+                  >
+                    <div className="hidden items-center gap-2 rounded-full border border-white/25 bg-black/45 px-4 py-1.5 text-[11px] font-medium text-white/95 shadow-paper backdrop-blur-md sm:flex">
+                      <Footprints className="h-3.5 w-3.5 text-[#F0B39D]" />
+                      <span>
+                        第一视角 · 拖动鼠标环视 · WASD / 方向键走动 · 点地面直接走过去 · 点物件看故事 · Tab 或 Esc 回全景
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-1.5 rounded-full border border-white/25 bg-black/45 px-3.5 py-1.5 text-[11px] font-medium text-white/95 shadow-paper backdrop-blur-md sm:hidden">
+                      <Footprints className="h-3.5 w-3.5 text-[#F0B39D]" />
+                      <span>拖动屏幕环视 · 左下摇杆走路 · 点物件看故事</span>
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
             </>
           )}
         </>
