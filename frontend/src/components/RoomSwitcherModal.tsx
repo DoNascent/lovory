@@ -105,7 +105,7 @@ export const RoomSwitcherModal: React.FC<RoomSwitcherModalProps> = ({
           onClick={onClose}
         >
           <motion.div
-            className="paper-card flex max-h-[88vh] w-full max-w-lg flex-col overflow-hidden rounded-3xl border border-[#E7D8C5] shadow-paper"
+            className="paper-card flex max-h-[calc(100dvh-2.5rem)] w-full max-w-lg flex-col overflow-hidden rounded-3xl border border-[#E7D8C5] shadow-paper"
             initial={{ opacity: 0, scale: 0.94, y: 18 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.94, y: 14 }}

@@ -46,11 +46,23 @@ export function computeItemWorldTransform(
       };
     case 'desk': {
       const desk = furniture?.find((f) => f.catalogId === 'furn_desk');
-      const dx = desk ? desk.position[0] : -1.85;
-      const dy = desk ? desk.position[1] : 0;
-      const dz = desk ? desk.position[2] : 0.88;
-      const ry = desk ? desk.rotation : 0;
-      const s = desk ? desk.scale : 1;
+      // If the room has no desk (e.g. blank room or desk was removed), land cleanly on the floor instead of floating in mid-air!
+      if (!desk) {
+        return {
+          position: [
+            THREE.MathUtils.clamp(lx * 0.9, -2.12, 2.12),
+            0.02 + 0.035 + height / 2,
+            THREE.MathUtils.clamp(lz * 0.9, -2.12, 2.12),
+          ],
+          rotation: [0, -Math.PI / 8 + rotation, 0],
+          isWall: false,
+        };
+      }
+      const dx = desk.position[0];
+      const dy = desk.position[1];
+      const dz = desk.position[2];
+      const ry = desk.rotation;
+      const s = desk.scale;
 
       const ox = THREE.MathUtils.clamp(lx * 0.34, -0.34, 0.34) * s;
       const oz = THREE.MathUtils.clamp(lz * 0.72, -0.68, 0.68) * s;
@@ -66,11 +78,22 @@ export function computeItemWorldTransform(
     }
     case 'shelf': {
       const shelf = furniture?.find((f) => f.catalogId === 'furn_shelf');
-      const sx = shelf ? shelf.position[0] : -2.14;
-      const sy = shelf ? shelf.position[1] : 1.52;
-      const sz = shelf ? shelf.position[2] : -0.35;
-      const ry = shelf ? shelf.rotation : 0;
-      const s = shelf ? shelf.scale : 1;
+      if (!shelf) {
+        return {
+          position: [
+            THREE.MathUtils.clamp(lx * 0.9, -2.12, 2.12),
+            0.02 + 0.035 + height / 2,
+            THREE.MathUtils.clamp(lz * 0.9, -2.12, 2.12),
+          ],
+          rotation: [0, -Math.PI / 8 + rotation, 0],
+          isWall: false,
+        };
+      }
+      const sx = shelf.position[0];
+      const sy = shelf.position[1];
+      const sz = shelf.position[2];
+      const ry = shelf.rotation;
+      const s = shelf.scale;
 
       const ox = 0.04 * s;
       const oz = THREE.MathUtils.clamp(lx * 0.65, -0.66, 0.66) * s;

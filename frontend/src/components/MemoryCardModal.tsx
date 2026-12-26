@@ -266,7 +266,7 @@ export const MemoryCardModal: React.FC<MemoryCardModalProps> = ({
             </div>
 
             {/* Card Story Content */}
-            <div className="lovory-scroll max-h-[48vh] overflow-y-auto px-6 pb-6 pt-4">
+            <div className="lovory-scroll max-h-[44dvh] overflow-y-auto px-6 pb-6 pt-4">
               {(item.date || (canEdit && !isEditingText)) && (
                 <div className="mb-3 flex flex-wrap items-center gap-2">
                   {item.date && (

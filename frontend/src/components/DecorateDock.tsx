@@ -77,7 +77,7 @@ export const DecorateDock: React.FC<DecorateDockProps> = ({
 }) => {
   const [collapsed, setCollapsed] = useState(false);
   const [templateMenuOpen, setTemplateMenuOpen] = useState(false);
-  const [furnPropTab, setFurnPropTab] = useState<FurnPropTab>('color');
+  const [furnPropTab, setFurnPropTab] = useState<FurnPropTab>('transform');
   const [itemPropTab, setItemPropTab] = useState<ItemPropTab>('transform');
   const [tipDismissed, setTipDismissed] = useState(false);
   const templateMenuRef = useRef<HTMLDivElement | null>(null);
@@ -169,9 +169,9 @@ export const DecorateDock: React.FC<DecorateDockProps> = ({
                 <div className={`flex shrink-0 items-center gap-0.5 rounded-full p-0.5 ${pillTrack}`}>
                   {(
                     [
-                      { id: 'color', label: '换色' },
                       { id: 'transform', label: '旋转缩放' },
                       { id: 'position', label: '位置' },
+                      { id: 'color', label: '换色' },
                     ] as { id: FurnPropTab; label: string }[]
                   ).map((t) => (
                     <button
@@ -206,11 +206,10 @@ export const DecorateDock: React.FC<DecorateDockProps> = ({
                 <button
                   type="button"
                   onClick={onDeselectFurniture}
-                  className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-xl transition ${softBtn}`}
-                  title="取消选中并返回目录"
-                  aria-label="取消选中"
+                  className="inline-flex shrink-0 items-center whitespace-nowrap rounded-xl bg-[#D97B66] px-2.5 py-1.5 text-[11px] font-bold text-white shadow-sm transition hover:bg-[#C66A56]"
+                  title="完成当前家具调整并返回目录"
                 >
-                  <X className="h-3.5 w-3.5" />
+                  完成
                 </button>
               </div>
             </div>
@@ -380,8 +379,8 @@ export const DecorateDock: React.FC<DecorateDockProps> = ({
                   {(
                     [
                       { id: 'transform', label: '大小角度' },
-                      { id: 'surface', label: '吸附面' },
                       { id: 'position', label: '位置' },
+                      { id: 'surface', label: '吸附面' },
                     ] as { id: ItemPropTab; label: string }[]
                   ).map((t) => (
                     <button
@@ -416,11 +415,10 @@ export const DecorateDock: React.FC<DecorateDockProps> = ({
                 <button
                   type="button"
                   onClick={onDeselectItem}
-                  className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-xl transition ${softBtn}`}
-                  title="取消选中并返回目录"
-                  aria-label="取消选中"
+                  className="inline-flex shrink-0 items-center whitespace-nowrap rounded-xl bg-[#D97B66] px-2.5 py-1.5 text-[11px] font-bold text-white shadow-sm transition hover:bg-[#C66A56]"
+                  title="完成当前爱物调整并返回目录"
                 >
-                  <X className="h-3.5 w-3.5" />
+                  完成
                 </button>
               </div>
             </div>

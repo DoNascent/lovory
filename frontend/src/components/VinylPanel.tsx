@@ -150,7 +150,7 @@ export const VinylPanel: React.FC<VinylPanelProps> = ({
           animate={{ opacity: 1, y: 0, scale: 1 }}
           exit={{ opacity: 0, y: 12, scale: 0.97 }}
           transition={{ type: 'spring', stiffness: 380, damping: 30 }}
-          className={`fixed inset-x-0 bottom-[5rem] z-30 mx-auto max-h-[calc(100vh-8rem)] w-[min(92vw,386px)] overflow-y-auto rounded-3xl border p-3.5 shadow-paper backdrop-blur-xl sm:bottom-[5.4rem] sm:p-4 ${cardClass}`}
+          className={`fixed inset-x-0 bottom-[5rem] z-30 mx-auto max-h-[calc(100dvh-7.5rem)] w-[min(92vw,386px)] overflow-y-auto rounded-3xl border p-3.5 shadow-paper backdrop-blur-xl sm:bottom-[5.4rem] sm:p-4 ${cardClass}`}
           role="dialog"
           aria-label="黑胶唱片机"
         >

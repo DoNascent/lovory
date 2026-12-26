@@ -94,7 +94,7 @@ export const RoomSettingsModal: React.FC<RoomSettingsModalProps> = ({
           onClick={onClose}
         >
           <motion.div
-            className="paper-card lovory-scroll relative max-h-[90vh] w-full max-w-md overflow-y-auto rounded-3xl border border-[#E7D8C5] p-6 shadow-paper"
+            className="paper-card lovory-scroll relative max-h-[calc(100dvh-2rem)] w-full max-w-md overflow-y-auto rounded-3xl border border-[#E7D8C5] p-6 shadow-paper"
             initial={{ opacity: 0, scale: 0.94, y: 16 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.94, y: 12 }}

@@ -8,7 +8,7 @@ import {
   useGLTF,
   useProgress,
 } from '@react-three/drei';
-import { Move } from 'lucide-react';
+import { Disc3, Move } from 'lucide-react';
 import * as THREE from 'three';
 import {
   CameraMode,
@@ -57,6 +57,7 @@ interface RoomSceneProps {
   onSurfacePlace?: (zone: SurfaceZone, localPos: [number, number, number]) => void;
   onDragFurniture?: (id: string, position: [number, number, number]) => void;
   onDragEnd?: () => void;
+  onOpenVinyl?: () => void;
   onRoomReady?: (roomId: string) => void;
   onProjectCelebrateTarget?: (pos: { x: number; y: number; at: number }) => void;
 }
@@ -1637,6 +1638,7 @@ export const RoomScene: React.FC<RoomSceneProps> = ({
   onSurfacePlace,
   onDragFurniture,
   onDragEnd,
+  onOpenVinyl,
   onRoomReady,
   onProjectCelebrateTarget,
 }) => {
@@ -1662,6 +1664,7 @@ export const RoomScene: React.FC<RoomSceneProps> = ({
       const offsetY = getFurnitureHandleOffsetY(furn.catalogId) * (furn.scale || 1);
       return {
         target: { kind: 'furniture' as const, id: furn.id },
+        catalogId: furn.catalogId,
         position: [furn.position[0], furn.position[1] + offsetY, furn.position[2]] as [number, number, number],
       };
     }
@@ -1675,6 +1678,7 @@ export const RoomScene: React.FC<RoomSceneProps> = ({
       const tf = computeItemWorldTransform(item.zone, item.position, item.rotation, w, h, furnitureList);
       return {
         target: { kind: 'sticker' as const, id: item.id },
+        catalogId: undefined,
         position: [tf.position[0], tf.position[1] + h / 2 + 0.24, tf.position[2]] as [number, number, number],
       };
     }
@@ -1751,10 +1755,39 @@ export const RoomScene: React.FC<RoomSceneProps> = ({
   }, []);
 
   const isNight = timeOfDay === 'night';
+  const ambientOrbs = useMemo(() => {
+    if (isNight) {
+      return {
+        a: 'rgba(116, 134, 232, 0.26)',
+        b: 'rgba(176, 118, 198, 0.20)',
+        c: 'rgba(255, 196, 128, 0.14)',
+      };
+    }
+    if (theme.id === 'starlight-oshi') {
+      return {
+        a: 'rgba(186, 152, 245, 0.34)',
+        b: 'rgba(246, 186, 218, 0.30)',
+        c: 'rgba(174, 212, 255, 0.24)',
+      };
+    }
+    if (theme.id === 'midnight-study') {
+      return {
+        a: 'rgba(218, 138, 84, 0.22)',
+        b: 'rgba(128, 92, 148, 0.22)',
+        c: 'rgba(92, 118, 178, 0.18)',
+      };
+    }
+    // cream-wood warm sunlit meadow haze
+    return {
+      a: 'rgba(246, 186, 136, 0.34)',
+      b: 'rgba(238, 156, 138, 0.24)',
+      c: 'rgba(196, 218, 168, 0.24)',
+    };
+  }, [isNight, theme.id]);
 
   return (
     <div
-      className="relative h-full w-full select-none"
+      className="relative h-full w-full overflow-hidden select-none"
       style={{ background: theme.bgGradient }}
     >
       {/* 夜晚背景：与白天渐变交叉淡入淡出 */}
@@ -1762,6 +1795,51 @@ export const RoomScene: React.FC<RoomSceneProps> = ({
         className="pointer-events-none absolute inset-0 transition-opacity duration-[1400ms] ease-out"
         style={{ background: theme.night.bgGradient, opacity: isNight ? 1 : 0 }}
       />
+
+      {/* 柔和流光氛围背景层（Apple Music / 纪念碑谷风柔焦光晕，0 WebGL 开销） */}
+      <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden>
+        <div
+          className="absolute -left-[12%] -top-[14%] h-[58vmax] w-[58vmax] rounded-full blur-[90px] transition-colors duration-1000"
+          style={{
+            background: `radial-gradient(circle, ${ambientOrbs.a} 0%, transparent 70%)`,
+            animation: 'lovoryHaloDriftA 18s ease-in-out infinite',
+          }}
+        />
+        <div
+          className="absolute -bottom-[18%] -right-[10%] h-[62vmax] w-[62vmax] rounded-full blur-[95px] transition-colors duration-1000"
+          style={{
+            background: `radial-gradient(circle, ${ambientOrbs.b} 0%, transparent 70%)`,
+            animation: 'lovoryHaloDriftB 22s ease-in-out infinite',
+          }}
+        />
+        <div
+          className="absolute left-[42%] top-[18%] h-[42vmax] w-[42vmax] -translate-x-1/2 rounded-full blur-[85px] transition-colors duration-1000"
+          style={{
+            background: `radial-gradient(circle, ${ambientOrbs.c} 0%, transparent 72%)`,
+            animation: 'lovoryHaloDriftA 26s ease-in-out reverse infinite',
+          }}
+        />
+
+        {/* 夜晚外围静谧微弱星点 */}
+        <div
+          className="absolute inset-0 transition-opacity duration-[1400ms]"
+          style={{
+            opacity: isNight ? 0.72 : 0,
+            backgroundImage:
+              'radial-gradient(1.5px 1.5px at 14% 22%, rgba(255,248,230,0.85), transparent), radial-gradient(1px 1px at 28% 12%, rgba(215,230,255,0.75), transparent), radial-gradient(1.8px 1.8px at 78% 18%, rgba(255,238,200,0.85), transparent), radial-gradient(1px 1px at 88% 34%, rgba(210,224,255,0.7), transparent), radial-gradient(1.5px 1.5px at 12% 72%, rgba(255,240,210,0.65), transparent), radial-gradient(1.2px 1.2px at 86% 76%, rgba(220,232,255,0.7), transparent), radial-gradient(1px 1px at 62% 10%, rgba(255,244,224,0.75), transparent), radial-gradient(1.4px 1.4px at 36% 84%, rgba(225,236,255,0.6), transparent)',
+          }}
+        />
+        <style>{`
+          @keyframes lovoryHaloDriftA {
+            0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
+            50% { transform: translate3d(3%, 4%, 0) scale(1.07); }
+          }
+          @keyframes lovoryHaloDriftB {
+            0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
+            50% { transform: translate3d(-4%, -3%, 0) scale(1.06); }
+          }
+        `}</style>
+      </div>
 
       {/* 晚安模式暗角：把注意力收进屋里的一点灯光 */}
       <div
@@ -1899,7 +1977,7 @@ export const RoomScene: React.FC<RoomSceneProps> = ({
               />
             ))}
 
-          {/* Floating 3D "按住拖动" pill above the selected furniture or sticker (parameters live directly in bottom dock!) */}
+          {/* Floating 3D "按住拖动" pill (+ "唱片机" button when selecting the vinyl nightstand in Edit Mode!) */}
           {activeDragHandle && (
             <Html
               position={activeDragHandle.position}
@@ -1907,27 +1985,44 @@ export const RoomScene: React.FC<RoomSceneProps> = ({
               zIndexRange={[18, 0]}
               style={{ pointerEvents: 'auto' }}
             >
-              <button
-                type="button"
-                onPointerDown={(e) => {
-                  e.stopPropagation();
-                  e.preventDefault();
-                  setDragTarget({
-                    ...activeDragHandle.target,
-                    startClientX: e.clientX,
-                    startClientY: e.clientY,
-                  });
-                }}
-                style={{ touchAction: 'none' }}
-                className={`inline-flex select-none items-center gap-1.5 whitespace-nowrap rounded-full border px-3.5 py-2 text-xs font-bold shadow-[0_8px_24px_rgba(35,20,14,0.38)] transition ${
-                  dragTarget
-                    ? 'scale-105 cursor-grabbing border-white bg-[#C45944] text-white ring-4 ring-[#D97B66]/45'
-                    : 'cursor-grab border-white/85 bg-[#D97B66] text-white hover:scale-105 hover:bg-[#C96752]'
-                }`}
-              >
-                <Move className="h-3.5 w-3.5 shrink-0" />
-                <span>{dragTarget ? '拖动中…' : '按住拖动'}</span>
-              </button>
+              <div className="inline-flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onPointerDown={(e) => {
+                    e.stopPropagation();
+                    e.preventDefault();
+                    setDragTarget({
+                      ...activeDragHandle.target,
+                      startClientX: e.clientX,
+                      startClientY: e.clientY,
+                    });
+                  }}
+                  style={{ touchAction: 'none' }}
+                  className={`inline-flex select-none items-center gap-1.5 whitespace-nowrap rounded-full border px-3.5 py-2 text-xs font-bold shadow-[0_8px_24px_rgba(35,20,14,0.38)] transition ${
+                    dragTarget
+                      ? 'scale-105 cursor-grabbing border-white bg-[#C45944] text-white ring-4 ring-[#D97B66]/45'
+                      : 'cursor-grab border-white/85 bg-[#D97B66] text-white hover:scale-105 hover:bg-[#C96752]'
+                  }`}
+                >
+                  <Move className="h-3.5 w-3.5 shrink-0" />
+                  <span>{dragTarget ? '拖动中…' : '按住拖动'}</span>
+                </button>
+
+                {!dragTarget && activeDragHandle.catalogId === 'furn_nightstand' && onOpenVinyl && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onOpenVinyl();
+                    }}
+                    className="inline-flex select-none items-center gap-1 whitespace-nowrap rounded-full border border-[#E7D8C5] bg-[#FFFDF9]/95 px-3 py-2 text-xs font-bold text-[#3A2E28] shadow-[0_8px_20px_rgba(35,20,14,0.25)] backdrop-blur-md transition hover:scale-105 hover:bg-white"
+                    title="打开黑胶唱片机选歌"
+                  >
+                    <Disc3 className="h-3.5 w-3.5 shrink-0 text-[#D97B66]" />
+                    <span>唱片机</span>
+                  </button>
+                )}
+              </div>
             </Html>
           )}
 

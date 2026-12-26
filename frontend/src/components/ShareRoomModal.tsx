@@ -305,7 +305,7 @@ export const ShareRoomModal: React.FC<ShareRoomModalProps> = ({
           onClick={onClose}
         >
           <motion.div
-            className="lovory-scroll relative max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-3xl border border-[#E7D8C5] bg-[#FFFDF9] p-6 text-[#3A2E28] shadow-2xl"
+            className="lovory-scroll relative max-h-[calc(100dvh-2rem)] w-full max-w-lg overflow-y-auto rounded-3xl border border-[#E7D8C5] bg-[#FFFDF9] p-6 text-[#3A2E28] shadow-2xl"
             initial={{ opacity: 0, scale: 0.94, y: 14 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.94, y: 10 }}

@@ -273,19 +273,22 @@ function applyWarmHarmony(
   const tctx = temp.getContext('2d')!;
 
   const warmRatio = Math.max(0, Math.min(1, warmth / 100));
-  const sepia = (warmRatio * 0.14).toFixed(3);
-  const saturate = (1 + warmRatio * 0.06).toFixed(3);
-  const brightness = (1 + warmRatio * 0.03).toFixed(3);
+  if (warmRatio <= 0.005) {
+    ctx.drawImage(source, dx, dy);
+    return;
+  }
+
+  const sepia = (warmRatio * 0.42).toFixed(3);
+  const saturate = (1 + warmRatio * 0.28).toFixed(3);
+  const brightness = (1 + warmRatio * 0.07).toFixed(3);
 
   tctx.filter = `sepia(${sepia}) saturate(${saturate}) brightness(${brightness})`;
   tctx.drawImage(source, 0, 0);
   tctx.filter = 'none';
 
-  if (warmRatio > 0.05) {
-    tctx.globalCompositeOperation = 'source-atop';
-    tctx.fillStyle = `rgba(255, 224, 185, ${(warmRatio * 0.09).toFixed(3)})`;
-    tctx.fillRect(0, 0, w, h);
-  }
+  tctx.globalCompositeOperation = 'source-atop';
+  tctx.fillStyle = `rgba(255, 198, 130, ${(warmRatio * 0.24).toFixed(3)})`;
+  tctx.fillRect(0, 0, w, h);
 
   ctx.drawImage(temp, dx, dy);
 }
@@ -556,7 +559,9 @@ export async function processPhotoToSticker(
       );
     }
   } else {
-    const baseOutline = Math.max(10, Math.round(Math.max(sw, sh) * (0.025 + (borderSize / 100) * 0.04)));
+    // borderSize 0 => pure 0px border (no white outline at all!); 100 => bold ~58px die-cut outline
+    const baseOutline =
+      borderSize <= 0 ? 0 : Math.max(2, Math.round(Math.max(sw, sh) * (borderSize / 100) * 0.08));
     const shadowPad = 24;
     const pad = baseOutline + shadowPad;
 
@@ -566,50 +571,77 @@ export async function processPhotoToSticker(
     const ctx = outCanvas.getContext('2d')!;
 
     const isAcrylic = style === 'acrylic';
-    const outlineColor = isAcrylic ? 'rgba(244, 249, 255, 0.88)' : '#FFFDFB';
-    const silhouette = createSilhouetteCanvas(subjectCanvas, outlineColor);
+    let glossMask: HTMLCanvasElement | null = null;
 
-    const outlineLayer = document.createElement('canvas');
-    outlineLayer.width = outCanvas.width;
-    outlineLayer.height = outCanvas.height;
-    const octx = outlineLayer.getContext('2d')!;
+    if (baseOutline > 0) {
+      const outlineColor = isAcrylic ? 'rgba(244, 249, 255, 0.88)' : '#FFFDFB';
+      const silhouette = createSilhouetteCanvas(subjectCanvas, outlineColor);
 
-    const steps = 28;
-    for (let i = 0; i < steps; i++) {
-      const angle = (i / steps) * Math.PI * 2;
-      octx.drawImage(
-        silhouette,
-        pad + Math.cos(angle) * baseOutline,
-        pad + Math.sin(angle) * baseOutline,
-      );
-    }
-    const midRadius = baseOutline * 0.52;
-    for (let i = 0; i < 14; i++) {
-      const angle = (i / 14) * Math.PI * 2;
-      octx.drawImage(silhouette, pad + Math.cos(angle) * midRadius, pad + Math.sin(angle) * midRadius);
-    }
-    octx.drawImage(silhouette, pad, pad);
+      const outlineLayer = document.createElement('canvas');
+      outlineLayer.width = outCanvas.width;
+      outlineLayer.height = outCanvas.height;
+      const octx = outlineLayer.getContext('2d')!;
 
-    ctx.save();
-    ctx.shadowColor = isAcrylic ? 'rgba(54, 68, 92, 0.22)' : 'rgba(66, 46, 32, 0.24)';
-    ctx.shadowBlur = 18;
-    ctx.shadowOffsetY = 7;
-    ctx.drawImage(outlineLayer, 0, 0);
-    ctx.restore();
+      const steps = 28;
+      for (let i = 0; i < steps; i++) {
+        const angle = (i / steps) * Math.PI * 2;
+        octx.drawImage(
+          silhouette,
+          pad + Math.cos(angle) * baseOutline,
+          pad + Math.sin(angle) * baseOutline,
+        );
+      }
+      if (baseOutline > 6) {
+        const midRadius = baseOutline * 0.52;
+        for (let i = 0; i < 14; i++) {
+          const angle = (i / 14) * Math.PI * 2;
+          octx.drawImage(
+            silhouette,
+            pad + Math.cos(angle) * midRadius,
+            pad + Math.sin(angle) * midRadius,
+          );
+        }
+      }
+      octx.drawImage(silhouette, pad, pad);
 
-    if (isAcrylic) {
-      const rim = createSilhouetteCanvas(outlineLayer, 'rgba(210, 232, 255, 0.45)');
-      ctx.drawImage(rim, 1.5, -1.5);
+      ctx.save();
+      ctx.shadowColor = isAcrylic ? 'rgba(54, 68, 92, 0.22)' : 'rgba(66, 46, 32, 0.24)';
+      ctx.shadowBlur = 18;
+      ctx.shadowOffsetY = 7;
+      ctx.drawImage(outlineLayer, 0, 0);
+      ctx.restore();
+
+      if (isAcrylic) {
+        const rim = createSilhouetteCanvas(outlineLayer, 'rgba(210, 232, 255, 0.45)');
+        ctx.drawImage(rim, 1.5, -1.5);
+      }
+      glossMask = outlineLayer;
+    } else {
+      // Zero-border mode: clean subtle drop shadow directly behind subject
+      const shadowMask = createSilhouetteCanvas(subjectCanvas, 'rgba(0, 0, 0, 0.01)');
+      ctx.save();
+      ctx.shadowColor = isAcrylic ? 'rgba(54, 68, 92, 0.22)' : 'rgba(66, 46, 32, 0.24)';
+      ctx.shadowBlur = 16;
+      ctx.shadowOffsetY = 6;
+      ctx.drawImage(shadowMask, pad, pad);
+      ctx.restore();
+      if (isAcrylic) {
+        const maskCanvas = document.createElement('canvas');
+        maskCanvas.width = outCanvas.width;
+        maskCanvas.height = outCanvas.height;
+        maskCanvas.getContext('2d')!.drawImage(subjectCanvas, pad, pad);
+        glossMask = maskCanvas;
+      }
     }
 
     applyWarmHarmony(ctx, subjectCanvas, pad, pad, warmth);
 
-    if (isAcrylic) {
+    if (isAcrylic && glossMask) {
       const glossLayer = document.createElement('canvas');
       glossLayer.width = outCanvas.width;
       glossLayer.height = outCanvas.height;
       const gctx = glossLayer.getContext('2d')!;
-      gctx.drawImage(outlineLayer, 0, 0);
+      gctx.drawImage(glossMask, 0, 0);
       gctx.globalCompositeOperation = 'source-in';
 
       const grad = gctx.createLinearGradient(0, 0, outCanvas.width, outCanvas.height);
