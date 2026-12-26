@@ -166,6 +166,19 @@ export async function initDatabase(): Promise<Database> {
 
     CREATE INDEX IF NOT EXISTS idx_completions_room ON room_completions(room_id, created_at);
 
+    -- Visitor Blessing Wall ("访客留言与祝福墙")
+    CREATE TABLE IF NOT EXISTS room_messages (
+      id TEXT PRIMARY KEY,
+      room_id TEXT NOT NULL,
+      author_id TEXT NOT NULL DEFAULT '',
+      author_name TEXT NOT NULL DEFAULT '匿名的朋友',
+      content TEXT NOT NULL,
+      created_at INTEGER NOT NULL,
+      FOREIGN KEY (room_id) REFERENCES rooms(id) ON DELETE CASCADE
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_messages_room ON room_messages(room_id, created_at);
+
     CREATE TABLE IF NOT EXISTS app_meta (
       key TEXT PRIMARY KEY,
       value TEXT NOT NULL
@@ -202,6 +215,7 @@ export async function initDatabase(): Promise<Database> {
     dbInstance.run(`DELETE FROM rooms WHERE id = ? AND owner_id = 'system-showcase'`, [retiredId]);
   }
   seedMyShowcaseRoom(dbInstance);
+  seedShowcaseGuestbook(dbInstance);
 
   // Clean up legacy tutorial-style placeholder subtitle on existing default rooms
   dbInstance.run(
@@ -967,6 +981,34 @@ function seedMyShowcaseRoom(db: Database): void {
         tape_color, created_at, updated_at
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [...row, now, now] as (string | number | null)[],
+    );
+  }
+}
+
+/**
+ * Seeds a few warm, hand-written guestbook notes on the official showcase rooms (idempotent by fixed id).
+ * Keeps the Blessing Wall from looking empty on first visit while real visitors add their own notes.
+ */
+function seedShowcaseGuestbook(db: Database): void {
+  const now = Date.now();
+  const HOUR = 60 * 60 * 1000;
+  // [id, room_id, author_name, content, createdAt]
+  const seeds: [string, string, string, string, number][] = [
+    [
+      'msg-seed-my-1',
+      'showcase-my-room',
+      '老己的老朋友',
+      '给自己盖一间屋，这件事本身就很酷。',
+      now - 4 * HOUR,
+    ],
+  ];
+  for (const [id, roomId, authorName, content, createdAt] of seeds) {
+    const exists = db.exec('SELECT 1 FROM rooms WHERE id = ? LIMIT 1', [roomId]);
+    if (!exists.length || !exists[0].values.length) continue;
+    db.run(
+      `INSERT OR IGNORE INTO room_messages (id, room_id, author_id, author_name, content, created_at)
+       VALUES (?, ?, 'seed-guest', ?, ?, ?)`,
+      [id, roomId, authorName, content, createdAt],
     );
   }
 }

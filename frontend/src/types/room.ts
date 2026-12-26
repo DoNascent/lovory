@@ -259,3 +259,15 @@ export const SURFACE_ZONE_META: Record<
   shelf: { label: '壁挂展架', desc: '立牌摆在悬浮木展架上', isWall: false },
   floor: { label: '地毯角落', desc: '大号立牌立在编织地毯旁', isWall: false },
 };
+
+/** 访客祝福墙（留言）单条记录 */
+export interface RoomMessage {
+  id: string;
+  authorName: string;
+  content: string;
+  createdAt: number;
+  /** 是否由屋主本人留下 */
+  fromOwner?: boolean;
+  /** 当前访客是否有权删除（屋主可删全部，作者可删自己的） */
+  canDelete?: boolean;
+}

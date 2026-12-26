@@ -86,6 +86,15 @@ interface CompletionRow {
   created_at: number;
 }
 
+interface RoomMessageRow {
+  id: string;
+  room_id: string;
+  author_id: string;
+  author_name: string;
+  content: string;
+  created_at: number;
+}
+
 interface ItemRow {
   id: string;
   room_id: string;
@@ -1168,6 +1177,172 @@ async function bootstrap() {
     const nextLikes = Number(existing.likes_count || 0) + 1;
     runExec('UPDATE rooms SET likes_count = ? WHERE id = ?', [nextLikes, id]);
     res.json({ likesCount: nextLikes });
+  });
+
+  // === ROOMS: VISITOR BLESSING WALL (guestbook messages, no login required to leave a note) ===
+  const messageRateMap = new Map<string, number[]>();
+  const MESSAGE_MAX_LEN = 80;
+
+  app.get('/api/rooms/:id/messages', (req: AuthedRequest, res: Response) => {
+    const id = String(req.params.id);
+    const room = queryOne<RoomRow>(
+      'SELECT id, owner_id, is_public, share_enabled, share_token FROM rooms WHERE id = ?',
+      [id],
+    );
+    if (!room) {
+      res.status(404).json({ error: '房间不存在' });
+      return;
+    }
+    const viewerId = req.user?.id || '';
+    const isRoomOwner = Boolean(viewerId && room.owner_id === viewerId);
+    const viaShare = hasValidShareAccess(room, req.query.share);
+    if (room.is_public !== 1 && !isRoomOwner && !viaShare) {
+      res.status(403).json({ error: '这是一间私密房间，暂不能查看留言' });
+      return;
+    }
+    const rows = queryAll<RoomMessageRow>(
+      'SELECT * FROM room_messages WHERE room_id = ? ORDER BY created_at DESC LIMIT 80',
+      [id],
+    );
+    const totalRow = queryOne<{ c: number }>(
+      'SELECT COUNT(*) as c FROM room_messages WHERE room_id = ?',
+      [id],
+    );
+    res.json({
+      count: Number(totalRow?.c || rows.length),
+      messages: rows.map((r) => ({
+        id: r.id,
+        authorName: r.author_name,
+        content: r.content,
+        createdAt: Number(r.created_at),
+        fromOwner: Boolean(r.author_id) && r.author_id === room.owner_id,
+        canDelete: Boolean(
+          viewerId && (r.author_id === viewerId || room.owner_id === viewerId),
+        ),
+      })),
+    });
+  });
+
+  app.post('/api/rooms/:id/messages', (req: AuthedRequest, res: Response) => {
+    const id = String(req.params.id);
+    const room = queryOne<RoomRow>(
+      'SELECT id, owner_id, is_public, share_enabled, share_token FROM rooms WHERE id = ?',
+      [id],
+    );
+    if (!room) {
+      res.status(404).json({ error: '房间不存在' });
+      return;
+    }
+    const isRoomOwner = Boolean(req.user && room.owner_id === req.user.id);
+    const viaShare = hasValidShareAccess(room, req.body?.shareToken || req.query.share);
+    if (room.is_public !== 1 && !isRoomOwner && !viaShare) {
+      res.status(403).json({ error: '这是一间私密房间，暂不能留言' });
+      return;
+    }
+
+    const content = String(req.body?.content ?? '')
+      .replace(/[\r\n\t]+/g, ' ')
+      .replace(/\s{2,}/g, ' ')
+      .trim();
+    if (!content) {
+      res.status(400).json({ error: '写点什么再贴上墙吧' });
+      return;
+    }
+    if (content.length > MESSAGE_MAX_LEN) {
+      res.status(400).json({ error: `留言最多 ${MESSAGE_MAX_LEN} 个字，挑最想说的那句就好` });
+      return;
+    }
+    const rawName = String(req.body?.authorName ?? '')
+      .replace(/[\r\n\t]+/g, ' ')
+      .trim()
+      .slice(0, 16);
+    const fallbackName = (req.user?.nickname || '').trim().slice(0, 16);
+    const authorName = rawName || fallbackName || '匿名的朋友';
+
+    // Soft anti-spam guard: max 12 notes per IP per 10 minutes, and de-dupe identical note within 30s.
+    const ip = getClientIp(req);
+    const now = Date.now();
+    if (messageRateMap.size > 2000) {
+      for (const [k, list] of messageRateMap.entries()) {
+        if (!list.some((ts) => now - ts < 10 * 60 * 1000)) messageRateMap.delete(k);
+      }
+    }
+    const recent = (messageRateMap.get(ip) || []).filter((ts) => now - ts < 10 * 60 * 1000);
+    if (recent.length >= 12) {
+      res.status(429).json({ error: '留言太快啦，先看看别人的祝福，歇一会儿再来' });
+      return;
+    }
+    const duplicate = queryOne<RoomMessageRow>(
+      `SELECT * FROM room_messages
+       WHERE room_id = ? AND content = ? AND created_at > ?
+       ORDER BY created_at DESC LIMIT 1`,
+      [id, content, now - 30 * 1000],
+    );
+    if (duplicate) {
+      res.status(200).json({
+        duplicate: true,
+        message: {
+          id: duplicate.id,
+          authorName: duplicate.author_name,
+          content: duplicate.content,
+          createdAt: Number(duplicate.created_at),
+          fromOwner: Boolean(duplicate.author_id) && duplicate.author_id === room.owner_id,
+          canDelete: Boolean(
+            req.user && (duplicate.author_id === req.user.id || room.owner_id === req.user.id),
+          ),
+        },
+      });
+      return;
+    }
+    recent.push(now);
+    messageRateMap.set(ip, recent);
+
+    const authorId = req.user?.id || '';
+    const msgId = `msg-${crypto.randomUUID().slice(0, 10)}`;
+    runExec(
+      `INSERT INTO room_messages (id, room_id, author_id, author_name, content, created_at)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+      [msgId, id, authorId, authorName, content, now],
+    );
+    const totalRow = queryOne<{ c: number }>(
+      'SELECT COUNT(*) as c FROM room_messages WHERE room_id = ?',
+      [id],
+    );
+    res.status(201).json({
+      count: Number(totalRow?.c || 1),
+      message: {
+        id: msgId,
+        authorName,
+        content,
+        createdAt: now,
+        fromOwner: Boolean(authorId) && authorId === room.owner_id,
+        canDelete: Boolean(req.user),
+      },
+    });
+  });
+
+  app.delete('/api/rooms/:id/messages/:messageId', requireAuth, (req: AuthedRequest, res: Response) => {
+    const roomId = String(req.params.id);
+    const messageId = String(req.params.messageId);
+    const row = queryOne<RoomMessageRow & { owner_id: string }>(
+      `SELECT m.*, r.owner_id as owner_id
+       FROM room_messages m
+       JOIN rooms r ON r.id = m.room_id
+       WHERE m.id = ? AND m.room_id = ?`,
+      [messageId, roomId],
+    );
+    if (!row) {
+      res.status(404).json({ error: '这条留言已经不在了' });
+      return;
+    }
+    const isRoomOwner = row.owner_id === req.user!.id;
+    const isAuthor = Boolean(row.author_id) && row.author_id === req.user!.id;
+    if (!isRoomOwner && !isAuthor) {
+      res.status(403).json({ error: '只能删除自己留下的留言' });
+      return;
+    }
+    runExec('DELETE FROM room_messages WHERE id = ?', [messageId]);
+    res.json({ ok: true });
   });
 
   // === ROOMS: RECORD VISITOR COMPLETION (Zero-Login! Optional Visitor Name & Note) ===

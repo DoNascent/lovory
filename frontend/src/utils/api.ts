@@ -5,6 +5,7 @@ import {
   RoomCompletionRecord,
   RoomData,
   RoomItem,
+  RoomMessage,
   RoomMusicMeta,
   RoomSummary,
   UserAsset,
@@ -228,6 +229,32 @@ export async function likeRoom(
 ): Promise<{ likesCount: number }> {
   const qs = shareToken ? `?share=${encodeURIComponent(shareToken)}` : '';
   return apiFetch(`/api/rooms/${encodeURIComponent(id)}/like${qs}`, { method: 'POST' });
+}
+
+// === GUESTBOOK / BLESSING WALL ===
+export async function fetchRoomMessages(
+  roomId: string,
+  shareToken?: string | null,
+): Promise<{ count: number; messages: RoomMessage[] }> {
+  const qs = shareToken ? `?share=${encodeURIComponent(shareToken)}` : '';
+  return apiFetch(`/api/rooms/${encodeURIComponent(roomId)}/messages${qs}`);
+}
+
+export async function postRoomMessage(
+  roomId: string,
+  payload: { content: string; authorName?: string; shareToken?: string | null },
+): Promise<{ message: RoomMessage; count?: number; duplicate?: boolean }> {
+  return apiFetch(`/api/rooms/${encodeURIComponent(roomId)}/messages`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function deleteRoomMessage(roomId: string, messageId: string): Promise<void> {
+  await apiFetch(
+    `/api/rooms/${encodeURIComponent(roomId)}/messages/${encodeURIComponent(messageId)}`,
+    { method: 'DELETE' },
+  );
 }
 
 export async function recordRoomCompletion(
