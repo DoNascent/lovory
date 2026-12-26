@@ -431,16 +431,23 @@ export const StickerStudioModal: React.FC<StickerStudioModalProps> = ({
                           {formatFileSize(result.originalBytes)} → {formatFileSize(result.outputBytes)} (WebP)
                         </span>
                         {autoCutout && style !== 'polaroid' && !result.cutoutApplied && (
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleRetryCutout();
-                            }}
-                            className="rounded-full bg-amber-50 px-2.5 py-0.5 text-[10px] font-semibold text-amber-700 ring-1 ring-amber-200 hover:bg-amber-100"
-                          >
-                            自动抠图未生效 · 点此重试
-                          </button>
+                          <div className="flex flex-col items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleRetryCutout();
+                              }}
+                              className="rounded-full bg-amber-50 px-2.5 py-0.5 text-[10px] font-semibold text-amber-700 ring-1 ring-amber-200 hover:bg-amber-100"
+                            >
+                              自动抠图未生效 · 点此重试
+                            </button>
+                            {result.cutoutError && (
+                              <span className="max-w-[260px] truncate text-[10px] text-rose-500" title={result.cutoutError}>
+                                原因：{result.cutoutError}
+                              </span>
+                            )}
+                          </div>
                         )}
                       </div>
                     </>

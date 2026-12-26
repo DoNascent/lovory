@@ -428,17 +428,18 @@ async function bootstrap() {
     }
   });
 
-  app.get('/api/assets/bg-removal/:filename', async (req: Request, res: Response) => {
+  const handleBgRemovalAsset = async (req: Request, res: Response) => {
     const filename = String(req.params.filename || '');
     if (!SAFE_FILENAME_REGEX.test(filename)) {
       res.status(400).json({ error: '无效资源文件名' });
       return;
     }
+    const isManifest = filename === 'resources.json';
     try {
       const signedUrl = await signGetUrl(`assets/bg-removal/${filename}`, 86400);
       if (config.nodeEnv === 'production') {
         // Production (aw.rcc320.com): 302 straight to Aliyun Hangzhou OSS (0 server bandwidth!)
-        res.setHeader('Cache-Control', 'public, max-age=21600');
+        res.setHeader('Cache-Control', isManifest ? 'public, max-age=300' : 'public, max-age=21600');
         res.redirect(302, signedUrl);
         return;
       }
@@ -450,13 +451,19 @@ async function bootstrap() {
       }
       const ct = upstream.headers.get('content-type');
       if (ct) res.setHeader('Content-Type', ct);
-      res.setHeader('Cache-Control', 'public, max-age=86400');
+      res.setHeader(
+        'Cache-Control',
+        isManifest ? 'public, max-age=300' : 'public, max-age=604800, immutable',
+      );
       const buf = Buffer.from(await upstream.arrayBuffer());
       res.send(buf);
     } catch {
       res.status(404).json({ error: '抠图权重资源暂不可用' });
     }
-  });
+  };
+
+  app.get('/api/assets/bg-removal-v170/:filename', handleBgRemovalAsset);
+  app.get('/api/assets/bg-removal/:filename', handleBgRemovalAsset);
 
   // === AUTH: SMS SEND (with strict 4-tier anti-abuse rate limits) ===
   app.post('/api/auth/sms/send', async (req: Request, res: Response) => {

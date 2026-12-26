@@ -23,6 +23,7 @@ export interface StickerizeResult {
   originalBytes: number;
   outputBytes: number;
   cutoutApplied: boolean;
+  cutoutError?: string;
   cutoutBlob?: Blob;
 }
 
@@ -166,6 +167,7 @@ export async function processPhotoToSticker(
 
   let workingBlob: Blob;
   let cutoutApplied = false;
+  let cutoutError: string | undefined;
   let cachedCutoutBlob: Blob | undefined = precomputedCutoutBlob || undefined;
 
   if (autoCutout && style !== 'polaroid' && precomputedCutoutBlob) {
@@ -179,17 +181,16 @@ export async function processPhotoToSticker(
 
     if (autoCutout && style !== 'polaroid') {
       onProgress?.('正在加载智能抠图模型...', 0.14);
-      try {
-        const { removeBackground } = await import('@imgly/background-removal');
-        const ossPublicPath = `${window.location.origin}/api/assets/bg-removal/`;
-        workingBlob = await removeBackground(resizedBlob, {
+      const { removeBackground } = await import('@imgly/background-removal');
+      const runWithPublicPath = (publicPath: string, sourceLabel: string) =>
+        removeBackground(resizedBlob, {
           model: 'isnet_quint8',
-          publicPath: ossPublicPath,
+          publicPath,
           progress: (key: string, current: number, total: number) => {
             if (total > 0) {
               const p = Math.min(1, current / total);
               const label = key.includes('fetch')
-                ? `正在加载轻量抠图模型 (${Math.round(p * 100)}%)...`
+                ? `正在从${sourceLabel}加载抠图模型 (${Math.round(p * 100)}%)...`
                 : `正在智能识别主体并自动抠图 (${Math.round(p * 100)}%)...`;
               onProgress?.(label, 0.14 + p * 0.68);
             }
@@ -199,13 +200,27 @@ export async function processPhotoToSticker(
             quality: 0.92,
           },
         });
+
+      const ossPublicPath = `${window.location.origin}/api/assets/bg-removal-v170/`;
+      const cdnFallbackPath = 'https://staticimgly.com/@imgly/background-removal-data/1.7.0/dist/';
+      try {
+        workingBlob = await runWithPublicPath(ossPublicPath, '国内节点');
         cutoutApplied = true;
         cachedCutoutBlob = workingBlob;
-      } catch (err) {
-        console.warn('[Lovory] AI cutout failed, falling back to original image:', err);
-        onProgress?.('AI 抠图暂不可用，已自动切换为原图贴纸模式...', 0.8);
-        workingBlob = resizedBlob;
-        cutoutApplied = false;
+      } catch (ossErr) {
+        console.warn('[Lovory] OSS cutout failed, retrying official CDN fallback:', ossErr);
+        onProgress?.('国内节点异常，正在自动切换备用线路加载抠图模型...', 0.2);
+        try {
+          workingBlob = await runWithPublicPath(cdnFallbackPath, '备用线路');
+          cutoutApplied = true;
+          cachedCutoutBlob = workingBlob;
+        } catch (cdnErr) {
+          console.error('[Lovory] AI cutout failed on both OSS and CDN:', { ossErr, cdnErr });
+          cutoutError = (ossErr instanceof Error ? ossErr.message : String(ossErr)).slice(0, 120);
+          onProgress?.('自动抠图未成功，已暂时切换为原图贴纸...', 0.8);
+          workingBlob = resizedBlob;
+          cutoutApplied = false;
+        }
       }
     }
   }
@@ -372,6 +387,7 @@ export async function processPhotoToSticker(
     originalBytes,
     outputBytes: estimateDataUrlBytes(dataUrl),
     cutoutApplied,
+    cutoutError,
     cutoutBlob: cachedCutoutBlob,
   };
 }
