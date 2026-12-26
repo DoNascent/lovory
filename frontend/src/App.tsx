@@ -1400,6 +1400,22 @@ export default function App() {
     }
   };
 
+  const getAutoBedLayerY = (items: RoomItem[], itemId?: string): number => {
+    let maxOther = 0;
+    let selfY = 0;
+    for (const it of items) {
+      if (it.zone !== 'bed') continue;
+      const y = Number.isFinite(it.position?.[1]) ? it.position[1] : 0;
+      if (itemId && it.id === itemId) {
+        selfY = y;
+      } else if (y > maxOther) {
+        maxOther = y;
+      }
+    }
+    if (itemId && selfY > maxOther) return selfY;
+    return maxOther + 1;
+  };
+
   const handleTransformSticker = (id: string, patch: Partial<RoomItem>) => {
     const targetRoomId = activeRoom.id;
     let normalizedPatch = patch;
@@ -1414,6 +1430,15 @@ export default function App() {
         const autoZ = getAutoWallLayerZ(activeRoom.items, nextZone, id);
         if (basePos[2] !== autoZ) {
           normalizedPatch = { ...patch, position: [basePos[0], basePos[1], autoZ] };
+        }
+      } else if (
+        nextZone === 'bed' &&
+        (patch.zone !== undefined || patch.position !== undefined)
+      ) {
+        const basePos = patch.position ?? currentItem.position;
+        const autoY = getAutoBedLayerY(activeRoom.items, id);
+        if (basePos[1] !== autoY) {
+          normalizedPatch = { ...patch, position: [basePos[0], autoY, basePos[2]] };
         }
       }
     }

@@ -1746,8 +1746,8 @@ async function bootstrap() {
         stickerStyle,
         String(req.body?.zone || 'desk').slice(0, 24),
         finiteNum(pos[0], 0, -5, 5),
-        finiteNum(pos[1], 0, -1, 5),
-        finiteNum(pos[2], 0, -5, 5),
+        finiteNum(pos[1], 0, -1, 10000),
+        finiteNum(pos[2], 0, -5, 10000),
         finiteNum(req.body?.scale, 0.85, 0.25, 2.5),
         finiteNum(req.body?.rotation, 0, -Math.PI * 4, Math.PI * 4),
         req.body?.tapeColor ? String(req.body.tapeColor).slice(0, 24) : null,
@@ -1824,8 +1824,8 @@ async function bootstrap() {
         audioKey,
         typeof req.body?.zone === 'string' ? req.body.zone.slice(0, 24) : existing.zone,
         finiteNum(pos[0], existing.pos_x, -5, 5),
-        finiteNum(pos[1], existing.pos_y, -1, 5),
-        finiteNum(pos[2], existing.pos_z, -5, 5),
+        finiteNum(pos[1], existing.pos_y, -1, 10000),
+        finiteNum(pos[2], existing.pos_z, -5, 10000),
         typeof req.body?.scale === 'number' ? finiteNum(req.body.scale, existing.scale, 0.25, 2.5) : existing.scale,
         typeof req.body?.rotation === 'number'
           ? finiteNum(req.body.rotation, existing.rotation, -Math.PI * 4, Math.PI * 4)

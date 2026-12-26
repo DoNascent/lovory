@@ -16,29 +16,43 @@ interface Sticker3DProps {
 }
 
 const WALL_LAYER_STEP = 0.006;
+const BED_LAYER_STEP = 0.005;
 
 /**
- * Computes a deterministic, compact 0..N-1 layer rank per wall ('back-wall' & 'left-wall').
- * Uses persisted position[2] (auto-bumped on drag/add) with deterministic fallback by createdAt/index,
- * guaranteeing no two stickers on the same wall ever occupy the exact same depth plane (zero Z-fighting).
+ * Computes a deterministic, compact 0..N-1 layer rank per flat surface ('back-wall', 'left-wall', 'bed').
+ * Uses persisted position[2] for walls and position[1] for bed (auto-bumped on drag/add) with deterministic
+ * fallback by createdAt/index, guaranteeing no two overlapping stickers ever Z-fight.
  */
 export function computeWallLayerMap(items: RoomItem[]): Map<string, number> {
   const map = new Map<string, number>();
-  const walls: SurfaceZone[] = ['back-wall', 'left-wall'];
-  for (const wall of walls) {
-    const wallItems = items
+  const flatZones: SurfaceZone[] = ['back-wall', 'left-wall', 'bed'];
+  for (const z of flatZones) {
+    const isBed = z === 'bed';
+    const zoneItems = items
       .map((item, idx) => ({ item, idx }))
-      .filter(({ item }) => item.zone === wall);
-    wallItems.sort((a, b) => {
-      const za = Number.isFinite(a.item.position?.[2]) ? a.item.position[2] : 0;
-      const zb = Number.isFinite(b.item.position?.[2]) ? b.item.position[2] : 0;
-      if (za !== zb) return za - zb;
+      .filter(({ item }) => item.zone === z);
+    zoneItems.sort((a, b) => {
+      const la = isBed
+        ? Number.isFinite(a.item.position?.[1])
+          ? a.item.position[1]
+          : 0
+        : Number.isFinite(a.item.position?.[2])
+          ? a.item.position[2]
+          : 0;
+      const lb = isBed
+        ? Number.isFinite(b.item.position?.[1])
+          ? b.item.position[1]
+          : 0
+        : Number.isFinite(b.item.position?.[2])
+          ? b.item.position[2]
+          : 0;
+      if (la !== lb) return la - lb;
       const ca = a.item.createdAt || 0;
       const cb = b.item.createdAt || 0;
       if (ca !== cb) return ca - cb;
       return a.idx - b.idx;
     });
-    wallItems.forEach(({ item }, rank) => {
+    zoneItems.forEach(({ item }, rank) => {
       map.set(item.id, rank);
     });
   }
@@ -47,7 +61,7 @@ export function computeWallLayerMap(items: RoomItem[]): Map<string, number> {
 
 /**
  * Computes exact world transform for an item based on its snapped SurfaceZone.
- * Desk & shelf zones dynamically follow their modular furniture instances whenever moved/rotated!
+ * Desk, coffee table, bed & shelf zones dynamically follow their modular furniture instances whenever moved/rotated!
  */
 export function computeItemWorldTransform(
   zone: SurfaceZone,
@@ -61,6 +75,7 @@ export function computeItemWorldTransform(
   position: [number, number, number];
   rotation: [number, number, number];
   isWall: boolean;
+  isFlat: boolean;
 } {
   const [lx, ly, lz] = localPos;
   const wallDepthOffset = Math.max(0, wallLayerIndex) * WALL_LAYER_STEP;
@@ -75,6 +90,7 @@ export function computeItemWorldTransform(
         ],
         rotation: [0, 0, rotation],
         isWall: true,
+        isFlat: false,
       };
     case 'left-wall':
       return {
@@ -85,6 +101,7 @@ export function computeItemWorldTransform(
         ],
         rotation: [0, Math.PI / 2, rotation],
         isWall: true,
+        isFlat: false,
       };
     case 'desk': {
       const desk = furniture?.find((f) => f.catalogId === 'furn_desk');
@@ -98,6 +115,7 @@ export function computeItemWorldTransform(
           ],
           rotation: [0, -Math.PI / 8 + rotation, 0],
           isWall: false,
+          isFlat: false,
         };
       }
       const dx = desk.position[0];
@@ -116,6 +134,80 @@ export function computeItemWorldTransform(
         position: [wx, dy + 0.92 * s + 0.03 + height / 2, wz],
         rotation: [0, ry + Math.PI / 4 + rotation, 0],
         isWall: false,
+        isFlat: false,
+      };
+    }
+    case 'coffee-table': {
+      const table = furniture?.find((f) => f.catalogId === 'furn_coffee_table');
+      if (!table) {
+        return {
+          position: [
+            THREE.MathUtils.clamp(lx * 0.9, -2.12, 2.12),
+            0.02 + 0.035 + height / 2,
+            THREE.MathUtils.clamp(lz * 0.9, -2.12, 2.12),
+          ],
+          rotation: [0, -Math.PI / 8 + rotation, 0],
+          isWall: false,
+          isFlat: false,
+        };
+      }
+      const tx = table.position[0];
+      const ty = table.position[1];
+      const tz = table.position[2];
+      const ry = table.rotation;
+      const s = table.scale;
+
+      const ox = THREE.MathUtils.clamp(lx * 0.44, -0.44, 0.44) * s;
+      const oz = THREE.MathUtils.clamp(lz * 0.24, -0.24, 0.24) * s;
+      const cosR = Math.cos(ry);
+      const sinR = Math.sin(ry);
+      const wx = tx + ox * cosR + oz * sinR;
+      const wz = tz - ox * sinR + oz * cosR;
+      // Table_Top top surface is exact y = 0.450 in furn_coffee_table.glb
+      return {
+        position: [wx, ty + 0.45 * s + 0.03 + height / 2, wz],
+        rotation: [0, ry + rotation, 0],
+        isWall: false,
+        isFlat: false,
+      };
+    }
+    case 'bed': {
+      const bed = furniture?.find((f) => f.catalogId === 'furn_bed');
+      if (!bed) {
+        return {
+          position: [
+            THREE.MathUtils.clamp(lx * 0.9, -2.12, 2.12),
+            0.02 + 0.035 + height / 2,
+            THREE.MathUtils.clamp(lz * 0.9, -2.12, 2.12),
+          ],
+          rotation: [0, -Math.PI / 8 + rotation, 0],
+          isWall: false,
+          isFlat: false,
+        };
+      }
+      const bx = bed.position[0];
+      const by = bed.position[1];
+      const bz = bed.position[2];
+      const ry = bed.rotation;
+      const s = bed.scale;
+
+      // Stay comfortably on mattress & blanket (headboard is at +0.96, pillows around +0.35..+0.85)
+      const ox = THREE.MathUtils.clamp(lx * 0.72, -0.78, 0.56) * s;
+      const oz = THREE.MathUtils.clamp(lz * 0.46, -0.46, 0.46) * s;
+      const cosR = Math.cos(ry);
+      const sinR = Math.sin(ry);
+      const wx = bx + ox * cosR + oz * sinR;
+      const wz = bz - ox * sinR + oz * cosR;
+      // Mattress top is 0.591, blanket draped on left half (ox < 0.02) rises smoothly to ~0.65
+      const blanketBlend = THREE.MathUtils.clamp((0.12 * s - ox) / (0.18 * s), 0, 1);
+      const bedSurfaceY = THREE.MathUtils.lerp(0.604, 0.655, blanketBlend);
+      const bedLayerOffset = Math.max(0, wallLayerIndex) * BED_LAYER_STEP;
+      return {
+        position: [wx, by + bedSurfaceY * s + bedLayerOffset, wz],
+        // Lie flat face-up on the bed; Rz rotates naturally in the bed plane!
+        rotation: [-Math.PI / 2, 0, ry + rotation],
+        isWall: false,
+        isFlat: true,
       };
     }
     case 'shelf': {
@@ -129,6 +221,7 @@ export function computeItemWorldTransform(
           ],
           rotation: [0, -Math.PI / 8 + rotation, 0],
           isWall: false,
+          isFlat: false,
         };
       }
       const sx = shelf.position[0];
@@ -147,6 +240,7 @@ export function computeItemWorldTransform(
         position: [wx, sy + 0.035 * s + 0.025 + height / 2, wz],
         rotation: [0, ry + Math.PI / 2 + rotation, 0],
         isWall: false,
+        isFlat: false,
       };
     }
     case 'floor':
@@ -159,6 +253,7 @@ export function computeItemWorldTransform(
         ],
         rotation: [0, -Math.PI / 8 + rotation, 0],
         isWall: false,
+        isFlat: false,
       };
   }
 }
@@ -292,7 +387,14 @@ export const Sticker3D: React.FC<Sticker3DProps> = ({
   }, [hovered, isEditMode, isSelected]);
 
   const { width, height } = useMemo(() => {
-    const baseHeight = item.zone === 'shelf' ? 0.68 : item.zone === 'floor' ? 1.05 : 0.86;
+    const baseHeight =
+      item.zone === 'shelf' || item.zone === 'coffee-table'
+        ? 0.68
+        : item.zone === 'bed'
+          ? 0.78
+          : item.zone === 'floor'
+            ? 1.05
+            : 0.86;
     const h = baseHeight * item.scale;
     const ratio = Math.max(0.35, Math.min(2.6, item.aspectRatio || 1));
     const w = h * ratio;
@@ -371,9 +473,9 @@ export const Sticker3D: React.FC<Sticker3DProps> = ({
       {/* Main 2D non-destructive sticker / standee plane */}
       {texture && (
         <mesh
-          castShadow
+          castShadow={!transform.isFlat}
           receiveShadow
-          renderOrder={transform.isWall ? 10 + wallLayerIndex * 2 : 0}
+          renderOrder={transform.isWall || transform.isFlat ? 10 + wallLayerIndex * 2 : 0}
         >
           <planeGeometry args={[width, height]} />
           <meshStandardMaterial
@@ -383,15 +485,15 @@ export const Sticker3D: React.FC<Sticker3DProps> = ({
             side={THREE.DoubleSide}
             roughness={isAcrylic ? 0.18 : 0.72}
             metalness={isAcrylic ? 0.08 : 0.0}
-            polygonOffset={transform.isWall}
-            polygonOffsetFactor={transform.isWall ? -1 - wallLayerIndex : 0}
-            polygonOffsetUnits={transform.isWall ? -1 - wallLayerIndex : 0}
+            polygonOffset={transform.isWall || transform.isFlat}
+            polygonOffsetFactor={transform.isWall || transform.isFlat ? -1 - wallLayerIndex : 0}
+            polygonOffsetUnits={transform.isWall || transform.isFlat ? -1 - wallLayerIndex : 0}
           />
         </mesh>
       )}
 
-      {/* Subtle acrylic backing plate for crystal depth when standing */}
-      {!transform.isWall && isAcrylic && (
+      {/* Subtle acrylic backing plate for crystal depth when standing (never shown on wall or lying flat on bed) */}
+      {!transform.isWall && !transform.isFlat && isAcrylic && (
         <mesh position={[0, 0, -0.012]}>
           <planeGeometry args={[width * 0.96, height * 0.96]} />
           <meshPhysicalMaterial
@@ -427,8 +529,8 @@ export const Sticker3D: React.FC<Sticker3DProps> = ({
         </mesh>
       )}
 
-      {/* Translucent Acrylic / Wood Standee Base for desk / shelf / floor items */}
-      {!transform.isWall && (
+      {/* Translucent Acrylic / Wood Standee Base for desk / coffee-table / shelf / floor items (omitted when lying flat on bed!) */}
+      {!transform.isWall && !transform.isFlat && (
         <group position={[0, -height / 2 - 0.012, 0]}>
           {/* Main oval standee base */}
           <mesh castShadow receiveShadow>
@@ -474,8 +576,12 @@ export const Sticker3D: React.FC<Sticker3DProps> = ({
       {/* Soft glowing selection ring in Edit Mode */}
       {isSelected && isEditMode && (
         <mesh
-          position={[0, transform.isWall ? 0 : -height / 2 + 0.005, transform.isWall ? -0.0015 : 0]}
-          rotation={transform.isWall ? [0, 0, 0] : [-Math.PI / 2, 0, 0]}
+          position={[
+            0,
+            transform.isWall || transform.isFlat ? 0 : -height / 2 + 0.005,
+            transform.isWall || transform.isFlat ? -0.0015 : 0,
+          ]}
+          rotation={transform.isWall || transform.isFlat ? [0, 0, 0] : [-Math.PI / 2, 0, 0]}
         >
           <ringGeometry
             args={[

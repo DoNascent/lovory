@@ -751,6 +751,20 @@ const ModularFurniturePiece: React.FC<{
         />
       )}
 
+      {/* Solid invisible raycast proxy for coffee table & bed so clicking/selecting them and dropping keepsakes on top never misses */}
+      {instance.catalogId === 'furn_coffee_table' && (
+        <mesh position={[0, 0.225, 0]} name="Hitbox_CoffeeTable">
+          <boxGeometry args={[1.08, 0.45, 0.62]} />
+          <meshBasicMaterial transparent opacity={0} depthWrite={false} colorWrite={false} />
+        </mesh>
+      )}
+      {instance.catalogId === 'furn_bed' && (
+        <mesh position={[0, 0.31, 0]} name="Hitbox_Bed">
+          <boxGeometry args={[1.92, 0.62, 1.22]} />
+          <meshBasicMaterial transparent opacity={0} depthWrite={false} colorWrite={false} />
+        </mesh>
+      )}
+
       {/* Soft selection halo in Edit Mode */}
       {isSelected && isEditMode && (
         <mesh
@@ -1313,6 +1327,7 @@ function getFurnitureHandleOffsetY(catalogId: string): number {
     case 'furn_pet_bowl':
       return 0.45;
     case 'furn_pouf':
+    case 'furn_coffee_table':
       return 0.65;
     case 'furn_bed':
       return 1.05;
@@ -1384,7 +1399,14 @@ const DragRaycastController: React.FC<{
       } else {
         const item = itemsRef.current.find((it) => it.id === dragTarget.id);
         if (item) {
-          const baseHeight = item.zone === 'shelf' ? 0.68 : item.zone === 'floor' ? 1.05 : 0.86;
+          const baseHeight =
+            item.zone === 'shelf' || item.zone === 'coffee-table'
+              ? 0.68
+              : item.zone === 'bed'
+                ? 0.78
+                : item.zone === 'floor'
+                  ? 1.05
+                  : 0.86;
           const h = baseHeight * item.scale;
           const ratio = Math.max(0.35, Math.min(2.6, item.aspectRatio || 1));
           const w = h * ratio;
@@ -1504,6 +1526,38 @@ const DragRaycastController: React.FC<{
               const localX = (dx * cosR - dz * sinR) / s;
               const localZ = (dx * sinR + dz * cosR) / s;
               onSurfaceRef.current('desk', [localX / 0.34, 0, localZ / 0.72]);
+              return;
+            }
+          }
+          if (hitCatalogId === 'furn_coffee_table') {
+            const table = furnitureRef.current.find(
+              (f) => f.id === hitFurnId || f.catalogId === 'furn_coffee_table',
+            );
+            if (table) {
+              const dx = p.x - table.position[0];
+              const dz = p.z - table.position[2];
+              const cosR = Math.cos(table.rotation);
+              const sinR = Math.sin(table.rotation);
+              const s = table.scale || 1;
+              const localX = (dx * cosR - dz * sinR) / s;
+              const localZ = (dx * sinR + dz * cosR) / s;
+              onSurfaceRef.current('coffee-table', [localX / 0.44, 0, localZ / 0.24]);
+              return;
+            }
+          }
+          if (hitCatalogId === 'furn_bed') {
+            const bed = furnitureRef.current.find(
+              (f) => f.id === hitFurnId || f.catalogId === 'furn_bed',
+            );
+            if (bed) {
+              const dx = p.x - bed.position[0];
+              const dz = p.z - bed.position[2];
+              const cosR = Math.cos(bed.rotation);
+              const sinR = Math.sin(bed.rotation);
+              const s = bed.scale || 1;
+              const localX = (dx * cosR - dz * sinR) / s;
+              const localZ = (dx * sinR + dz * cosR) / s;
+              onSurfaceRef.current('bed', [localX / 0.72, 0, localZ / 0.46]);
               return;
             }
           }
@@ -1672,7 +1726,14 @@ export const RoomScene: React.FC<RoomSceneProps> = ({
     if (selectedItemId) {
       const item = room.items.find((it) => it.id === selectedItemId);
       if (!item) return null;
-      const baseHeight = item.zone === 'shelf' ? 0.68 : item.zone === 'floor' ? 1.05 : 0.86;
+      const baseHeight =
+        item.zone === 'shelf' || item.zone === 'coffee-table'
+          ? 0.68
+          : item.zone === 'bed'
+            ? 0.78
+            : item.zone === 'floor'
+              ? 1.05
+              : 0.86;
       const h = baseHeight * item.scale;
       const ratio = Math.max(0.35, Math.min(2.6, item.aspectRatio || 1));
       const w = h * ratio;
@@ -1688,7 +1749,11 @@ export const RoomScene: React.FC<RoomSceneProps> = ({
       return {
         target: { kind: 'sticker' as const, id: item.id },
         catalogId: undefined,
-        position: [tf.position[0], tf.position[1] + h / 2 + 0.24, tf.position[2]] as [number, number, number],
+        position: [
+          tf.position[0],
+          tf.position[1] + (tf.isFlat ? 0.34 : h / 2 + 0.24),
+          tf.position[2],
+        ] as [number, number, number],
       };
     }
     return null;

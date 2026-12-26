@@ -19,7 +19,14 @@ export type LoveTarget =
 
 export type StickerStyle = 'diecut' | 'acrylic' | 'polaroid';
 
-export type SurfaceZone = 'back-wall' | 'left-wall' | 'desk' | 'shelf' | 'floor';
+export type SurfaceZone =
+  | 'back-wall'
+  | 'left-wall'
+  | 'desk'
+  | 'coffee-table'
+  | 'bed'
+  | 'shelf'
+  | 'floor';
 
 export type AppView = 'landing' | 'lobby' | 'house' | 'room';
 
@@ -269,6 +276,8 @@ export const SURFACE_ZONE_META: Record<
   'back-wall': { label: '主展示墙', desc: '贴在窗旁软木墙 / 墙面', isWall: true },
   'left-wall': { label: '左侧记忆墙', desc: '贴在书桌上方墙面', isWall: true },
   desk: { label: '书桌台面', desc: '立牌摆在暖光书桌上', isWall: false },
+  'coffee-table': { label: '原木茶几', desc: '立牌摆在矮茶几台面上', isWall: false },
+  bed: { label: '床上平放', desc: '平铺躺在柔软床面上', isWall: false },
   shelf: { label: '壁挂展架', desc: '立牌摆在悬浮木展架上', isWall: false },
   floor: { label: '地毯角落', desc: '大号立牌立在编织地毯旁', isWall: false },
 };
