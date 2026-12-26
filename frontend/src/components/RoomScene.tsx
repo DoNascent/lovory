@@ -174,6 +174,19 @@ function cloneWithIsolatedMaterials(scene: THREE.Object3D): THREE.Object3D {
   return clone;
 }
 
+/** True only when the clicked mesh belongs to the desk's mushroom lamp (not the desk top, mug, legs, etc.) */
+function isDeskLampPart(obj: THREE.Object3D | null): boolean {
+  let cur: THREE.Object3D | null = obj;
+  while (cur) {
+    if ((cur.name || '').startsWith('Lamp')) return true;
+    const mat = (cur as THREE.Mesh).material;
+    const mats = Array.isArray(mat) ? mat : mat ? [mat] : [];
+    if (mats.some((m) => ((m && m.name) || '').startsWith('Lamp_Glow'))) return true;
+    cur = cur.parent;
+  }
+  return false;
+}
+
 // ==============================================================================
 // GENERIC 3D WALL DOORPLATE (Synced to room.name & room.doorplateStyle!)
 // ==============================================================================
@@ -600,10 +613,15 @@ const ModularFurniturePiece: React.FC<{
     }
 
     // Browse mode: generic interactive furniture!
-    if (instance.catalogId === 'furn_desk' && onFurnitureInteract) {
-      e.stopPropagation();
-      onFurnitureInteract('lamp');
-    } else if (instance.catalogId === 'furn_nightstand' && onFurnitureInteract) {
+    if (instance.catalogId === 'furn_desk') {
+      // Only the lamp itself toggles the light — clicking the desk top, drawer or mug should stay calm
+      if (onFurnitureInteract && isDeskLampPart(e.object)) {
+        e.stopPropagation();
+        onFurnitureInteract('lamp');
+      }
+      return;
+    }
+    if (instance.catalogId === 'furn_nightstand' && onFurnitureInteract) {
       e.stopPropagation();
       onFurnitureInteract('vinyl');
     } else if (instance.catalogId === 'furn_pet_bowl' && onFurnitureInteract) {
@@ -628,9 +646,20 @@ const ModularFurniturePiece: React.FC<{
       scale={instance.scale}
       onClick={handleClick}
       onPointerOver={(e) => {
-        if ((!isEditMode && isInteractiveProp) || (isEditMode && editTab === 'furniture')) {
+        const deskHoverOnLamp =
+          instance.catalogId === 'furn_desk' && isDeskLampPart(e.object);
+        const hoverIsInteractive =
+          !isEditMode &&
+          (instance.catalogId === 'furn_desk' ? deskHoverOnLamp : isInteractiveProp);
+        if (hoverIsInteractive || (isEditMode && editTab === 'furniture')) {
           e.stopPropagation();
           document.body.style.cursor = 'pointer';
+        }
+      }}
+      onPointerMove={(e) => {
+        // Moving from the lamp across the desk top should drop the pointer cursor immediately
+        if (!isEditMode && instance.catalogId === 'furn_desk') {
+          document.body.style.cursor = isDeskLampPart(e.object) ? 'pointer' : 'auto';
         }
       }}
       onPointerOut={() => {
