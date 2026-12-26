@@ -426,7 +426,13 @@ export const DecorateDock: React.FC<DecorateDockProps> = ({
             {!collapsed && (
               <div className="mt-2.5">
                 {itemPropTab === 'transform' && (
-                  <div className="grid grid-cols-2 gap-3">
+                  <div
+                    className={`grid gap-3 ${
+                      SURFACE_ZONE_META[selectedItem.zone].isWall
+                        ? 'grid-cols-2'
+                        : 'grid-cols-2 sm:grid-cols-3'
+                    }`}
+                  >
                     <label className="flex items-center gap-2">
                       <span className={`shrink-0 whitespace-nowrap text-[11px] ${hudSubtleText}`}>
                         大小
@@ -445,13 +451,13 @@ export const DecorateDock: React.FC<DecorateDockProps> = ({
                     </label>
                     <label className="flex items-center gap-2">
                       <span className={`shrink-0 whitespace-nowrap text-[11px] ${hudSubtleText}`}>
-                        角度
+                        {SURFACE_ZONE_META[selectedItem.zone].isWall ? '角度' : '旋转'}
                       </span>
                       <input
                         type="range"
-                        min={SURFACE_ZONE_META[selectedItem.zone].isWall ? -0.35 : -1.5}
-                        max={SURFACE_ZONE_META[selectedItem.zone].isWall ? 0.35 : 1.5}
-                        step={0.04}
+                        min={SURFACE_ZONE_META[selectedItem.zone].isWall ? -0.35 : -Math.PI}
+                        max={SURFACE_ZONE_META[selectedItem.zone].isWall ? 0.35 : Math.PI}
+                        step={0.05}
                         value={selectedItem.rotation}
                         onChange={(e) =>
                           onUpdateItem(selectedItem.id, { rotation: Number(e.target.value) })
@@ -459,6 +465,33 @@ export const DecorateDock: React.FC<DecorateDockProps> = ({
                         className="w-full accent-[#D97B66]"
                       />
                     </label>
+                    {!SURFACE_ZONE_META[selectedItem.zone].isWall && (() => {
+                      const effectiveTilt =
+                        typeof selectedItem.tilt === 'number'
+                          ? selectedItem.tilt
+                          : selectedItem.zone === 'bed'
+                            ? Math.PI / 2
+                            : 0;
+                      const deg = Math.round((effectiveTilt * 180) / Math.PI);
+                      return (
+                        <label className="col-span-2 flex items-center gap-2 sm:col-span-1">
+                          <span className={`shrink-0 whitespace-nowrap text-[11px] ${hudSubtleText}`}>
+                            倾斜 {deg === 0 ? '直立' : deg >= 88 ? '平躺' : `${deg}°`}
+                          </span>
+                          <input
+                            type="range"
+                            min={0}
+                            max={Math.PI / 2}
+                            step={0.05}
+                            value={effectiveTilt}
+                            onChange={(e) =>
+                              onUpdateItem(selectedItem.id, { tilt: Number(e.target.value) })
+                            }
+                            className="w-full accent-[#D97B66]"
+                          />
+                        </label>
+                      );
+                    })()}
                   </div>
                 )}
 
@@ -492,7 +525,13 @@ export const DecorateDock: React.FC<DecorateDockProps> = ({
                 )}
 
                 {itemPropTab === 'position' && (
-                  <div className="grid grid-cols-2 gap-3">
+                  <div
+                    className={`grid gap-3 ${
+                      SURFACE_ZONE_META[selectedItem.zone].isWall
+                        ? 'grid-cols-2'
+                        : 'grid-cols-2 sm:grid-cols-3'
+                    }`}
+                  >
                     <label className="flex items-center gap-2">
                       <span className={`shrink-0 whitespace-nowrap text-[11px] ${hudSubtleText}`}>
                         左右
@@ -573,6 +612,24 @@ export const DecorateDock: React.FC<DecorateDockProps> = ({
                         />
                       )}
                     </label>
+                    {!SURFACE_ZONE_META[selectedItem.zone].isWall && (
+                      <label className="col-span-2 flex items-center gap-2 sm:col-span-1">
+                        <span className={`shrink-0 whitespace-nowrap text-[11px] ${hudSubtleText}`}>
+                          抬高
+                        </span>
+                        <input
+                          type="range"
+                          min={0}
+                          max={1.6}
+                          step={0.02}
+                          value={selectedItem.elevation ?? 0}
+                          onChange={(e) =>
+                            onUpdateItem(selectedItem.id, { elevation: Number(e.target.value) })
+                          }
+                          className="w-full accent-[#D97B66]"
+                        />
+                      </label>
+                    )}
                   </div>
                 )}
               </div>

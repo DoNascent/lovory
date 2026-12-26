@@ -112,6 +112,8 @@ interface ItemRow {
   pos_z: number;
   scale: number;
   rotation: number;
+  elevation?: number;
+  tilt?: number | null;
   tape_color: string | null;
   created_at: number;
   updated_at: number;
@@ -256,6 +258,11 @@ async function hydrateItem(row: ItemRow, includeRawKeys = false) {
     position: [row.pos_x, row.pos_y, row.pos_z] as [number, number, number],
     scale: row.scale,
     rotation: row.rotation,
+    elevation: Number.isFinite(Number(row.elevation)) ? Number(row.elevation) : 0,
+    tilt:
+      row.tilt !== null && row.tilt !== undefined && Number.isFinite(Number(row.tilt))
+        ? Number(row.tilt)
+        : undefined,
     tapeColor: row.tape_color || undefined,
     createdAt: row.created_at,
   };
@@ -1727,12 +1734,18 @@ async function bootstrap() {
     const stickerStyle = String(req.body?.stickerStyle || 'diecut').slice(0, 24);
     const itemDate = typeof req.body?.date === 'string' ? req.body.date.trim().slice(0, 20) : '';
 
+    const itemElevation = finiteNum(req.body?.elevation, 0, 0, 2.2);
+    const itemTilt =
+      typeof req.body?.tilt === 'number' && Number.isFinite(req.body.tilt)
+        ? finiteNum(req.body.tilt, 0, 0, Math.PI / 2)
+        : null;
+
     runExec(
       `INSERT INTO room_items (
         id, room_id, title, love_target, date, story, image_key, audio_key,
         aspect_ratio, sticker_style, zone, pos_x, pos_y, pos_z, scale, rotation,
-        tape_color, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        elevation, tilt, tape_color, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         itemId,
         room.id,
@@ -1750,6 +1763,8 @@ async function bootstrap() {
         finiteNum(pos[2], 0, -5, 10000),
         finiteNum(req.body?.scale, 0.85, 0.25, 2.5),
         finiteNum(req.body?.rotation, 0, -Math.PI * 4, Math.PI * 4),
+        itemElevation,
+        itemTilt,
         req.body?.tapeColor ? String(req.body.tapeColor).slice(0, 24) : null,
         now,
         now,
@@ -1810,11 +1825,22 @@ async function bootstrap() {
         ? req.body.title.trim().slice(0, 40)
         : existing.title;
 
+    const nextElevation =
+      typeof req.body?.elevation === 'number'
+        ? finiteNum(req.body.elevation, existing.elevation ?? 0, 0, 2.2)
+        : existing.elevation ?? 0;
+    const nextTilt =
+      req.body?.tilt === null
+        ? null
+        : typeof req.body?.tilt === 'number' && Number.isFinite(req.body.tilt)
+          ? finiteNum(req.body.tilt, 0, 0, Math.PI / 2)
+          : existing.tilt ?? null;
+
     runExec(
       `UPDATE room_items SET
         title = ?, love_target = ?, date = ?, story = ?, audio_key = ?,
         zone = ?, pos_x = ?, pos_y = ?, pos_z = ?, scale = ?, rotation = ?,
-        updated_at = ?
+        elevation = ?, tilt = ?, updated_at = ?
        WHERE id = ?`,
       [
         nextTitle,
@@ -1830,6 +1856,8 @@ async function bootstrap() {
         typeof req.body?.rotation === 'number'
           ? finiteNum(req.body.rotation, existing.rotation, -Math.PI * 4, Math.PI * 4)
           : existing.rotation,
+        nextElevation,
+        nextTilt,
         now,
         existing.id,
       ],

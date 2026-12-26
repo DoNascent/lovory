@@ -59,6 +59,14 @@ export function computeWallLayerMap(items: RoomItem[]): Map<string, number> {
   return map;
 }
 
+export function getEffectiveTilt(zone: SurfaceZone, tilt?: number): number {
+  if (zone === 'back-wall' || zone === 'left-wall') return 0;
+  if (typeof tilt === 'number' && Number.isFinite(tilt)) {
+    return THREE.MathUtils.clamp(tilt, 0, Math.PI / 2);
+  }
+  return zone === 'bed' ? Math.PI / 2 : 0;
+}
+
 /**
  * Computes exact world transform for an item based on its snapped SurfaceZone.
  * Desk, coffee table, bed & shelf zones dynamically follow their modular furniture instances whenever moved/rotated!
@@ -71,14 +79,24 @@ export function computeItemWorldTransform(
   height: number,
   furniture?: FurnitureInstance[],
   wallLayerIndex = 0,
+  elevation = 0,
+  tilt?: number,
 ): {
   position: [number, number, number];
   rotation: [number, number, number];
+  tiltAngle: number;
+  elevation: number;
   isWall: boolean;
   isFlat: boolean;
 } {
   const [lx, ly, lz] = localPos;
   const wallDepthOffset = Math.max(0, wallLayerIndex) * WALL_LAYER_STEP;
+  const elev = Math.max(0, Number.isFinite(elevation) ? elevation : 0);
+  const tiltAngle = getEffectiveTilt(zone, tilt);
+  const isFlat = tiltAngle >= Math.PI / 2 - 0.08;
+  // Base clearance keeps the bottom edge flush on any surface at every tilt angle 0°..90°
+  const showBase = tiltAngle < 0.22 && elev < 0.05;
+  const verticalHalf = (height / 2) * Math.cos(tiltAngle) + (showBase ? 0.032 : 0.006);
 
   switch (zone) {
     case 'back-wall':
@@ -89,6 +107,8 @@ export function computeItemWorldTransform(
           -2.31 + wallDepthOffset,
         ],
         rotation: [0, 0, rotation],
+        tiltAngle: 0,
+        elevation: 0,
         isWall: true,
         isFlat: false,
       };
@@ -100,6 +120,8 @@ export function computeItemWorldTransform(
           THREE.MathUtils.clamp(lx, -2.10, 2.10),
         ],
         rotation: [0, Math.PI / 2, rotation],
+        tiltAngle: 0,
+        elevation: 0,
         isWall: true,
         isFlat: false,
       };
@@ -110,12 +132,14 @@ export function computeItemWorldTransform(
         return {
           position: [
             THREE.MathUtils.clamp(lx * 0.9, -2.12, 2.12),
-            0.02 + 0.035 + height / 2,
+            0.02 + elev + verticalHalf,
             THREE.MathUtils.clamp(lz * 0.9, -2.12, 2.12),
           ],
           rotation: [0, -Math.PI / 8 + rotation, 0],
+          tiltAngle,
+          elevation: elev,
           isWall: false,
-          isFlat: false,
+          isFlat,
         };
       }
       const dx = desk.position[0];
@@ -131,10 +155,12 @@ export function computeItemWorldTransform(
       const wx = dx + ox * cosR + oz * sinR;
       const wz = dz - ox * sinR + oz * cosR;
       return {
-        position: [wx, dy + 0.92 * s + 0.03 + height / 2, wz],
+        position: [wx, dy + 0.92 * s + elev + verticalHalf, wz],
         rotation: [0, ry + Math.PI / 4 + rotation, 0],
+        tiltAngle,
+        elevation: elev,
         isWall: false,
-        isFlat: false,
+        isFlat,
       };
     }
     case 'coffee-table': {
@@ -143,12 +169,14 @@ export function computeItemWorldTransform(
         return {
           position: [
             THREE.MathUtils.clamp(lx * 0.9, -2.12, 2.12),
-            0.02 + 0.035 + height / 2,
+            0.02 + elev + verticalHalf,
             THREE.MathUtils.clamp(lz * 0.9, -2.12, 2.12),
           ],
           rotation: [0, -Math.PI / 8 + rotation, 0],
+          tiltAngle,
+          elevation: elev,
           isWall: false,
-          isFlat: false,
+          isFlat,
         };
       }
       const tx = table.position[0];
@@ -165,10 +193,12 @@ export function computeItemWorldTransform(
       const wz = tz - ox * sinR + oz * cosR;
       // Table_Top top surface is exact y = 0.450 in furn_coffee_table.glb
       return {
-        position: [wx, ty + 0.45 * s + 0.03 + height / 2, wz],
+        position: [wx, ty + 0.45 * s + elev + verticalHalf, wz],
         rotation: [0, ry + rotation, 0],
+        tiltAngle,
+        elevation: elev,
         isWall: false,
-        isFlat: false,
+        isFlat,
       };
     }
     case 'bed': {
@@ -177,12 +207,14 @@ export function computeItemWorldTransform(
         return {
           position: [
             THREE.MathUtils.clamp(lx * 0.9, -2.12, 2.12),
-            0.02 + 0.035 + height / 2,
+            0.02 + elev + verticalHalf,
             THREE.MathUtils.clamp(lz * 0.9, -2.12, 2.12),
           ],
           rotation: [0, -Math.PI / 8 + rotation, 0],
+          tiltAngle,
+          elevation: elev,
           isWall: false,
-          isFlat: false,
+          isFlat,
         };
       }
       const bx = bed.position[0];
@@ -198,16 +230,17 @@ export function computeItemWorldTransform(
       const sinR = Math.sin(ry);
       const wx = bx + ox * cosR + oz * sinR;
       const wz = bz - ox * sinR + oz * cosR;
-      // Mattress top is 0.591, blanket draped on left half (ox < 0.02) rises smoothly to ~0.65
-      const blanketBlend = THREE.MathUtils.clamp((0.12 * s - ox) / (0.18 * s), 0, 1);
-      const bedSurfaceY = THREE.MathUtils.lerp(0.604, 0.655, blanketBlend);
+      // Mattress top is 0.591, draped blanket peaks at 0.683 -> 0.704 clears blanket wrinkles cleanly with zero clipping!
+      const blanketBlend = THREE.MathUtils.clamp((0.18 * s - ox) / (0.22 * s), 0, 1);
+      const bedSurfaceY = THREE.MathUtils.lerp(0.614, 0.704, blanketBlend);
       const bedLayerOffset = Math.max(0, wallLayerIndex) * BED_LAYER_STEP;
       return {
-        position: [wx, by + bedSurfaceY * s + bedLayerOffset, wz],
-        // Lie flat face-up on the bed; Rz rotates naturally in the bed plane!
-        rotation: [-Math.PI / 2, 0, ry + rotation],
+        position: [wx, by + bedSurfaceY * s + bedLayerOffset + elev + verticalHalf, wz],
+        rotation: [0, ry + rotation, 0],
+        tiltAngle,
+        elevation: elev,
         isWall: false,
-        isFlat: true,
+        isFlat,
       };
     }
     case 'shelf': {
@@ -216,12 +249,14 @@ export function computeItemWorldTransform(
         return {
           position: [
             THREE.MathUtils.clamp(lx * 0.9, -2.12, 2.12),
-            0.02 + 0.035 + height / 2,
+            0.02 + elev + verticalHalf,
             THREE.MathUtils.clamp(lz * 0.9, -2.12, 2.12),
           ],
           rotation: [0, -Math.PI / 8 + rotation, 0],
+          tiltAngle,
+          elevation: elev,
           isWall: false,
-          isFlat: false,
+          isFlat,
         };
       }
       const sx = shelf.position[0];
@@ -237,10 +272,12 @@ export function computeItemWorldTransform(
       const wx = sx + ox * cosR + oz * sinR;
       const wz = sz - ox * sinR + oz * cosR;
       return {
-        position: [wx, sy + 0.035 * s + 0.025 + height / 2, wz],
+        position: [wx, sy + 0.035 * s + elev + verticalHalf, wz],
         rotation: [0, ry + Math.PI / 2 + rotation, 0],
+        tiltAngle,
+        elevation: elev,
         isWall: false,
-        isFlat: false,
+        isFlat,
       };
     }
     case 'floor':
@@ -248,12 +285,14 @@ export function computeItemWorldTransform(
       return {
         position: [
           THREE.MathUtils.clamp(0.35 + lx * 1.15, -2.12, 2.12),
-          0.02 + 0.035 + height / 2,
+          0.02 + elev + verticalHalf,
           THREE.MathUtils.clamp(0.55 + lz * 1.1, -2.12, 2.12),
         ],
         rotation: [0, -Math.PI / 8 + rotation, 0],
+        tiltAngle,
+        elevation: elev,
         isWall: false,
-        isFlat: false,
+        isFlat,
       };
   }
 }
@@ -411,8 +450,20 @@ export const Sticker3D: React.FC<Sticker3DProps> = ({
         height,
         furniture,
         wallLayerIndex,
+        item.elevation ?? 0,
+        item.tilt,
       ),
-    [item.zone, item.position, item.rotation, width, height, furniture, wallLayerIndex],
+    [
+      item.zone,
+      item.position,
+      item.rotation,
+      width,
+      height,
+      furniture,
+      wallLayerIndex,
+      item.elevation,
+      item.tilt,
+    ],
   );
 
   // Smooth tactile hover / selection float + Stage-2 discovery bounce when starlight lands!
@@ -456,6 +507,7 @@ export const Sticker3D: React.FC<Sticker3DProps> = ({
 
   const isAcrylic = item.stickerStyle === 'acrylic';
   const tapeColor = item.tapeColor || '#F2C0AE';
+  const showStandeeBase = !transform.isWall && transform.tiltAngle < 0.22 && transform.elevation < 0.05;
 
   return (
     <group
@@ -470,128 +522,131 @@ export const Sticker3D: React.FC<Sticker3DProps> = ({
       }}
       onPointerOut={() => setHovered(false)}
     >
-      {/* Main 2D non-destructive sticker / standee plane */}
-      {texture && (
-        <mesh
-          castShadow={!transform.isFlat}
-          receiveShadow
-          renderOrder={transform.isWall || transform.isFlat ? 10 + wallLayerIndex * 2 : 0}
-        >
-          <planeGeometry args={[width, height]} />
-          <meshStandardMaterial
-            map={texture}
-            transparent
-            alphaTest={0.08}
-            side={THREE.DoubleSide}
-            roughness={isAcrylic ? 0.18 : 0.72}
-            metalness={isAcrylic ? 0.08 : 0.0}
-            polygonOffset={transform.isWall || transform.isFlat}
-            polygonOffsetFactor={transform.isWall || transform.isFlat ? -1 - wallLayerIndex : 0}
-            polygonOffsetUnits={transform.isWall || transform.isFlat ? -1 - wallLayerIndex : 0}
-          />
-        </mesh>
-      )}
+      {/* Inner backward-tilt group (0° upright -> 90° flat face-up) rotates cleanly inside outer Y-yaw! */}
+      <group rotation={[-transform.tiltAngle, 0, 0]}>
+        {/* Main 2D non-destructive sticker / standee plane */}
+        {texture && (
+          <mesh
+            castShadow={!transform.isFlat}
+            receiveShadow
+            renderOrder={transform.isWall || transform.isFlat ? 10 + wallLayerIndex * 2 : 0}
+          >
+            <planeGeometry args={[width, height]} />
+            <meshStandardMaterial
+              map={texture}
+              transparent
+              alphaTest={0.08}
+              side={THREE.DoubleSide}
+              roughness={isAcrylic ? 0.18 : 0.72}
+              metalness={isAcrylic ? 0.08 : 0.0}
+              polygonOffset={transform.isWall || transform.isFlat}
+              polygonOffsetFactor={transform.isWall || transform.isFlat ? -1 - wallLayerIndex : 0}
+              polygonOffsetUnits={transform.isWall || transform.isFlat ? -1 - wallLayerIndex : 0}
+            />
+          </mesh>
+        )}
 
-      {/* Subtle acrylic backing plate for crystal depth when standing (never shown on wall or lying flat on bed) */}
-      {!transform.isWall && !transform.isFlat && isAcrylic && (
-        <mesh position={[0, 0, -0.012]}>
-          <planeGeometry args={[width * 0.96, height * 0.96]} />
-          <meshPhysicalMaterial
-            map={texture || undefined}
-            transparent
-            alphaTest={0.12}
-            opacity={0.32}
-            color="#E8F4FF"
-            roughness={0.08}
-            clearcoat={1}
-            side={THREE.DoubleSide}
-          />
-        </mesh>
-      )}
+        {/* Subtle acrylic backing plate for crystal depth when standing (never shown on wall or leaning/lying flat) */}
+        {showStandeeBase && isAcrylic && (
+          <mesh position={[0, 0, -0.012]}>
+            <planeGeometry args={[width * 0.96, height * 0.96]} />
+            <meshPhysicalMaterial
+              map={texture || undefined}
+              transparent
+              alphaTest={0.12}
+              opacity={0.32}
+              color="#E8F4FF"
+              roughness={0.08}
+              clearcoat={1}
+              side={THREE.DoubleSide}
+            />
+          </mesh>
+        )}
 
-      {/* Cute translucent Washi Tape on top for wall-mounted stickers (ultra-thin so it never pokes through stacked layers) */}
-      {transform.isWall && (
-        <mesh
-          position={[0, height / 2 - 0.02, 0.002]}
-          rotation={[0, 0, -0.04]}
-          renderOrder={10 + wallLayerIndex * 2 + 1}
-        >
-          <boxGeometry args={[Math.min(0.28, width * 0.42), 0.068, 0.002]} />
-          <meshStandardMaterial
-            color={tapeColor}
-            transparent
-            opacity={0.82}
-            roughness={0.85}
-            polygonOffset
-            polygonOffsetFactor={-2 - wallLayerIndex}
-            polygonOffsetUnits={-2 - wallLayerIndex}
-          />
-        </mesh>
-      )}
+        {/* Cute translucent Washi Tape on top for wall-mounted stickers (ultra-thin so it never pokes through stacked layers) */}
+        {transform.isWall && (
+          <mesh
+            position={[0, height / 2 - 0.02, 0.002]}
+            rotation={[0, 0, -0.04]}
+            renderOrder={10 + wallLayerIndex * 2 + 1}
+          >
+            <boxGeometry args={[Math.min(0.28, width * 0.42), 0.068, 0.002]} />
+            <meshStandardMaterial
+              color={tapeColor}
+              transparent
+              opacity={0.82}
+              roughness={0.85}
+              polygonOffset
+              polygonOffsetFactor={-2 - wallLayerIndex}
+              polygonOffsetUnits={-2 - wallLayerIndex}
+            />
+          </mesh>
+        )}
 
-      {/* Translucent Acrylic / Wood Standee Base for desk / coffee-table / shelf / floor items (omitted when lying flat on bed!) */}
-      {!transform.isWall && !transform.isFlat && (
-        <group position={[0, -height / 2 - 0.012, 0]}>
-          {/* Main oval standee base */}
-          <mesh castShadow receiveShadow>
-            <cylinderGeometry
+        {/* Translucent Acrylic / Wood Standee Base for upright horizontal-surface items (auto-hidden when leaning, lying flat, or floating!) */}
+        {showStandeeBase && (
+          <group position={[0, -height / 2 - 0.012, 0]}>
+            {/* Main oval standee base */}
+            <mesh castShadow receiveShadow>
+              <cylinderGeometry
+                args={[
+                  Math.max(0.14, width * 0.34),
+                  Math.max(0.15, width * 0.36),
+                  0.026,
+                  28,
+                ]}
+              />
+              {isAcrylic ? (
+                <meshPhysicalMaterial
+                  color="#F2F8FF"
+                  transparent
+                  opacity={0.68}
+                  roughness={0.1}
+                  metalness={0.05}
+                  clearcoat={1}
+                />
+              ) : (
+                <meshStandardMaterial color="#DFBA92" roughness={0.65} />
+              )}
+            </mesh>
+            {/* Slot clip holding the cutout */}
+            <mesh position={[0, 0.016, 0]}>
+              <boxGeometry args={[Math.max(0.12, width * 0.38), 0.014, 0.028]} />
+              <meshStandardMaterial
+                color={isAcrylic ? '#FFFFFF' : '#C49A6C'}
+                transparent={isAcrylic}
+                opacity={isAcrylic ? 0.85 : 1}
+                roughness={0.3}
+              />
+            </mesh>
+          </group>
+        )}
+
+        {/* Soft glowing selection ring in Edit Mode */}
+        {isSelected && isEditMode && (
+          <mesh
+            position={[
+              0,
+              showStandeeBase ? -height / 2 + 0.005 : 0,
+              showStandeeBase ? 0 : -0.002,
+            ]}
+            rotation={showStandeeBase ? [-Math.PI / 2, 0, 0] : [0, 0, 0]}
+          >
+            <ringGeometry
               args={[
-                Math.max(0.14, width * 0.34),
-                Math.max(0.15, width * 0.36),
-                0.026,
-                28,
+                Math.max(width, height) * 0.48,
+                Math.max(width, height) * 0.53,
+                36,
               ]}
             />
-            {isAcrylic ? (
-              <meshPhysicalMaterial
-                color="#F2F8FF"
-                transparent
-                opacity={0.68}
-                roughness={0.1}
-                metalness={0.05}
-                clearcoat={1}
-              />
-            ) : (
-              <meshStandardMaterial color="#DFBA92" roughness={0.65} />
-            )}
+            <meshBasicMaterial color="#E07A5F" transparent opacity={0.85} side={THREE.DoubleSide} />
           </mesh>
-          {/* Slot clip holding the cutout */}
-          <mesh position={[0, 0.016, 0]}>
-            <boxGeometry args={[Math.max(0.12, width * 0.38), 0.014, 0.028]} />
-            <meshStandardMaterial
-              color={isAcrylic ? '#FFFFFF' : '#C49A6C'}
-              transparent={isAcrylic}
-              opacity={isAcrylic ? 0.85 : 1}
-              roughness={0.3}
-            />
-          </mesh>
-        </group>
-      )}
+        )}
+      </group>
 
       {/* Stage-2 discovery 3D starlight burst when memory card closes */}
       {celebrateAt > 0 && (
         <DiscoverySparkleBurst triggerAt={celebrateAt} radius={Math.max(width, height) * 0.72} />
-      )}
-
-      {/* Soft glowing selection ring in Edit Mode */}
-      {isSelected && isEditMode && (
-        <mesh
-          position={[
-            0,
-            transform.isWall || transform.isFlat ? 0 : -height / 2 + 0.005,
-            transform.isWall || transform.isFlat ? -0.0015 : 0,
-          ]}
-          rotation={transform.isWall || transform.isFlat ? [0, 0, 0] : [-Math.PI / 2, 0, 0]}
-        >
-          <ringGeometry
-            args={[
-              Math.max(width, height) * 0.48,
-              Math.max(width, height) * 0.53,
-              36,
-            ]}
-          />
-          <meshBasicMaterial color="#E07A5F" transparent opacity={0.85} side={THREE.DoubleSide} />
-        </mesh>
       )}
     </group>
   );

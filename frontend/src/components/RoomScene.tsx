@@ -1417,6 +1417,9 @@ const DragRaycastController: React.FC<{
             w,
             h,
             furnitureRef.current,
+            0,
+            item.elevation ?? 0,
+            item.tilt,
           );
           const anchorY = tf.isWall
             ? tf.position[1] - 1.05
@@ -1655,7 +1658,17 @@ const CelebrateTargetProjector: React.FC<{
     const h = baseHeight * item.scale;
     const ratio = Math.max(0.35, Math.min(2.6, item.aspectRatio || 1));
     const w = h * ratio;
-    const tf = computeItemWorldTransform(item.zone, item.position, item.rotation, w, h, furnitureList);
+    const tf = computeItemWorldTransform(
+      item.zone,
+      item.position,
+      item.rotation,
+      w,
+      h,
+      furnitureList,
+      0,
+      item.elevation ?? 0,
+      item.tilt,
+    );
     // Room group is offset by [0, -1.05, 0]
     const worldVec = new THREE.Vector3(tf.position[0], tf.position[1] - 1.05, tf.position[2]);
     worldVec.project(camera);
@@ -1745,13 +1758,15 @@ export const RoomScene: React.FC<RoomSceneProps> = ({
         h,
         furnitureList,
         wallLayerMap.get(item.id) ?? 0,
+        item.elevation ?? 0,
+        item.tilt,
       );
       return {
         target: { kind: 'sticker' as const, id: item.id },
         catalogId: undefined,
         position: [
           tf.position[0],
-          tf.position[1] + (tf.isFlat ? 0.34 : h / 2 + 0.24),
+          tf.position[1] + (h / 2) * Math.cos(tf.tiltAngle) + 0.28,
           tf.position[2],
         ] as [number, number, number],
       };

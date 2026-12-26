@@ -372,7 +372,7 @@ export async function createRoomItem(
 export async function updateRoomItem(
   roomId: string,
   itemId: string,
-  patch: Partial<RoomItem>,
+  patch: Partial<Omit<RoomItem, 'tilt'>> & { tilt?: number | null },
 ): Promise<RoomItem> {
   const res = await apiFetch<{ item: RoomItem }>(
     `/api/rooms/${encodeURIComponent(roomId)}/items/${encodeURIComponent(itemId)}`,

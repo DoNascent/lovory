@@ -71,6 +71,10 @@ export interface RoomItem {
   position: [number, number, number];
   scale: number;
   rotation: number;
+  /** 水平面垂直抬高/悬浮偏移（米，0=紧贴表面；贴墙时忽略） */
+  elevation?: number;
+  /** 水平面后仰倾斜角（弧度 0=直立 ~ π/2=平躺；缺省时床面默认平躺，其他面默认直立；贴墙时忽略） */
+  tilt?: number;
   audioKey?: string;
   audioUrl?: string;
   tapeColor?: string;

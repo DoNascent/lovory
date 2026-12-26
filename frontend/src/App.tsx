@@ -259,9 +259,9 @@ export default function App() {
   const cardOpenAtRef = useRef<{ id: string; title: string; openedAt: number } | null>(null);
   const dwellSecondsRef = useRef<Map<string, { title: string; seconds: number }>>(new Map());
 
-  const pendingItemPatchesRef = useRef<Map<string, { roomId: string; patch: Partial<RoomItem> }>>(
-    new Map(),
-  );
+  const pendingItemPatchesRef = useRef<
+    Map<string, { roomId: string; patch: Partial<Omit<RoomItem, 'tilt'>> & { tilt?: number | null } }>
+  >(new Map());
   const itemSaveTimersRef = useRef<Map<string, number>>(new Map());
   const pendingFurnitureSaveRef = useRef<{ roomId: string; list: FurnitureInstance[] } | null>(null);
   const furnSaveTimerRef = useRef<number | null>(null);
@@ -1418,27 +1418,39 @@ export default function App() {
 
   const handleTransformSticker = (id: string, patch: Partial<RoomItem>) => {
     const targetRoomId = activeRoom.id;
-    let normalizedPatch = patch;
+    let normalizedPatch: Partial<RoomItem> = patch;
+    let serverPatch: Partial<Omit<RoomItem, 'tilt'>> & { tilt?: number | null } = patch;
     const currentItem = activeRoom.items.find((it) => it.id === id);
     if (currentItem) {
+      const zoneChanged = patch.zone !== undefined && patch.zone !== currentItem.zone;
       const nextZone = patch.zone ?? currentItem.zone;
+      if (zoneChanged) {
+        // Switching to a different surface resets tilt & elevation to that surface's natural default
+        // (e.g. bed -> flat 90°, desk/coffee-table/floor -> upright 0°); dragging within the same zone preserves custom tilt & elevation!
+        normalizedPatch = { ...normalizedPatch, elevation: 0, tilt: undefined };
+        serverPatch = { ...serverPatch, elevation: 0, tilt: null };
+      }
       if (
         (nextZone === 'back-wall' || nextZone === 'left-wall') &&
         (patch.zone !== undefined || patch.position !== undefined)
       ) {
-        const basePos = patch.position ?? currentItem.position;
+        const basePos = normalizedPatch.position ?? currentItem.position;
         const autoZ = getAutoWallLayerZ(activeRoom.items, nextZone, id);
         if (basePos[2] !== autoZ) {
-          normalizedPatch = { ...patch, position: [basePos[0], basePos[1], autoZ] };
+          const nextPos: [number, number, number] = [basePos[0], basePos[1], autoZ];
+          normalizedPatch = { ...normalizedPatch, position: nextPos };
+          serverPatch = { ...serverPatch, position: nextPos };
         }
       } else if (
         nextZone === 'bed' &&
         (patch.zone !== undefined || patch.position !== undefined)
       ) {
-        const basePos = patch.position ?? currentItem.position;
+        const basePos = normalizedPatch.position ?? currentItem.position;
         const autoY = getAutoBedLayerY(activeRoom.items, id);
         if (basePos[1] !== autoY) {
-          normalizedPatch = { ...patch, position: [basePos[0], autoY, basePos[2]] };
+          const nextPos: [number, number, number] = [basePos[0], autoY, basePos[2]];
+          normalizedPatch = { ...normalizedPatch, position: nextPos };
+          serverPatch = { ...serverPatch, position: nextPos };
         }
       }
     }
@@ -1453,8 +1465,8 @@ export default function App() {
       roomId: targetRoomId,
       patch:
         existing && existing.roomId === targetRoomId
-          ? { ...existing.patch, ...normalizedPatch }
-          : { ...normalizedPatch },
+          ? { ...existing.patch, ...serverPatch }
+          : { ...serverPatch },
     });
 
     const prevTimer = itemSaveTimersRef.current.get(id);

@@ -239,6 +239,8 @@ export async function initDatabase(): Promise<Database> {
   );
   ensureColumn(dbInstance, 'rooms', 'music_key', 'music_key TEXT');
   ensureColumn(dbInstance, 'rooms', 'music_meta_json', 'music_meta_json TEXT');
+  ensureColumn(dbInstance, 'room_items', 'elevation', 'elevation REAL NOT NULL DEFAULT 0');
+  ensureColumn(dbInstance, 'room_items', 'tilt', 'tilt REAL');
 
   // Retire all synthetic official showcase rooms; use real user-crafted rooms (e.g. 爱物屋主5133's room-6c9c3fb2) instead!
   for (const retiredId of [
