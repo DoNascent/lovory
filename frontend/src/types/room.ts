@@ -156,6 +156,19 @@ export interface RoomData {
   createdAt: number;
 }
 
+/** 纪念日时间胶囊：到解锁日之前只显示倒计时，内容由后端保密 */
+export interface RoomCapsule {
+  id: string;
+  title: string;
+  authorName?: string;
+  createdAt: number;
+  unlockAt: number;
+  unlocked: boolean;
+  /** 仅 unlocked 时返回 */
+  content?: string;
+  canDelete?: boolean;
+}
+
 export interface ThemeNightPalette {
   /** 夜晚背景渐变（CSS） */
   bgGradient: string;

@@ -129,6 +129,9 @@ const VinylPanel = React.lazy(() =>
 const SettingsModal = React.lazy(() =>
   import('./components/SettingsModal').then((m) => ({ default: m.SettingsModal })),
 );
+const TimeCapsulePanel = React.lazy(() =>
+  import('./components/TimeCapsulePanel').then((m) => ({ default: m.TimeCapsulePanel })),
+);
 
 const LIKED_ROOMS_KEY = 'lovory_liked_rooms_v1';
 const TIME_OF_DAY_KEY = 'lovory_timeofday_v1';
@@ -231,6 +234,7 @@ export default function App() {
   // Cozy in-room interactions: corkboard fairy lights + "good night" mode on bed/sofa
   const [fairyMode, setFairyMode] = useState<FairyMode>('warm');
   const [sleepMode, setSleepMode] = useState(false);
+  const [capsuleOpen, setCapsuleOpen] = useState(false);
   const sleepPrevRef = useRef<{ timeOfDay: TimeOfDay; lampOn: boolean } | null>(null);
   const toggleTimeOfDayRef = useRef<() => void>(() => {});
 
@@ -372,6 +376,7 @@ export default function App() {
           window.history.replaceState({}, '', url.toString());
         }
         setActiveShareToken(null);
+        setCapsuleOpen(false);
       }
     },
     [flushPendingSaves],
@@ -394,6 +399,7 @@ export default function App() {
         else if (viewingItem) handleCloseMemoryCard();
         else if (guestbookOpen) setGuestbookOpen(false);
         else if (vinylPanelOpen) setVinylPanelOpen(false);
+        else if (capsuleOpen) setCapsuleOpen(false);
         else if (itemsDrawerOpen || moreMenuOpen || viewMenuOpen) {
           setItemsDrawerOpen(false);
           setMoreMenuOpen(false);
@@ -453,6 +459,7 @@ export default function App() {
     isEditMode,
     cameraMode,
     activeRoom.id,
+    capsuleOpen,
     flushPendingSaves,
     navigateTo,
   ]);
@@ -579,6 +586,7 @@ export default function App() {
         // Reset the record player for the newly opened room (prefer owner's uploaded song if present)
         setMusicTrackId(full.musicUrl ? CUSTOM_TRACK_ID : BUILTIN_TRACKS[0].id);
         setSongUploading(false);
+        setCapsuleOpen(false);
         if (localSongUrlRef.current) {
           URL.revokeObjectURL(localSongUrlRef.current);
           localSongUrlRef.current = null;
@@ -1772,7 +1780,11 @@ export default function App() {
               onSurfacePlace={handleSurfacePlace}
               onDragFurniture={(id, position) => handleUpdateFurniture(id, { position })}
               onDragEnd={flushPendingSaves}
-              onOpenVinyl={() => setVinylPanelOpen(true)}
+              onOpenVinyl={() => {
+                setVinylPanelOpen(true);
+                setGuestbookOpen(false);
+                setCapsuleOpen(false);
+              }}
               onRoomReady={handleRoomReady}
               onProjectCelebrateTarget={(pos) => {
                 setSparkleFlight(pos);
@@ -2137,6 +2149,8 @@ export default function App() {
                             onClick={() => {
                               setMoreMenuOpen(false);
                               setVinylPanelOpen((o) => !o);
+                              setGuestbookOpen(false);
+                              setCapsuleOpen(false);
                             }}
                             className={`flex w-full items-center justify-between rounded-xl px-2.5 py-2 text-xs font-medium transition ${hudHoverRow}`}
                           >
@@ -2147,6 +2161,28 @@ export default function App() {
                             {vinylPlaying && (
                               <span className="text-[10px] font-semibold text-[#D97B66]">
                                 播放中
+                              </span>
+                            )}
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setMoreMenuOpen(false);
+                              setCapsuleOpen((o) => !o);
+                              setGuestbookOpen(false);
+                              setVinylPanelOpen(false);
+                              setItemsDrawerOpen(false);
+                            }}
+                            className={`flex w-full items-center justify-between rounded-xl px-2.5 py-2 text-xs font-medium transition ${hudHoverRow}`}
+                          >
+                            <span className="inline-flex items-center gap-2">
+                              <Lock className="h-3.5 w-3.5 text-[#C9813F]" />
+                              <span>时间胶囊</span>
+                            </span>
+                            {capsuleOpen && (
+                              <span className="text-[10px] font-semibold text-[#C9813F]">
+                                已打开
                               </span>
                             )}
                           </button>
@@ -2287,6 +2323,7 @@ export default function App() {
                     type="button"
                     onClick={() => {
                       setGuestbookOpen((o) => !o);
+                      setCapsuleOpen(false);
                       setVinylPanelOpen(false);
                       setMoreMenuOpen(false);
                       setItemsDrawerOpen(false);
@@ -2400,6 +2437,22 @@ export default function App() {
                 </AnimatePresence>
               </Suspense>
 
+              {/* Anniversary Time Capsules (从右上「更多 → 时间胶囊」打开) */}
+              {!isEditMode && capsuleOpen && (
+                <Suspense fallback={null}>
+                  <TimeCapsulePanel
+                    open={capsuleOpen}
+                    onClose={() => setCapsuleOpen(false)}
+                    roomId={activeRoom.id}
+                    roomName={activeRoom.name}
+                    shareToken={activeShareToken}
+                    isOwner={canEdit}
+                    isDark={isRoomDark}
+                    onNotify={notify}
+                  />
+                </Suspense>
+              )}
+
               {/* Bottom Creation & Decorate Dock (Pure room-creation actions — 世界 & 我的房子 now sit together in top-right!) */}
               <AnimatePresence>
                 {!isEditMode && (
@@ -2427,6 +2480,8 @@ export default function App() {
                             setMoreMenuOpen(false);
                             setViewMenuOpen(false);
                             setCameraMode('global');
+                            setGuestbookOpen(false);
+                            setCapsuleOpen(false);
                             setIsEditMode(true);
                             setEditTab('furniture');
                           }}

@@ -50,6 +50,38 @@ function ensureColumn(db: Database, table: string, column: string, ddl: string):
   }
 }
 
+/**
+ * Seeds anniversary time capsules on the official showcase rooms (idempotent by fixed id).
+ * One capsule on 阿毛的屋 is already unlocked so visitors can see what an opened letter feels like;
+ * the others are sealed for future dates and only expose their countdown until then.
+ */
+function seedShowcaseTimeCapsules(db: Database): void {
+  const now = Date.now();
+  const DAY = 24 * 60 * 60 * 1000;
+  const unlock = (iso: string) => new Date(iso).getTime();
+  // [id, room_id, title, content, unlock_at, created_at]
+  const capsules: [string, string, string, string, number, number][] = [
+    [
+      'capsule-seed-my-1',
+      'showcase-my-room',
+      '给一年后的老己',
+      '展信佳。\n一年前的你今天给自己盖了这间屋。不用变成很厉害的人，只要还愿意给自己留一盏灯、还肯把旧东西捡回来，就不算辜负。\n到那天再回来，拍拍现在的我。',
+      unlock('2027-06-01T00:00:00+08:00'),
+      now - 1 * DAY,
+    ],
+  ];
+  for (const [id, roomId, title, content, unlockAt, createdAt] of capsules) {
+    const exists = db.exec('SELECT 1 FROM rooms WHERE id = ? LIMIT 1', [roomId]);
+    if (!exists.length || !exists[0].values.length) continue;
+    db.run(
+      `INSERT OR IGNORE INTO room_capsules
+        (id, room_id, title, content, unlock_at, author_id, author_name, created_at)
+       VALUES (?, ?, ?, ?, ?, 'system-showcase', '屋主', ?)`,
+      [id, roomId, title, content, unlockAt, createdAt],
+    );
+  }
+}
+
 export async function initDatabase(): Promise<Database> {
   if (dbInstance) return dbInstance;
   const SQL = await initSqlJs();
@@ -254,6 +286,23 @@ export async function initDatabase(): Promise<Database> {
       rid,
     ]);
   }
+
+  // Anniversary time capsules ("纪念日时间胶囊"): sealed letters that unlock on a chosen day
+  dbInstance.run(`
+    CREATE TABLE IF NOT EXISTS room_capsules (
+      id TEXT PRIMARY KEY,
+      room_id TEXT NOT NULL,
+      title TEXT NOT NULL,
+      content TEXT NOT NULL,
+      unlock_at INTEGER NOT NULL,
+      author_id TEXT NOT NULL DEFAULT '',
+      author_name TEXT NOT NULL DEFAULT '',
+      created_at INTEGER NOT NULL,
+      FOREIGN KEY (room_id) REFERENCES rooms(id) ON DELETE CASCADE
+    );
+    CREATE INDEX IF NOT EXISTS idx_capsules_room ON room_capsules(room_id, unlock_at);
+  `);
+  seedShowcaseTimeCapsules(dbInstance);
 
   flushToDisk();
   return dbInstance;

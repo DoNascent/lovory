@@ -128,6 +128,17 @@ interface AssetRow {
   created_at: number;
 }
 
+interface CapsuleRow {
+  id: string;
+  room_id: string;
+  title: string;
+  content: string;
+  unlock_at: number;
+  author_id: string;
+  author_name: string;
+  created_at: number;
+}
+
 const PHONE_REGEX = /^1[3-9][0-9]{9}$/;
 const SAFE_FILENAME_REGEX = /^[a-zA-Z0-9._-]+$/;
 
@@ -1861,6 +1872,151 @@ async function bootstrap() {
       void deleteObjectBestEffort(existing.audio_key);
     }
 
+    res.json({ ok: true });
+  });
+
+  // === ROOMS: ANNIVERSARY TIME CAPSULES (sealed letters that unlock on a chosen day) ===
+  const CAPSULE_MAX_PER_ROOM = 12;
+  const CAPSULE_MAX_TITLE = 24;
+  const CAPSULE_MAX_CONTENT = 600;
+
+  app.get('/api/rooms/:id/capsules', (req: AuthedRequest, res: Response) => {
+    const id = String(req.params.id);
+    const room = queryOne<RoomRow>(
+      'SELECT id, owner_id, is_public, share_enabled, share_token FROM rooms WHERE id = ?',
+      [id],
+    );
+    if (!room) {
+      res.status(404).json({ error: '房间不存在' });
+      return;
+    }
+    const viewerId = req.user?.id || '';
+    const isRoomOwner = Boolean(viewerId && room.owner_id === viewerId);
+    const viaShare = hasValidShareAccess(room, req.query.share);
+    if (room.is_public !== 1 && !isRoomOwner && !viaShare) {
+      res.status(403).json({ error: '这是一间私密房间，暂不能查看时间胶囊' });
+      return;
+    }
+    const now = Date.now();
+    const rows = queryAll<CapsuleRow>(
+      'SELECT * FROM room_capsules WHERE room_id = ? ORDER BY created_at DESC LIMIT 60',
+      [id],
+    );
+    const capsules = rows.map((r) => {
+      const unlocked = Number(r.unlock_at) <= now;
+      return {
+        id: r.id,
+        title: r.title,
+        authorName: r.author_name || '屋主',
+        createdAt: Number(r.created_at),
+        unlockAt: Number(r.unlock_at),
+        unlocked,
+        // Sealed letters never leave the server: content is only included once the unlock day arrives.
+        ...(unlocked ? { content: r.content } : {}),
+        canDelete: isRoomOwner,
+      };
+    });
+    // Sealed capsules first (soonest to open on top), then opened ones (most recently opened first).
+    capsules.sort((a, b) => {
+      if (a.unlocked !== b.unlocked) return a.unlocked ? 1 : -1;
+      return a.unlocked ? b.unlockAt - a.unlockAt : a.unlockAt - b.unlockAt;
+    });
+    res.json({ capsules, total: capsules.length });
+  });
+
+  app.post('/api/rooms/:id/capsules', requireAuth, (req: AuthedRequest, res: Response) => {
+    const id = String(req.params.id);
+    const room = queryOne<RoomRow>('SELECT id, owner_id FROM rooms WHERE id = ?', [id]);
+    if (!room) {
+      res.status(404).json({ error: '房间不存在' });
+      return;
+    }
+    if (room.owner_id !== req.user!.id) {
+      res.status(403).json({ error: '只有屋主可以为这间屋封存时间胶囊' });
+      return;
+    }
+    const title = String(req.body?.title ?? '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    const content = String(req.body?.content ?? '')
+      .replace(/\r\n/g, '\n')
+      .trim();
+    if (!title) {
+      res.status(400).json({ error: '给这封信起个标题吧' });
+      return;
+    }
+    if (title.length > CAPSULE_MAX_TITLE) {
+      res.status(400).json({ error: `标题最多 ${CAPSULE_MAX_TITLE} 个字` });
+      return;
+    }
+    if (!content) {
+      res.status(400).json({ error: '信里还没写内容呢' });
+      return;
+    }
+    if (content.length > CAPSULE_MAX_CONTENT) {
+      res.status(400).json({ error: `信最多写 ${CAPSULE_MAX_CONTENT} 个字，剩下的留到那天当面说` });
+      return;
+    }
+    const now = Date.now();
+    const unlockAt = Number(req.body?.unlockAt);
+    if (!Number.isFinite(unlockAt)) {
+      res.status(400).json({ error: '请选一个解锁日期' });
+      return;
+    }
+    if (unlockAt < now + 60 * 60 * 1000) {
+      res.status(400).json({ error: '时间胶囊是给未来看的，解锁时间至少要在 1 小时之后' });
+      return;
+    }
+    if (unlockAt > now + 10 * 365.25 * 24 * 60 * 60 * 1000) {
+      res.status(400).json({ error: '最多封存 10 年，太远的未来就先不写啦' });
+      return;
+    }
+    const countRow = queryOne<{ c: number }>(
+      'SELECT COUNT(*) as c FROM room_capsules WHERE room_id = ?',
+      [id],
+    );
+    if (Number(countRow?.c || 0) >= CAPSULE_MAX_PER_ROOM) {
+      res.status(400).json({ error: `这间屋最多封存 ${CAPSULE_MAX_PER_ROOM} 封时间胶囊` });
+      return;
+    }
+    const capsuleId = `capsule-${crypto.randomUUID().slice(0, 10)}`;
+    const authorName = (req.user!.nickname || '屋主').slice(0, 16);
+    runExec(
+      `INSERT INTO room_capsules (id, room_id, title, content, unlock_at, author_id, author_name, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      [capsuleId, id, title, content, Math.round(unlockAt), req.user!.id, authorName, now],
+    );
+    res.status(201).json({
+      capsule: {
+        id: capsuleId,
+        title,
+        authorName,
+        createdAt: now,
+        unlockAt: Math.round(unlockAt),
+        unlocked: false,
+        canDelete: true,
+      },
+    });
+  });
+
+  app.delete('/api/rooms/:id/capsules/:capsuleId', requireAuth, (req: AuthedRequest, res: Response) => {
+    const roomId = String(req.params.id);
+    const capsuleId = String(req.params.capsuleId);
+    const row = queryOne<CapsuleRow & { owner_id: string }>(
+      `SELECT c.*, r.owner_id as owner_id
+       FROM room_capsules c JOIN rooms r ON r.id = c.room_id
+       WHERE c.id = ? AND c.room_id = ?`,
+      [capsuleId, roomId],
+    );
+    if (!row) {
+      res.status(404).json({ error: '这封时间胶囊已经不在了' });
+      return;
+    }
+    if (row.owner_id !== req.user!.id) {
+      res.status(403).json({ error: '只有屋主可以拆掉时间胶囊' });
+      return;
+    }
+    runExec('DELETE FROM room_capsules WHERE id = ?', [capsuleId]);
     res.json({ ok: true });
   });
 
