@@ -119,6 +119,18 @@ function applyThemeAndTintToObject(
   });
 }
 
+function disposeClonedMaterials(root: THREE.Object3D) {
+  root.traverse((obj) => {
+    if ((obj as THREE.Mesh).isMesh) {
+      const mesh = obj as THREE.Mesh;
+      if (mesh.material) {
+        const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+        mats.forEach((m) => m.dispose());
+      }
+    }
+  });
+}
+
 function cloneWithIsolatedMaterials(scene: THREE.Object3D): THREE.Object3D {
   const clone = scene.clone(true);
   clone.traverse((obj) => {
@@ -252,28 +264,28 @@ const RoomDoorplate3D: React.FC<{
 const FirstPersonEnclosure: React.FC<{ theme: ThemeConfig }> = ({ theme }) => {
   return (
     <group>
-      {/* Front wall (+Z) */}
+      {/* Front wall (+Z) sized cleanly inside side walls -> zero corner Z-fighting */}
       <mesh position={[0, 1.56, 2.46]} receiveShadow>
-        <boxGeometry args={[5.05, 3.2, 0.12]} />
+        <boxGeometry args={[4.78, 3.16, 0.12]} />
         <meshStandardMaterial color={theme.wallColor} roughness={0.92} />
       </mesh>
       {/* Front wainscot trim */}
       <mesh position={[0, 0.45, 2.38]} receiveShadow>
-        <boxGeometry args={[4.92, 0.9, 0.04]} />
+        <boxGeometry args={[4.74, 0.9, 0.04]} />
         <meshStandardMaterial color={theme.wallAccentColor} roughness={0.85} />
       </mesh>
       {/* Right wall (+X) */}
       <mesh position={[2.46, 1.56, 0]} receiveShadow>
-        <boxGeometry args={[0.12, 3.2, 5.05]} />
+        <boxGeometry args={[0.12, 3.16, 4.92]} />
         <meshStandardMaterial color={theme.wallColor} roughness={0.92} />
       </mesh>
       {/* Right wainscot trim */}
       <mesh position={[2.38, 0.45, 0]} receiveShadow>
-        <boxGeometry args={[0.04, 0.9, 4.92]} />
+        <boxGeometry args={[0.04, 0.9, 4.74]} />
         <meshStandardMaterial color={theme.wallAccentColor} roughness={0.85} />
       </mesh>
-      {/* Soft warm ceiling */}
-      <mesh position={[0, 3.16, 0]} receiveShadow>
+      {/* Soft warm ceiling seated cleanly above walls */}
+      <mesh position={[0, 3.24, 0]} receiveShadow>
         <boxGeometry args={[5.1, 0.1, 5.1]} />
         <meshStandardMaterial color={theme.isDark ? '#2B2231' : '#F8EFE3'} roughness={0.95} />
       </mesh>
@@ -367,6 +379,10 @@ const RoomShellModel: React.FC<{
   const cloned = useMemo(() => cloneWithIsolatedMaterials(scene), [scene]);
 
   useEffect(() => {
+    return () => disposeClonedMaterials(cloned);
+  }, [cloned]);
+
+  useEffect(() => {
     applyThemeAndTintToObject(cloned, theme, true);
   }, [cloned, theme]);
 
@@ -440,6 +456,10 @@ const ModularFurniturePiece: React.FC<{
   const { scene } = useGLTF(url);
   const cloned = useMemo(() => cloneWithIsolatedMaterials(scene), [scene]);
   const [waterRippleAt, setWaterRippleAt] = useState(0);
+
+  useEffect(() => {
+    return () => disposeClonedMaterials(cloned);
+  }, [cloned]);
 
   useEffect(() => {
     applyThemeAndTintToObject(cloned, theme, lampOn, instance.color);
@@ -680,13 +700,16 @@ const RoomCameraRig: React.FC<{
     };
 
     const dom = gl.domElement;
+    let activePointerId: number | null = null;
     const onPointerDown = (e: PointerEvent) => {
       if (e.button !== 0 && e.pointerType === 'mouse') return;
+      if (activePointerId !== null) return;
+      activePointerId = e.pointerId;
       draggingLookRef.current = true;
       lastPointerRef.current = { x: e.clientX, y: e.clientY };
     };
     const onPointerMove = (e: PointerEvent) => {
-      if (!draggingLookRef.current) return;
+      if (!draggingLookRef.current || e.pointerId !== activePointerId) return;
       const dx = e.clientX - lastPointerRef.current.x;
       const dy = e.clientY - lastPointerRef.current.y;
       lastPointerRef.current = { x: e.clientX, y: e.clientY };
@@ -694,7 +717,9 @@ const RoomCameraRig: React.FC<{
       fpYawRef.current += dx * sens;
       fpPitchRef.current = THREE.MathUtils.clamp(fpPitchRef.current + dy * sens, -0.82, 0.72);
     };
-    const onPointerUp = () => {
+    const onPointerUp = (e: PointerEvent) => {
+      if (activePointerId !== null && e.pointerId !== activePointerId) return;
+      activePointerId = null;
       draggingLookRef.current = false;
     };
     const onWheel = (e: WheelEvent) => {
@@ -706,16 +731,19 @@ const RoomCameraRig: React.FC<{
     dom.addEventListener('pointerdown', onPointerDown);
     window.addEventListener('pointermove', onPointerMove);
     window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('pointercancel', onPointerUp);
     dom.addEventListener('wheel', onWheel, { passive: true });
 
     return () => {
       keysRef.current.clear();
+      activePointerId = null;
       draggingLookRef.current = false;
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
       dom.removeEventListener('pointerdown', onPointerDown);
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('pointercancel', onPointerUp);
       dom.removeEventListener('wheel', onWheel);
     };
   }, [cameraMode, gl, walkTargetRef]);
@@ -1028,7 +1056,7 @@ export const RoomScene: React.FC<RoomSceneProps> = ({
         />
 
         <group position={[0, -1.05, 0]}>
-          {/* Lightweight Modular Blender Architecture Shell */}
+          {/* Lightweight Modular Blender Architecture Shell + Furniture + ContactShadows inside shared Suspense so shadows NEVER bake blank! */}
           <Suspense fallback={null}>
             <RoomShellModel
               theme={theme}
@@ -1037,6 +1065,36 @@ export const RoomScene: React.FC<RoomSceneProps> = ({
               editTab={editTab}
               onSurfacePlace={onSurfacePlace}
               onFloorWalkTarget={handleFloorWalkTarget}
+            />
+
+            {furnitureList.map((furn) => (
+              <ModularFurniturePiece
+                key={furn.id}
+                instance={furn}
+                theme={theme}
+                cameraMode={cameraMode}
+                lampOn={lampOn}
+                vinylPlaying={vinylPlaying}
+                isSelected={furn.id === selectedFurnitureId}
+                isEditMode={isEditMode}
+                editTab={editTab}
+                onSelectFurniture={onSelectFurniture}
+                onFurnitureInteract={onFurnitureInteract}
+                onSurfacePlace={onSurfacePlace}
+                onFloorWalkTarget={handleFloorWalkTarget}
+              />
+            ))}
+
+            <ContactShadows
+              key={furnitureSig}
+              frames={1}
+              resolution={isMobile ? 256 : 512}
+              position={[0, -0.43, 0]}
+              opacity={theme.isDark ? 0.55 : 0.30}
+              scale={11.5}
+              blur={2.2}
+              far={4.2}
+              color={theme.isDark ? '#0A070C' : '#5A3E2B'}
             />
           </Suspense>
 
@@ -1059,26 +1117,6 @@ export const RoomScene: React.FC<RoomSceneProps> = ({
             </mesh>
           )}
 
-          {/* Movable / Rotatable / Recolorable / Interactive Official Blender Furniture */}
-          {furnitureList.map((furn) => (
-            <Suspense key={furn.id} fallback={null}>
-              <ModularFurniturePiece
-                instance={furn}
-                theme={theme}
-                cameraMode={cameraMode}
-                lampOn={lampOn}
-                vinylPlaying={vinylPlaying}
-                isSelected={furn.id === selectedFurnitureId}
-                isEditMode={isEditMode}
-                editTab={editTab}
-                onSelectFurniture={onSelectFurniture}
-                onFurnitureInteract={onFurnitureInteract}
-                onSurfacePlace={onSurfacePlace}
-                onFloorWalkTarget={handleFloorWalkTarget}
-              />
-            </Suspense>
-          ))}
-
           {/* User Uploaded Non-Destructive 2D Stickers & Acrylic Standees */}
           {room.items.map((item) => (
             <Sticker3D
@@ -1099,18 +1137,6 @@ export const RoomScene: React.FC<RoomSceneProps> = ({
             speed={isFinaleWarm ? 0.34 : 0.22}
             opacity={isFinaleWarm ? 0.85 : theme.isDark ? 0.65 : 0.45}
             color={isFinaleWarm ? '#FFE099' : theme.particleColor}
-          />
-
-          <ContactShadows
-            key={furnitureSig}
-            frames={1}
-            resolution={isMobile ? 256 : 512}
-            position={[0, -0.43, 0]}
-            opacity={theme.isDark ? 0.55 : 0.30}
-            scale={11.5}
-            blur={2.2}
-            far={4.2}
-            color={theme.isDark ? '#0A070C' : '#5A3E2B'}
           />
         </group>
 

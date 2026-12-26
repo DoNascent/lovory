@@ -29,6 +29,7 @@ import {
   FurnitureInstance,
   LOVE_TARGET_META,
   LoveTarget,
+  RoomCompletionRecord,
   RoomData,
   RoomItem,
   RoomSummary,
@@ -64,6 +65,7 @@ import { MeadowHomeScene, MeadowMood } from './components/MeadowHomeScene';
 import { LandingOverlay } from './components/LandingOverlay';
 import type { DwellReceipt } from './components/MemoryLetterModal';
 import type { EditableRoomMeta } from './components/RoomSettingsModal';
+import type { ShareableRoomInfo } from './components/ShareRoomModal';
 import { ConfirmDialogState, ConfirmModal } from './components/ConfirmModal';
 
 // Route-level & modal-level code splitting: keeps landing initial bundle ultra-slim
@@ -94,6 +96,9 @@ const AuthModal = React.lazy(() =>
 const RoomSettingsModal = React.lazy(() =>
   import('./components/RoomSettingsModal').then((m) => ({ default: m.RoomSettingsModal })),
 );
+const ShareRoomModal = React.lazy(() =>
+  import('./components/ShareRoomModal').then((m) => ({ default: m.ShareRoomModal })),
+);
 
 const LIKED_ROOMS_KEY = 'lovory_liked_rooms_v1';
 
@@ -112,6 +117,7 @@ function loadLikedRoomIds(): Set<string> {
 export default function App() {
   const hasUrlRoom = Boolean(new URLSearchParams(window.location.search).get('room'));
   const [view, setView] = useState<AppView>(hasUrlRoom ? 'room' : 'landing');
+  const [resolvingUrlRoom, setResolvingUrlRoom] = useState(hasUrlRoom);
 
   const [user, setUser] = useState<AuthUser | null>(null);
   const [publicRooms, setPublicRooms] = useState<RoomSummary[]>([]);
@@ -138,8 +144,11 @@ export default function App() {
   const [itemsDrawerOpen, setItemsDrawerOpen] = useState(false);
   const [meadowMood, setMeadowMood] = useState<MeadowMood>('golden');
   const [confirmDialog, setConfirmDialog] = useState<ConfirmDialogState | null>(null);
+  const [shareModalRoom, setShareModalRoom] = useState<ShareableRoomInfo | null>(null);
+  const [activeShareToken, setActiveShareToken] = useState<string | null>(() =>
+    new URLSearchParams(window.location.search).get('share'),
+  );
   const [guestEntering, setGuestEntering] = useState(false);
-  const [copiedShare, setCopiedShare] = useState(false);
   const [toastMsg, setToastMsg] = useState('');
 
   // Dual-View & Interactive Furniture states
@@ -151,15 +160,63 @@ export default function App() {
   const [collectedItemIds, setCollectedItemIds] = useState<Set<string>>(() => new Set());
   const [finaleOpen, setFinaleOpen] = useState(false);
   const [finaleTriggered, setFinaleTriggered] = useState(false);
+  const [finaleCompletion, setFinaleCompletion] = useState<RoomCompletionRecord | null>(null);
   const [dwellReceipt, setDwellReceipt] = useState<DwellReceipt | null>(null);
   const cardOpenAtRef = useRef<{ id: string; title: string; openedAt: number } | null>(null);
   const dwellSecondsRef = useRef<Map<string, { title: string; seconds: number }>>(new Map());
 
-  const itemSaveTimerRef = useRef<number | null>(null);
+  const pendingItemPatchesRef = useRef<Map<string, { roomId: string; patch: Partial<RoomItem> }>>(
+    new Map(),
+  );
+  const itemSaveTimersRef = useRef<Map<string, number>>(new Map());
+  const pendingFurnitureSaveRef = useRef<{ roomId: string; list: FurnitureInstance[] } | null>(null);
   const furnSaveTimerRef = useRef<number | null>(null);
   const coverSyncTimerRef = useRef<number | null>(null);
+  const finaleTimerRef = useRef<number | null>(null);
   const coverUploadingRef = useRef(false);
+  const activeRoomIdRef = useRef(activeRoom.id);
+  const isEditModeRef = useRef(isEditMode);
   const roomActionsRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    activeRoomIdRef.current = activeRoom.id;
+  }, [activeRoom.id]);
+
+  useEffect(() => {
+    isEditModeRef.current = isEditMode;
+  }, [isEditMode]);
+
+  const flushPendingSaves = useCallback(() => {
+    itemSaveTimersRef.current.forEach((timerId) => window.clearTimeout(timerId));
+    itemSaveTimersRef.current.clear();
+    const pendingItems = Array.from(pendingItemPatchesRef.current.entries());
+    pendingItemPatchesRef.current.clear();
+    for (const [itemId, { roomId, patch }] of pendingItems) {
+      void updateRoomItem(roomId, itemId, patch).catch((err) =>
+        console.warn('[Lovory] Flush sticker save failed:', err),
+      );
+    }
+
+    if (furnSaveTimerRef.current) {
+      window.clearTimeout(furnSaveTimerRef.current);
+      furnSaveTimerRef.current = null;
+    }
+    if (pendingFurnitureSaveRef.current) {
+      const { roomId, list } = pendingFurnitureSaveRef.current;
+      pendingFurnitureSaveRef.current = null;
+      void updateRoom(roomId, { furniture: list }).catch((err) =>
+        console.warn('[Lovory] Flush furniture save failed:', err),
+      );
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      flushPendingSaves();
+      if (coverSyncTimerRef.current) window.clearTimeout(coverSyncTimerRef.current);
+      if (finaleTimerRef.current) window.clearTimeout(finaleTimerRef.current);
+    };
+  }, [flushPendingSaves]);
 
   // Silently warm up lazy JS chunks during browser idle so clicking "世界" or entering a room is instant
   useEffect(() => {
@@ -184,6 +241,33 @@ export default function App() {
     return () => document.removeEventListener('pointerdown', handleOutside);
   }, [itemsDrawerOpen, themeDrawerOpen]);
 
+  const navigateTo = useCallback(
+    (nextView: AppView) => {
+      flushPendingSaves();
+      if (coverSyncTimerRef.current) {
+        window.clearTimeout(coverSyncTimerRef.current);
+        coverSyncTimerRef.current = null;
+      }
+      if (finaleTimerRef.current) {
+        window.clearTimeout(finaleTimerRef.current);
+        finaleTimerRef.current = null;
+      }
+      setView(nextView);
+      setThemeDrawerOpen(false);
+      setItemsDrawerOpen(false);
+      if (nextView !== 'room') {
+        const url = new URL(window.location.href);
+        if (url.searchParams.has('room') || url.searchParams.has('share')) {
+          url.searchParams.delete('room');
+          url.searchParams.delete('share');
+          window.history.replaceState({}, '', url.toString());
+        }
+        setActiveShareToken(null);
+      }
+    },
+    [flushPendingSaves],
+  );
+
   // Global Escape / Tab / L shortcuts for seamless room exploration
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -192,7 +276,8 @@ export default function App() {
 
       if (e.key === 'Escape') {
         if (confirmDialog) return;
-        if (finaleOpen) setFinaleOpen(false);
+        if (shareModalRoom) setShareModalRoom(null);
+        else if (finaleOpen) setFinaleOpen(false);
         else if (studioOpen) setStudioOpen(false);
         else if (authOpen) setAuthOpen(false);
         else if (editingRoom) setEditingRoom(null);
@@ -201,16 +286,19 @@ export default function App() {
           setItemsDrawerOpen(false);
           setThemeDrawerOpen(false);
         } else if (isEditMode) {
+          flushPendingSaves();
           setIsEditMode(false);
           setSelectedItemId(null);
           setSelectedFurnitureId(null);
         } else if (cameraMode === 'first-person') {
           setCameraMode('global');
+        } else if (view === 'lobby') {
+          navigateTo('landing');
         }
         return;
       }
 
-      if (inField || view !== 'room' || studioOpen || authOpen || editingRoom || viewingItem || finaleOpen) {
+      if (inField || view !== 'room' || studioOpen || authOpen || editingRoom || viewingItem || finaleOpen || shareModalRoom) {
         return;
       }
 
@@ -234,25 +322,15 @@ export default function App() {
     editingRoom,
     viewingItem,
     finaleOpen,
+    shareModalRoom,
     confirmDialog,
     itemsDrawerOpen,
     themeDrawerOpen,
     isEditMode,
     cameraMode,
+    flushPendingSaves,
+    navigateTo,
   ]);
-
-  const navigateTo = useCallback((nextView: AppView) => {
-    setView(nextView);
-    setThemeDrawerOpen(false);
-    setItemsDrawerOpen(false);
-    if (nextView !== 'room') {
-      const url = new URL(window.location.href);
-      if (url.searchParams.has('room')) {
-        url.searchParams.delete('room');
-        window.history.replaceState({}, '', url.toString());
-      }
-    }
-  }, []);
 
   const notify = (msg: string) => {
     setToastMsg(msg);
@@ -278,36 +356,58 @@ export default function App() {
     }
   }, []);
 
-  const openRoomById = useCallback(async (roomId: string, switchToRoomView = true) => {
-    try {
-      const full = await fetchRoomById(roomId);
-      setActiveRoom(full);
-      setSelectedItemId(null);
-      setSelectedFurnitureId(null);
-      setIsEditMode(false);
-      setCameraMode('global');
-      setLampOn(true);
-      setVinylPlaying(false);
-      setCollectedItemIds(new Set());
-      setFinaleOpen(false);
-      setFinaleTriggered(false);
-      setDwellReceipt(null);
-      dwellSecondsRef.current.clear();
-      cardOpenAtRef.current = null;
-      if (switchToRoomView) {
-        setView('room');
-        const url = new URL(window.location.href);
-        url.searchParams.set('room', full.id);
-        window.history.replaceState({}, '', url.toString());
+  const openRoomById = useCallback(
+    async (roomId: string, switchToRoomView = true, shareToken?: string | null) => {
+      flushPendingSaves();
+      if (coverSyncTimerRef.current) {
+        window.clearTimeout(coverSyncTimerRef.current);
+        coverSyncTimerRef.current = null;
       }
-    } catch (err) {
-      notify((err as Error).message || '打开房间失败');
-    }
-  }, []);
+      if (finaleTimerRef.current) {
+        window.clearTimeout(finaleTimerRef.current);
+        finaleTimerRef.current = null;
+      }
+      try {
+        const full = await fetchRoomById(roomId, shareToken);
+        setActiveRoom(full);
+        setActiveShareToken(shareToken || null);
+        setSelectedItemId(null);
+        setSelectedFurnitureId(null);
+        setIsEditMode(false);
+        setCameraMode('global');
+        setLampOn(true);
+        setVinylPlaying(false);
+        setCollectedItemIds(new Set());
+        setFinaleOpen(false);
+        setFinaleTriggered(false);
+        setFinaleCompletion(null);
+        setDwellReceipt(null);
+        dwellSecondsRef.current.clear();
+        cardOpenAtRef.current = null;
+        if (switchToRoomView) {
+          setView('room');
+          const url = new URL(window.location.href);
+          url.searchParams.set('room', full.id);
+          if (shareToken) url.searchParams.set('share', shareToken);
+          else url.searchParams.delete('share');
+          window.history.replaceState({}, '', url.toString());
+        }
+        return true;
+      } catch (err) {
+        notify((err as Error).message || '打开房间失败');
+        return false;
+      }
+    },
+    [flushPendingSaves],
+  );
 
   // Initial hydration
   useEffect(() => {
     (async () => {
+      const params = new URLSearchParams(window.location.search);
+      const urlRoomId = params.get('room');
+      const urlShareToken = params.get('share');
+
       let currentUser: AuthUser | null = null;
       try {
         currentUser = await fetchMe();
@@ -315,18 +415,26 @@ export default function App() {
       } catch {
         // offline fallback
       }
-      const lists = await refreshCloudLists(currentUser);
-      if (!lists) return;
 
-      const urlRoomId = new URLSearchParams(window.location.search).get('room');
       if (urlRoomId) {
-        await openRoomById(urlRoomId, true);
-      } else if (lists.pub[0]) {
-        // Load first showcase room silently as the live 3D background for Landing!
+        const [opened] = await Promise.all([
+          openRoomById(urlRoomId, true, urlShareToken),
+          refreshCloudLists(currentUser),
+        ]);
+        setResolvingUrlRoom(false);
+        if (!opened) {
+          navigateTo('landing');
+        }
+        return;
+      }
+
+      const lists = await refreshCloudLists(currentUser);
+      if (lists?.pub[0]) {
+        // Load first showcase room silently so Play Showcase opens the latest live room immediately
         await openRoomById(lists.pub[0].id, false);
       }
     })();
-  }, [openRoomById, refreshCloudLists]);
+  }, [openRoomById, refreshCloudLists, navigateTo]);
 
   const theme = ROOM_THEMES[activeRoom.themeId] || ROOM_THEMES['cream-wood'];
   const canEdit = Boolean(activeRoom.isOwner);
@@ -346,13 +454,13 @@ export default function App() {
   const handleAuthenticated = async (authedUser: AuthUser) => {
     setUser(authedUser);
     await refreshCloudLists(authedUser);
-    setView('house');
+    navigateTo('house');
     notify(`欢迎回家，${authedUser.nickname}！你的专属房子已备好`);
   };
 
   const handleQuickGuestEnter = async () => {
     if (user) {
-      setView('house');
+      navigateTo('house');
       return;
     }
     setGuestEntering(true);
@@ -385,11 +493,12 @@ export default function App() {
   // === ROOMS & LIKES ===
   const handleLikeRoom = async (roomId: string) => {
     if (likedIds.has(roomId)) {
-      notify('你已经给这间小屋送过小心心啦 ❤️');
+      notify('你已经给这间小屋点过赞啦 ❤️');
       return;
     }
     try {
-      const { likesCount } = await likeRoom(roomId);
+      const tokenForRoom = roomId === activeRoom.id ? activeShareToken : null;
+      const { likesCount } = await likeRoom(roomId, tokenForRoom);
       setLikedIds((prev) => {
         const next = new Set(prev);
         next.add(roomId);
@@ -404,7 +513,7 @@ export default function App() {
         prev.map((r) => (r.id === roomId ? { ...r, likesCount } : r)),
       );
       setActiveRoom((cur) => (cur.id === roomId ? { ...cur, likesCount } : cur));
-      notify('已送出一颗小心心 ❤️');
+      notify('已点赞 ❤️');
     } catch {
       notify('点赞失败，请稍后再试');
     }
@@ -471,7 +580,7 @@ export default function App() {
 
     // Check if ALL user-uploaded keepsakes in this room are now lit! (Never counts preset furniture)
     const totalKeepsakes = activeRoom.items.length;
-    if (totalKeepsakes > 0 && !finaleTriggered && !isEditMode) {
+    if (totalKeepsakes > 0 && !finaleTriggered && !isEditMode && !isEditModeRef.current) {
       const litCount = activeRoom.items.filter((it) => collectedItemIds.has(it.id)).length;
       if (litCount >= totalKeepsakes) {
         let best: DwellReceipt | null = null;
@@ -482,7 +591,14 @@ export default function App() {
         });
         setDwellReceipt(best);
         setFinaleTriggered(true);
-        window.setTimeout(() => setFinaleOpen(true), 420);
+        const targetRoomId = activeRoom.id;
+        if (finaleTimerRef.current) window.clearTimeout(finaleTimerRef.current);
+        finaleTimerRef.current = window.setTimeout(() => {
+          finaleTimerRef.current = null;
+          if (activeRoomIdRef.current === targetRoomId && !isEditModeRef.current) {
+            setFinaleOpen(true);
+          }
+        }, 420);
       }
     }
   };
@@ -522,11 +638,13 @@ export default function App() {
   const syncRoomCoverNow = useCallback(
     async (roomId: string) => {
       if (coverUploadingRef.current) return;
+      if (activeRoomIdRef.current !== roomId) return;
       coverUploadingRef.current = true;
       try {
         const blob = await captureRoomCoverBlob();
-        if (!blob) return;
+        if (!blob || activeRoomIdRef.current !== roomId) return;
         const { objectKey } = await uploadBlobToOss(blob, 'cover');
+        if (activeRoomIdRef.current !== roomId) return;
         const updated = await updateRoom(roomId, { coverKey: objectKey });
         setActiveRoom((cur) => (cur.id === roomId ? { ...cur, coverKey: updated.coverKey, coverUrl: updated.coverUrl } : cur));
         setMyRooms((prev) =>
@@ -585,45 +703,74 @@ export default function App() {
   };
 
   const handleTogglePublic = async (room: RoomSummary) => {
-    const updated = await updateRoom(room.id, { isPublic: !room.isPublic });
-    if (activeRoom.id === room.id) setActiveRoom(updated);
-    await refreshCloudLists(user);
-    notify(updated.isPublic ? '已公开至「世界」' : '已设为私密房间');
+    try {
+      const updated = await updateRoom(room.id, { isPublic: !room.isPublic });
+      if (activeRoom.id === room.id) setActiveRoom(updated);
+      await refreshCloudLists(user);
+      notify(updated.isPublic ? '已公开至「世界」' : '已设为私密房间');
+    } catch (err) {
+      notify((err as Error).message || '切换公开状态失败，请稍后重试');
+    }
   };
 
   const handleDeleteRoom = async (roomId: string) => {
-    await deleteRoom(roomId);
-    await refreshCloudLists(user);
-    notify('房间已拆除，爱物仍保留在你的个人爱物库里');
+    try {
+      await deleteRoom(roomId);
+      const lists = await refreshCloudLists(user);
+      if (activeRoomIdRef.current === roomId) {
+        const fallbackId = lists?.mine[0]?.id || lists?.pub[0]?.id;
+        if (fallbackId) {
+          await openRoomById(fallbackId, false);
+        }
+      }
+      notify('房间已拆除，爱物仍保留在你的个人爱物库里');
+    } catch (err) {
+      notify((err as Error).message || '删除房间失败，请稍后重试');
+      throw err;
+    }
   };
 
   const handleDeleteAsset = async (assetId: string) => {
-    await deleteMyAsset(assetId);
-    setMyAssets((prev) => prev.filter((a) => a.id !== assetId));
-    notify('已从个人爱物库移除');
+    try {
+      await deleteMyAsset(assetId);
+      setMyAssets((prev) => prev.filter((a) => a.id !== assetId));
+      notify('已从个人爱物库移除');
+    } catch (err) {
+      notify((err as Error).message || '删除素材失败，请稍后重试');
+      throw err;
+    }
   };
 
   const handleThemeChange = async (themeId: RoomThemeId) => {
+    const targetRoomId = activeRoom.id;
     setActiveRoom((r) => ({ ...r, themeId }));
+    setMyRooms((prev) => prev.map((r) => (r.id === targetRoomId ? { ...r, themeId } : r)));
+    setPublicRooms((prev) => prev.map((r) => (r.id === targetRoomId ? { ...r, themeId } : r)));
     if (canEdit) {
       try {
-        await updateRoom(activeRoom.id, { themeId });
+        await updateRoom(targetRoomId, { themeId });
         if (cameraMode === 'global') {
-          scheduleAutoCoverSync(activeRoom.id, 900);
+          scheduleAutoCoverSync(targetRoomId, 900);
         }
       } catch {
-        // ignore transient errors
+        notify('切换房间画风失败，请稍后重试');
       }
     }
   };
 
   // === MODULAR FURNITURE PERSISTENCE ===
   const commitFurnitureChange = (nextList: FurnitureInstance[]) => {
+    const targetRoomId = activeRoom.id;
     setActiveRoom((prev) => ({ ...prev, furniture: nextList }));
     if (!canEdit) return;
+    pendingFurnitureSaveRef.current = { roomId: targetRoomId, list: nextList };
     if (furnSaveTimerRef.current) window.clearTimeout(furnSaveTimerRef.current);
     furnSaveTimerRef.current = window.setTimeout(() => {
-      void updateRoom(activeRoom.id, { furniture: nextList }).catch((err) =>
+      furnSaveTimerRef.current = null;
+      const pending = pendingFurnitureSaveRef.current;
+      pendingFurnitureSaveRef.current = null;
+      if (!pending) return;
+      void updateRoom(pending.roomId, { furniture: pending.list }).catch((err) =>
         console.warn('[Lovory] Furniture save failed:', err),
       );
     }, 320);
@@ -676,6 +823,7 @@ export default function App() {
   // === STICKERS & PERSONAL ASSET LIBRARY REUSE ===
   const handleItemCreated = (item: RoomItem) => {
     setActiveRoom((prev) => ({ ...prev, items: [...prev.items, item] }));
+    setFinaleTriggered(false);
     setSelectedItemId(item.id);
     setEditTab('stickers');
     setIsEditMode(true);
@@ -702,6 +850,7 @@ export default function App() {
         rotation: zone === 'back-wall' ? 0 : 0.2,
       });
       setActiveRoom((prev) => ({ ...prev, items: [...prev.items, created] }));
+      setFinaleTriggered(false);
       setSelectedItemId(created.id);
       void refreshCloudLists(user);
       notify(`已 0 秒从爱物库复用「${asset.title}」摆进当前房间！`);
@@ -711,17 +860,31 @@ export default function App() {
   };
 
   const handleTransformSticker = (id: string, patch: Partial<RoomItem>) => {
+    const targetRoomId = activeRoom.id;
     setActiveRoom((prev) => ({
       ...prev,
       items: prev.items.map((it) => (it.id === id ? { ...it, ...patch } : it)),
     }));
     if (!canEdit) return;
-    if (itemSaveTimerRef.current) window.clearTimeout(itemSaveTimerRef.current);
-    itemSaveTimerRef.current = window.setTimeout(() => {
-      void updateRoomItem(activeRoom.id, id, patch).catch((err) =>
+
+    const existing = pendingItemPatchesRef.current.get(id);
+    pendingItemPatchesRef.current.set(id, {
+      roomId: targetRoomId,
+      patch: existing && existing.roomId === targetRoomId ? { ...existing.patch, ...patch } : { ...patch },
+    });
+
+    const prevTimer = itemSaveTimersRef.current.get(id);
+    if (prevTimer) window.clearTimeout(prevTimer);
+    const nextTimer = window.setTimeout(() => {
+      itemSaveTimersRef.current.delete(id);
+      const entry = pendingItemPatchesRef.current.get(id);
+      if (!entry) return;
+      pendingItemPatchesRef.current.delete(id);
+      void updateRoomItem(entry.roomId, id, entry.patch).catch((err) =>
         console.warn('[Lovory] Sticker save failed:', err),
       );
     }, 260);
+    itemSaveTimersRef.current.set(id, nextTimer);
   };
 
   const handleUpdateItemImmediate = async (id: string, patch: Partial<RoomItem>) => {
@@ -785,7 +948,7 @@ export default function App() {
       return;
     }
     if (!canEdit) {
-      setView('house');
+      navigateTo('house');
       notify('请选择或创建一间自己的房间来装扮吧！');
       return;
     }
@@ -793,16 +956,90 @@ export default function App() {
   };
 
   const handleShareActive = () => {
-    const shareUrl = `${window.location.origin}/?room=${activeRoom.id}`;
-    const shareCopy = `我把关于「我爱你」的珍藏装进了 3D 小屋「${activeRoom.name}」，推门来看看吧：${shareUrl}`;
-    navigator.clipboard?.writeText(shareCopy).catch(() => {});
-    setCopiedShare(true);
-    notify(
-      activeRoom.isPublic
-        ? '已复制分享邀请语与链接，发给朋友即可走进参观！'
-        : '已复制链接（当前为私密房间，可在房间设置里设为公开）',
-    );
-    window.setTimeout(() => setCopiedShare(false), 2000);
+    setItemsDrawerOpen(false);
+    setThemeDrawerOpen(false);
+    setShareModalRoom({
+      id: activeRoom.id,
+      name: activeRoom.name,
+      subtitle: activeRoom.subtitle,
+      loveTarget: activeRoom.loveTarget,
+      ownerNickname: activeRoom.ownerNickname,
+      isOwner: activeRoom.isOwner,
+      isPublic: activeRoom.isPublic,
+      shareEnabled: activeRoom.shareEnabled,
+      shareToken: activeRoom.shareToken || activeShareToken || undefined,
+      rewardText: activeRoom.rewardText,
+      completionsCount: activeRoom.completionsCount,
+      coverUrl: activeRoom.coverUrl,
+      itemCount: activeRoom.items.length,
+    });
+  };
+
+  const handleShareFromMyHouse = (room: RoomSummary) => {
+    setShareModalRoom({
+      id: room.id,
+      name: room.name,
+      subtitle: room.subtitle,
+      loveTarget: room.loveTarget,
+      ownerNickname: room.ownerNickname,
+      isOwner: room.isOwner,
+      isPublic: room.isPublic,
+      shareEnabled: room.shareEnabled,
+      shareToken: room.shareToken,
+      rewardText: room.rewardText,
+      completionsCount: room.completionsCount,
+      coverUrl: room.coverUrl,
+      itemCount: room.itemCount,
+    });
+  };
+
+  const handleUpdateShareConfig = async (
+    roomId: string,
+    patch: { rewardText?: string; shareEnabled?: boolean; isPublic?: boolean },
+  ) => {
+    try {
+      const updated = await updateRoom(roomId, patch);
+      setActiveRoom((cur) => (cur.id === roomId ? updated : cur));
+      setMyRooms((prev) =>
+        prev.map((r) =>
+          r.id === roomId
+            ? {
+                ...r,
+                isPublic: updated.isPublic,
+                rewardText: updated.rewardText,
+                shareEnabled: updated.shareEnabled,
+                shareToken: updated.shareToken,
+              }
+            : r,
+        ),
+      );
+      setPublicRooms((prev) =>
+        prev.map((r) =>
+          r.id === roomId
+            ? {
+                ...r,
+                rewardText: updated.rewardText,
+                shareEnabled: updated.shareEnabled,
+              }
+            : r,
+        ),
+      );
+      setShareModalRoom((cur) =>
+        cur && cur.id === roomId
+          ? {
+              ...cur,
+              isPublic: updated.isPublic,
+              rewardText: updated.rewardText,
+              shareEnabled: updated.shareEnabled,
+              shareToken: updated.shareToken,
+              completionsCount: updated.completionsCount,
+            }
+          : cur,
+      );
+    } catch (err) {
+      notify((err as Error).message || '保存分享设置失败');
+      throw err;
+    }
   };
 
   const hudGlass = theme.isDark
@@ -841,10 +1078,16 @@ export default function App() {
           meadowMood={meadowMood}
           guestEntering={guestEntering}
           onSelectMood={(m) => setMeadowMood(m)}
-          onEnterMyHouse={() => (user ? setView('house') : setAuthOpen(true))}
+          onEnterMyHouse={() => (user ? navigateTo('house') : setAuthOpen(true))}
           onQuickGuestEnter={() => void handleQuickGuestEnter()}
-          onEnterLobby={() => setView('lobby')}
-          onPlayShowcase={() => setView('room')}
+          onEnterLobby={() => navigateTo('lobby')}
+          onPlayShowcase={() => {
+            if (publicRooms[0]) {
+              void openRoomById(publicRooms[0].id, true);
+            } else {
+              navigateTo('room');
+            }
+          }}
         />
       )}
 
@@ -876,6 +1119,7 @@ export default function App() {
               myRooms={myRooms}
               myAssets={myAssets}
               meadowMood={meadowMood}
+              hasExternalModal={Boolean(shareModalRoom || confirmDialog || editingRoom || authOpen)}
               onOpenRoom={(id) => void openRoomById(id, true)}
               onCreateRoom={handleCreateRoom}
               onEditRoom={(r) =>
@@ -893,6 +1137,7 @@ export default function App() {
               onTogglePublic={handleTogglePublic}
               onDeleteRoom={handleDeleteRoom}
               onDeleteAsset={handleDeleteAsset}
+              onShareRoom={handleShareFromMyHouse}
               onGoLobby={() => navigateTo('lobby')}
               onGoLanding={() => navigateTo('landing')}
               onOpenAuth={() => setAuthOpen(true)}
@@ -904,7 +1149,17 @@ export default function App() {
       </Suspense>
 
       {/* === INTERACTIVE 3D INTERIOR ROOM VIEW === */}
-      {view === 'room' && (
+      {view === 'room' && resolvingUrlRoom && (
+        <div
+          className="flex h-full w-full flex-col items-center justify-center gap-3 text-xs text-[#7E6C60]"
+          style={{ background: theme.bgGradient }}
+        >
+          <span className="h-8 w-8 animate-spin rounded-full border-2 border-[#D97B66]/30 border-t-[#D97B66]" />
+          <span>正在为你推开小屋的门…</span>
+        </div>
+      )}
+
+      {view === 'room' && !resolvingUrlRoom && (
         <>
           <Suspense
             fallback={
@@ -1114,7 +1369,7 @@ export default function App() {
                     </button>
                   )}
 
-                  {activeRoom.isPublic && (
+                  {(activeRoom.isPublic || Boolean(activeShareToken)) && (
                     <button
                       onClick={() => void handleLikeRoom(activeRoom.id)}
                       className={`inline-flex items-center gap-1 rounded-2xl border px-2.5 py-2 text-xs font-semibold shadow-soft backdrop-blur-md transition hover:scale-[1.03] sm:px-3 sm:py-2.5 ${
@@ -1158,14 +1413,10 @@ export default function App() {
                   <button
                     onClick={handleShareActive}
                     className={`inline-flex items-center gap-1.5 rounded-2xl border px-2.5 py-2 text-xs font-semibold shadow-soft backdrop-blur-md transition sm:px-3 sm:py-2.5 ${hudGlass}`}
-                    title="复制分享链接"
+                    title="生成分享链接、二维码与通关奖励"
                   >
-                    {copiedShare ? (
-                      <Check className="h-4 w-4 text-emerald-500" />
-                    ) : (
-                      <Share2 className="h-4 w-4 text-[#D97B66]" />
-                    )}
-                    <span className="hidden lg:inline">{copiedShare ? '已复制' : '分享'}</span>
+                    <Share2 className="h-4 w-4 text-[#D97B66]" />
+                    <span className="hidden lg:inline">分享</span>
                   </button>
 
                   <button
@@ -1252,6 +1503,7 @@ export default function App() {
                                   <img
                                     src={item.imageUrl}
                                     alt={item.title}
+                                    crossOrigin="anonymous"
                                     className="h-10 w-10 shrink-0 rounded-lg bg-white/70 object-contain p-0.5"
                                   />
                                   <div className="min-w-0 flex-1">
@@ -1371,6 +1623,7 @@ export default function App() {
                       }}
                       onDeselectItem={() => setSelectedItemId(null)}
                       onDone={() => {
+                        flushPendingSaves();
                         setIsEditMode(false);
                         setSelectedItemId(null);
                         setSelectedFurnitureId(null);
@@ -1427,7 +1680,7 @@ export default function App() {
                         </button>
                       ) : (
                         <button
-                          onClick={() => (user ? setView('house') : setAuthOpen(true))}
+                          onClick={() => (user ? navigateTo('house') : setAuthOpen(true))}
                           className="inline-flex items-center gap-1.5 rounded-full px-3.5 py-2.5 text-xs font-semibold transition hover:bg-black/5"
                         >
                           <Sparkles className="h-4 w-4 text-[#D97B66]" />
@@ -1453,6 +1706,7 @@ export default function App() {
             onUpdateItem={handleUpdateItemImmediate}
             onDeleteItem={handleDeleteItem}
             onStartAdjust={(item) => {
+              isEditModeRef.current = true;
               setCameraMode('global');
               setEditTab('stickers');
               setSelectedItemId(item.id);
@@ -1466,12 +1720,34 @@ export default function App() {
           <MemoryLetterModal
             open={finaleOpen}
             room={activeRoom}
+            user={user}
+            shareToken={activeShareToken}
             hasLiked={likedIds.has(activeRoom.id)}
+            canLike={activeRoom.isPublic || Boolean(activeShareToken)}
             receipt={dwellReceipt}
+            completion={finaleCompletion}
+            onRecordedCompletion={(rec, nextCount) => {
+              setFinaleCompletion(rec);
+              setActiveRoom((cur) => ({ ...cur, completionsCount: nextCount }));
+              setMyRooms((prev) =>
+                prev.map((r) => (r.id === activeRoom.id ? { ...r, completionsCount: nextCount } : r)),
+              );
+              setPublicRooms((prev) =>
+                prev.map((r) => (r.id === activeRoom.id ? { ...r, completionsCount: nextCount } : r)),
+              );
+            }}
             onClose={() => setFinaleOpen(false)}
             onLike={() => void handleLikeRoom(activeRoom.id)}
-            onSavePostcard={handleSnapshotPostcard}
             onReExplore={handleReExploreRoom}
+            onNotify={notify}
+          />
+        )}
+
+        {shareModalRoom && (
+          <ShareRoomModal
+            room={shareModalRoom}
+            onClose={() => setShareModalRoom(null)}
+            onUpdateShareConfig={shareModalRoom.isOwner ? handleUpdateShareConfig : undefined}
           />
         )}
 

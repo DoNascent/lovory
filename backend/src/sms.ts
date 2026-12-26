@@ -55,6 +55,7 @@ export async function sendAliyunSmsOtp(phone: string, code: string): Promise<voi
       'Content-Type': 'application/x-www-form-urlencoded; charset=utf-8',
     },
     body,
+    signal: AbortSignal.timeout(10_000),
   });
 
   const payload = (await res.json().catch(() => ({}))) as {

@@ -2,7 +2,6 @@ import React, { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 import {
   ArrowRight,
-  Check,
   Compass,
   Globe,
   Heart,
@@ -35,6 +34,7 @@ interface MyHouseViewProps {
   myRooms: RoomSummary[];
   myAssets: UserAsset[];
   meadowMood: MeadowMood;
+  hasExternalModal?: boolean;
   onOpenRoom: (id: string) => void;
   onCreateRoom: (payload: {
     name: string;
@@ -48,6 +48,7 @@ interface MyHouseViewProps {
   onTogglePublic: (room: RoomSummary) => Promise<void>;
   onDeleteRoom: (id: string) => Promise<void>;
   onDeleteAsset: (assetId: string) => Promise<void>;
+  onShareRoom: (room: RoomSummary) => void;
   onGoLobby: () => void;
   onGoLanding: () => void;
   onOpenAuth: () => void;
@@ -60,6 +61,7 @@ export const MyHouseView: React.FC<MyHouseViewProps> = ({
   myRooms,
   myAssets,
   meadowMood,
+  hasExternalModal = false,
   onOpenRoom,
   onCreateRoom,
   onEditRoom,
@@ -67,6 +69,7 @@ export const MyHouseView: React.FC<MyHouseViewProps> = ({
   onTogglePublic,
   onDeleteRoom,
   onDeleteAsset,
+  onShareRoom,
   onGoLobby,
   onGoLanding,
   onOpenAuth,
@@ -82,19 +85,22 @@ export const MyHouseView: React.FC<MyHouseViewProps> = ({
   const [themeId, setThemeId] = useState<RoomThemeId>('cream-wood');
   const [isPublic, setIsPublic] = useState(true);
   const [formError, setFormError] = useState('');
-  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [failedCovers, setFailedCovers] = useState<Record<string, string>>({});
 
   const isNight = meadowMood === 'night';
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !settingsOpen && !creating) {
-        onGoLanding();
+      if (e.key !== 'Escape' || hasExternalModal || settingsOpen) return;
+      if (creating) {
+        setCreating(false);
+        return;
       }
+      onGoLanding();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [onGoLanding, settingsOpen, creating]);
+  }, [onGoLanding, settingsOpen, creating, hasExternalModal]);
 
   const handleCreate = async (e?: React.FormEvent) => {
     e?.preventDefault();
@@ -121,13 +127,6 @@ export const MyHouseView: React.FC<MyHouseViewProps> = ({
     } finally {
       setSubmitting(false);
     }
-  };
-
-  const copyShare = (room: RoomSummary) => {
-    const shareUrl = `${window.location.origin}/?room=${room.id}`;
-    navigator.clipboard?.writeText(shareUrl).catch(() => {});
-    setCopiedId(room.id);
-    window.setTimeout(() => setCopiedId(null), 2000);
   };
 
   const backdropStyle =
@@ -396,11 +395,15 @@ export const MyHouseView: React.FC<MyHouseViewProps> = ({
                         className="relative aspect-[16/10] w-full cursor-pointer overflow-hidden"
                         style={{ background: theme.bgGradient }}
                       >
-                        {room.coverUrl ? (
+                        {room.coverUrl && failedCovers[room.id] !== room.coverUrl ? (
                           <img
                             src={room.coverUrl}
                             alt={`${room.name} 预览图`}
                             loading="lazy"
+                            crossOrigin="anonymous"
+                            onError={() =>
+                              setFailedCovers((prev) => ({ ...prev, [room.id]: room.coverUrl || '' }))
+                            }
                             className="h-full w-full object-cover transition duration-500 group-hover:scale-[1.04]"
                           />
                         ) : (
@@ -467,14 +470,14 @@ export const MyHouseView: React.FC<MyHouseViewProps> = ({
                         </div>
 
                         <div
-                          className={`mt-3.5 flex items-center justify-between border-t pt-3 ${
+                          className={`mt-3.5 flex flex-wrap items-center justify-between gap-y-2 border-t pt-3 ${
                             isNight ? 'border-white/15' : 'border-black/10'
                           }`}
                         >
                           <div className="flex items-center gap-1.5">
                             <button
                               onClick={() => void onTogglePublic(room)}
-                              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-medium transition ${
+                              className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-medium transition ${
                                 room.isPublic
                                   ? 'bg-emerald-500/15 text-emerald-600'
                                   : isNight
@@ -494,32 +497,23 @@ export const MyHouseView: React.FC<MyHouseViewProps> = ({
                               )}
                             </button>
 
-                            {room.isPublic && (
-                              <button
-                                onClick={() => copyShare(room)}
-                                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-medium transition ${
-                                  isNight
-                                    ? 'bg-white/10 text-[#D4E0FA] hover:bg-white/20'
-                                    : 'bg-black/5 text-[#5D4C42] hover:bg-black/10'
-                                }`}
-                              >
-                                {copiedId === room.id ? (
-                                  <>
-                                    <Check className="h-3 w-3 text-emerald-500" /> 已复制
-                                  </>
-                                ) : (
-                                  <>
-                                    <Share2 className="h-3 w-3" /> 分享
-                                  </>
-                                )}
-                              </button>
-                            )}
+                            <button
+                              onClick={() => onShareRoom(room)}
+                              className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-medium transition ${
+                                isNight
+                                  ? 'bg-white/10 text-[#D4E0FA] hover:bg-white/20'
+                                  : 'bg-black/5 text-[#5D4C42] hover:bg-black/10'
+                              }`}
+                              title="生成分享链接、二维码与通关奖励"
+                            >
+                              <Share2 className="h-3 w-3 text-[#D97B66]" /> 分享
+                            </button>
                           </div>
 
                           <div className="flex items-center gap-1">
                             <button
                               onClick={() => onEditRoom(room)}
-                              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-medium transition ${
+                              className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-medium transition ${
                                 isNight
                                   ? 'bg-white/10 text-[#D4E0FA] hover:bg-white/20'
                                   : 'bg-black/5 text-[#5D4C42] hover:bg-black/10'
@@ -623,6 +617,7 @@ export const MyHouseView: React.FC<MyHouseViewProps> = ({
                           <img
                             src={asset.imageUrl}
                             alt={asset.title}
+                            crossOrigin="anonymous"
                             className="max-h-20 max-w-full object-contain drop-shadow-sm"
                           />
                         </div>
@@ -650,6 +645,7 @@ export const MyHouseView: React.FC<MyHouseViewProps> = ({
       <SettingsModal
         open={settingsOpen}
         user={user}
+        disableEscape={hasExternalModal}
         onClose={() => setSettingsOpen(false)}
         onUpdateNickname={onUpdateNickname}
         onRequestLogout={() =>

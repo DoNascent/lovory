@@ -149,6 +149,22 @@ export async function initDatabase(): Promise<Database> {
     );
 
     CREATE INDEX IF NOT EXISTS idx_assets_owner ON user_assets(owner_id, created_at);
+
+    -- Visitor Completion Guestbook ("通关访客留名与兑奖记录")
+    CREATE TABLE IF NOT EXISTS room_completions (
+      id TEXT PRIMARY KEY,
+      room_id TEXT NOT NULL,
+      visitor_name TEXT NOT NULL DEFAULT '匿名访客',
+      note TEXT NOT NULL DEFAULT '',
+      top_item_title TEXT NOT NULL DEFAULT '',
+      top_item_seconds INTEGER NOT NULL DEFAULT 0,
+      reward_snapshot TEXT NOT NULL DEFAULT '',
+      claim_code TEXT NOT NULL DEFAULT '',
+      created_at INTEGER NOT NULL,
+      FOREIGN KEY (room_id) REFERENCES rooms(id) ON DELETE CASCADE
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_completions_room ON room_completions(room_id, created_at);
   `);
 
   // Safe migrations for existing lovory.sqlite databases
@@ -162,9 +178,43 @@ export async function initDatabase(): Promise<Database> {
   );
   ensureColumn(dbInstance, 'rooms', 'closing_note', "closing_note TEXT NOT NULL DEFAULT ''");
   ensureColumn(dbInstance, 'rooms', 'cover_key', 'cover_key TEXT');
+  ensureColumn(dbInstance, 'rooms', 'reward_text', "reward_text TEXT NOT NULL DEFAULT ''");
+  ensureColumn(dbInstance, 'rooms', 'share_enabled', 'share_enabled INTEGER NOT NULL DEFAULT 1');
+  ensureColumn(dbInstance, 'rooms', 'share_token', "share_token TEXT NOT NULL DEFAULT ''");
+  ensureColumn(
+    dbInstance,
+    'rooms',
+    'completions_count',
+    'completions_count INTEGER NOT NULL DEFAULT 0',
+  );
 
   seedShowcaseRooms(dbInstance);
   seedAmaoShowcaseRoom(dbInstance);
+
+  // Ensure every existing room has a unique unguessable share_token for private link/QR sharing
+  const missingTokenStmt = dbInstance.prepare(
+    `SELECT id FROM rooms WHERE share_token IS NULL OR share_token = ''`,
+  );
+  const missingIds: string[] = [];
+  while (missingTokenStmt.step()) {
+    const r = missingTokenStmt.getAsObject() as { id?: string };
+    if (r.id) missingIds.push(r.id);
+  }
+  missingTokenStmt.free();
+  for (const rid of missingIds) {
+    dbInstance.run(`UPDATE rooms SET share_token = ? WHERE id = ?`, [
+      crypto.randomBytes(6).toString('hex'),
+      rid,
+    ]);
+  }
+
+  // Seed warm example rewards for demo couple/idol rooms (keep Amao memorial room pure)
+  dbInstance.run(
+    `UPDATE rooms SET reward_text = '一起去吃一顿热乎乎的火锅' WHERE id = 'showcase-warm-couple' AND reward_text = ''`,
+  );
+  dbInstance.run(
+    `UPDATE rooms SET reward_text = '下次一起去看一场演唱会' WHERE id = 'showcase-starlight-base' AND reward_text = ''`,
+  );
 
   // Bind official real-rendered 3D WebP covers for showcase rooms (idempotent)
   const officialCovers: [string, string][] = [
@@ -195,13 +245,16 @@ export function queryAll<T = Record<string, unknown>>(
 ): T[] {
   const db = getDb();
   const stmt = db.prepare(sql);
-  stmt.bind(params);
-  const rows: T[] = [];
-  while (stmt.step()) {
-    rows.push(stmt.getAsObject() as T);
+  try {
+    stmt.bind(params);
+    const rows: T[] = [];
+    while (stmt.step()) {
+      rows.push(stmt.getAsObject() as T);
+    }
+    return rows;
+  } finally {
+    stmt.free();
   }
-  stmt.free();
-  return rows;
 }
 
 export function queryOne<T = Record<string, unknown>>(
@@ -218,9 +271,12 @@ export function runExec(
 ): void {
   const db = getDb();
   const stmt = db.prepare(sql);
-  stmt.bind(params);
-  stmt.step();
-  stmt.free();
+  try {
+    stmt.bind(params);
+    stmt.step();
+  } finally {
+    stmt.free();
+  }
   flushToDisk();
 }
 

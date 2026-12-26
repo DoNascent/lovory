@@ -235,7 +235,7 @@ export const Sticker3D: React.FC<Sticker3DProps> = ({
             opacity={0.32}
             color="#E8F4FF"
             roughness={0.08}
-            transmission={0.2}
+            clearcoat={1}
             side={THREE.DoubleSide}
           />
         </mesh>

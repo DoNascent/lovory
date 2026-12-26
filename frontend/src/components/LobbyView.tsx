@@ -38,6 +38,10 @@ const RoomPreviewMedia: React.FC<{ room: RoomSummary }> = ({ room }) => {
   const targetMeta = LOVE_TARGET_META[room.loveTarget] || LOVE_TARGET_META.partner;
   const showRealCover = Boolean(room.coverUrl && !imgFailed);
 
+  useEffect(() => {
+    setImgFailed(false);
+  }, [room.coverUrl]);
+
   return (
     <div className="relative aspect-[16/10] w-full overflow-hidden bg-[#ECE1D2]">
       {showRealCover ? (
@@ -45,6 +49,7 @@ const RoomPreviewMedia: React.FC<{ room: RoomSummary }> = ({ room }) => {
           src={room.coverUrl}
           alt={`${room.name} 3D 房间实景预览`}
           loading="lazy"
+          crossOrigin="anonymous"
           onError={() => setImgFailed(true)}
           className="h-full w-full object-cover transition duration-500 group-hover:scale-[1.04]"
         />
@@ -104,14 +109,6 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
   const [sortBy, setSortBy] = useState<'popular' | 'latest'>('popular');
 
   const isNight = meadowMood === 'night';
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onGoLanding();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onGoLanding]);
 
   const filteredRooms = useMemo(() => {
     const q = query.trim().toLowerCase();

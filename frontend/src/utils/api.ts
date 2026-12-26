@@ -1,6 +1,7 @@
 import {
   AuthUser,
   FurnitureInstance,
+  RoomCompletionRecord,
   RoomData,
   RoomItem,
   RoomSummary,
@@ -215,13 +216,40 @@ export async function fetchMyRooms(): Promise<RoomSummary[]> {
   return res.rooms;
 }
 
-export async function fetchRoomById(id: string): Promise<RoomData> {
-  const res = await apiFetch<{ room: RoomData }>(`/api/rooms/${encodeURIComponent(id)}`);
+export async function fetchRoomById(id: string, shareToken?: string | null): Promise<RoomData> {
+  const qs = shareToken ? `?share=${encodeURIComponent(shareToken)}` : '';
+  const res = await apiFetch<{ room: RoomData }>(`/api/rooms/${encodeURIComponent(id)}${qs}`);
   return hydrateRoomUrls(res.room);
 }
 
-export async function likeRoom(id: string): Promise<{ likesCount: number }> {
-  return apiFetch(`/api/rooms/${encodeURIComponent(id)}/like`, { method: 'POST' });
+export async function likeRoom(
+  id: string,
+  shareToken?: string | null,
+): Promise<{ likesCount: number }> {
+  const qs = shareToken ? `?share=${encodeURIComponent(shareToken)}` : '';
+  return apiFetch(`/api/rooms/${encodeURIComponent(id)}/like${qs}`, { method: 'POST' });
+}
+
+export async function recordRoomCompletion(
+  roomId: string,
+  payload: {
+    visitorName?: string;
+    note?: string;
+    topItemTitle?: string;
+    topItemSeconds?: number;
+    shareToken?: string | null;
+  },
+): Promise<{ completionsCount: number; completion: RoomCompletionRecord }> {
+  return apiFetch(`/api/rooms/${encodeURIComponent(roomId)}/completions`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function fetchRoomCompletions(
+  roomId: string,
+): Promise<{ completionsCount: number; completions: RoomCompletionRecord[] }> {
+  return apiFetch(`/api/rooms/${encodeURIComponent(roomId)}/completions`);
 }
 
 export async function createRoom(payload: {
@@ -232,6 +260,8 @@ export async function createRoom(payload: {
   isPublic: boolean;
   doorplateStyle?: string;
   closingNote?: string;
+  rewardText?: string;
+  shareEnabled?: boolean;
   furniture?: FurnitureInstance[];
 }): Promise<RoomData> {
   const res = await apiFetch<{ room: RoomData }>('/api/rooms', {
@@ -253,6 +283,8 @@ export async function updateRoom(
       | 'isPublic'
       | 'doorplateStyle'
       | 'closingNote'
+      | 'rewardText'
+      | 'shareEnabled'
       | 'coverKey'
       | 'furniture'
     >

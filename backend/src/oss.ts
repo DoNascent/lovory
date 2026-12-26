@@ -59,6 +59,13 @@ export function isValidObjectKey(key: string): boolean {
   );
 }
 
+/** Strictly restricts user-submitted media keys so clients can NEVER reference or delete platform `assets/`! */
+export function isValidUserUploadKey(key: string): boolean {
+  if (!key || typeof key !== 'string') return false;
+  if (key.startsWith('/') || key.includes('..') || key.includes('\\')) return false;
+  return key.startsWith('uploads/') || key.startsWith('avatars/');
+}
+
 export function validateUploadRequest(
   purpose: string,
   contentType: string,
@@ -135,6 +142,9 @@ export async function signGetUrl(
   const now = Date.now();
   const cached = signedGetCache.get(cacheKey);
   if (cached && cached.validUntil > now) {
+    // True LRU promotion so hot showcase/model URLs are never evicted first
+    signedGetCache.delete(cacheKey);
+    signedGetCache.set(cacheKey, cached);
     return cached.url;
   }
 
@@ -158,13 +168,15 @@ export async function signGetUrl(
     });
   }
 
-  // Reuse the same signed URL for 50% of its TTL (guarantees at least 50% remaining validity)
-  const reuseMs = Math.max(60_000, Math.floor(expiresSeconds * 500));
-  if (signedGetCache.size >= MAX_SIGNED_URL_CACHE) {
-    const oldestKey = signedGetCache.keys().next().value;
-    if (oldestKey) signedGetCache.delete(oldestKey);
+  // Reuse the same signed URL for strictly 50% of its TTL (never exceeds remaining validity!)
+  const reuseMs = Math.floor(Math.max(0, expiresSeconds) * 500);
+  if (reuseMs > 0) {
+    if (signedGetCache.size >= MAX_SIGNED_URL_CACHE) {
+      const oldestKey = signedGetCache.keys().next().value;
+      if (oldestKey) signedGetCache.delete(oldestKey);
+    }
+    signedGetCache.set(cacheKey, { url: signedUrl, validUntil: now + reuseMs });
   }
-  signedGetCache.set(cacheKey, { url: signedUrl, validUntil: now + reuseMs });
   return signedUrl;
 }
 
@@ -201,7 +213,8 @@ export async function putAssetBuffer(
 }
 
 export async function deleteObjectBestEffort(objectKey: string): Promise<void> {
-  if (!isValidObjectKey(objectKey) || !hasAliyunCredentials()) return;
+  // Hard safety guard: NEVER allow runtime user deletion paths to delete shared platform `assets/`!
+  if (!isValidUserUploadKey(objectKey) || !hasAliyunCredentials()) return;
   invalidateSignedUrlCache(objectKey);
   try {
     const client = getClient();

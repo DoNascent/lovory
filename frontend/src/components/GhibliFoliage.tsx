@@ -132,9 +132,7 @@ function createBarkTexture(): THREE.CanvasTexture {
     ctx.fillStyle = dark
       ? `rgba(42, 27, 19, ${0.18 + rand() * 0.24})`
       : `rgba(148, 114, 86, ${0.14 + rand() * 0.2})`;
-    ctx.beginPath();
-    ctx.roundRect(x, y, bw, bh, bw * 0.5);
-    ctx.fill();
+    ctx.fillRect(x, y, bw, bh);
   }
 
   // Subtle warm lichen/moss hints near base

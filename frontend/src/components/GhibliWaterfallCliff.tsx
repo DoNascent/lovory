@@ -13,9 +13,11 @@ function mulberry32(seed: number) {
   };
 }
 
-// Pond & Waterfall shared world coordinates (framed cleanly to the left of the cottage!)
+// Shared scenic coordinates (aligned with level carved terrain basin in MeadowHomeScene.tsx)
 export const POND_CENTER: [number, number] = [-9.4, -2.2];
-export const POND_RADII: [number, number] = [3.75, 2.95];
+export const POND_RADII: [number, number] = [3.85, 3.05];
+export const POND_FLOOR_Y = -0.82;
+export const POND_WATER_Y = -0.36;
 export const CLIFF_CENTER: [number, number] = [-12.2, -5.8];
 
 interface RockAccum {
@@ -25,9 +27,6 @@ interface RockAccum {
   indices: number[];
 }
 
-/**
- * Appends a sculpted faceted-organic Genshin/Ghibli boulder or cliff crag slab into merged arrays.
- */
 function appendStylizedRock(
   acc: RockAccum,
   cx: number,
@@ -54,20 +53,18 @@ function appendStylizedRock(
   const sinY = Math.sin(yaw);
   const v = new THREE.Vector3();
 
-  // Organic layered crag displacement (deterministic per rock)
   for (let i = 0; i < pos.count; i++) {
     v.fromBufferAttribute(pos, i);
-    const n1 = Math.sin(v.x * 2.9 + phaseX) * Math.cos(v.y * 2.4 + phaseY) * Math.sin(v.z * 2.7 + phaseZ);
+    const n1 =
+      Math.sin(v.x * 2.9 + phaseX) * Math.cos(v.y * 2.4 + phaseY) * Math.sin(v.z * 2.7 + phaseZ);
     const n2 = Math.cos(v.x * 5.2 - v.z * 4.7 + phaseY) * 0.5;
-    const disp = 1.0 + n1 * 0.22 + n2 * 0.09;
+    const disp = 1.0 + n1 * 0.2 + n2 * 0.08;
     v.multiplyScalar(disp);
 
-    // Flatten top slightly for terraced cliff plateaus (allows cliff-top tree & waterfall ledge!)
     if (flatTop && v.y > 0.45) {
-      v.y = 0.45 + (v.y - 0.45) * 0.32;
+      v.y = 0.45 + (v.y - 0.45) * 0.3;
     }
-    // Slight inward taper toward top so cliff feels sturdy & monumental
-    const taper = 1.0 - Math.max(0, v.y) * 0.16;
+    const taper = 1.0 - Math.max(0, v.y) * 0.14;
     v.x *= sx * taper;
     v.y *= sy;
     v.z *= sz * taper;
@@ -91,8 +88,95 @@ function appendStylizedRock(
   nonIdx.dispose();
 }
 
+/**
+ * Builds a physically parabolic waterfall sheet with an upper horizontal "tongue" feeding
+ * smoothly over the cliff lip (v < 0) and landing at the EXACT world-space strike point (v = 1).
+ * Inspired by MIT-licensed threejs-webgl-waterfall-effect (nicksonthc/ghibli-threejs).
+ */
+function buildParabolicSheetGeometry(
+  lipWorld: THREE.Vector3,
+  fallDir: THREE.Vector3, // unit XZ direction from cliff toward pond
+  rightDir: THREE.Vector3, // unit XZ perpendicular to fallDir
+  pondY: number,
+  throwDist: number,
+  width: number,
+  zOffset: number,
+  spread: number,
+  bow: number,
+): THREE.BufferGeometry {
+  const segU = 12;
+  const tongueRows = 4;
+  const dropRows = 32;
+  const totalRows = tongueRows + dropRows;
+  const dropH = lipWorld.y - (pondY - 0.06);
+
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+  const pt = new THREE.Vector3();
+
+  for (let r = 0; r <= totalRows; r++) {
+    let v: number;
+    let y: number;
+    let fwd: number;
+    let rowWidth: number;
+    let rowBow: number;
+
+    if (r < tongueRows) {
+      // Horizontal feed stream sliding over the mossy cliff ledge toward the lip (v in [-0.14, 0))
+      const t = r / tongueRows; // 0 = back on ledge, 1 = at lip
+      v = -0.14 * (1 - t);
+      y = lipWorld.y + 0.08 * (1 - t);
+      fwd = zOffset - 0.85 * (1 - t);
+      rowWidth = width * (0.86 + 0.14 * t);
+      rowBow = bow * 0.15 * t;
+    } else {
+      // Parabolic gravity drop from lip (v = 0) straight to pond strike point (v = 1)
+      v = (r - tongueRows) / dropRows;
+      y = lipWorld.y - v * dropH;
+      // Exact sqrt(v) gravity trajectory -> at v=1, fwd = zOffset + throwDist!
+      fwd = zOffset + throwDist * Math.sqrt(v);
+      rowWidth = width * (1.0 + v * spread);
+      rowBow = bow * (0.22 + 0.78 * v);
+    }
+
+    for (let c = 0; c <= segU; c++) {
+      const u = c / segU;
+      const centered = (u - 0.5) * 2.0; // -1..1
+      const arch = (1.0 - centered * centered) * rowBow;
+      const lateral = (u - 0.5) * rowWidth;
+
+      pt.copy(lipWorld)
+        .addScaledVector(fallDir, fwd + arch)
+        .addScaledVector(rightDir, lateral);
+      pt.y = y;
+
+      positions.push(pt.x, pt.y, pt.z);
+      uvs.push(u, v);
+    }
+  }
+
+  const stride = segU + 1;
+  for (let r = 0; r < totalRows; r++) {
+    for (let c = 0; c < segU; c++) {
+      const a = r * stride + c;
+      const b = (r + 1) * stride + c;
+      const d = (r + 1) * stride + (c + 1);
+      const e = r * stride + (c + 1);
+      indices.push(a, b, e, b, d, e);
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
 // ==============================================================================
-// 1. STYLIZED MOSSY ANIME ROCK & CLIFF SHADER (100% NaN-Safe GLSL ES)
+// 1. STYLIZED MOSSY ANIME ROCK & WET CLIFF SHADER (Strict GLSL ES, NaN-safe)
 // ==============================================================================
 const ROCK_VERTEX_SHADER = /* glsl */ `
   attribute vec3 color;
@@ -119,6 +203,8 @@ const ROCK_FRAGMENT_SHADER = /* glsl */ `
   uniform vec3 uMossLit;
   uniform vec3 uMossShadow;
   uniform vec3 uFogColor;
+  uniform vec3 uImpactWorld;
+  uniform float uPondY;
   uniform float uFogNear;
   uniform float uFogFar;
 
@@ -148,25 +234,28 @@ const ROCK_FRAGMENT_SHADER = /* glsl */ `
     vec3 L = normalize(uSunDir);
     float ndl = dot(N, L) * 0.5 + 0.5;
 
-    // Subtle geological strata bands & painterly rock grain
     float strata = noise2D(vec2(vWorldPos.x * 0.45 + vWorldPos.z * 0.45, vWorldPos.y * 1.4));
     float rockBand = smoothstep(0.28, 0.72, ndl + (strata - 0.5) * 0.24);
     vec3 rockCol = mix(uRockShadow, uRockLight, rockBand) * vTone;
 
-    // Stylized lush moss / grass cap on upward-facing cliff ledges & boulder tops
+    // Soaked dark glistening cliff face immediately behind & around the waterfall plunge
+    float fallProx = 1.0 - smoothstep(1.2, 3.8, length(vWorldPos.xz - uImpactWorld.xz));
+    float splashH = 1.0 - smoothstep(uPondY + 3.2, uPondY + 5.2, vWorldPos.y);
+    float cliffWet = fallProx * splashH;
+
+    // Stylized lush moss / grass cap on upward-facing cliff ledges (less moss in soaked chute)
     float mossNoise = noise2D(vWorldPos.xz * 0.65);
     float mossMask = smoothstep(0.46, 0.72, N.y + (mossNoise - 0.5) * 0.26);
-    // Keep very bottom wet shoreline rocks darker & moss-free
-    float wetBand = 1.0 - smoothstep(-0.35, 0.45, vWorldPos.y);
-    mossMask *= (1.0 - wetBand * 0.85);
+    float shoreWet = 1.0 - smoothstep(uPondY - 0.2, uPondY + 0.65, vWorldPos.y);
+    mossMask *= (1.0 - shoreWet * 0.88) * (1.0 - cliffWet * 0.55);
 
     vec3 mossCol = mix(uMossShadow, uMossLit, smoothstep(0.32, 0.78, ndl));
     vec3 col = mix(rockCol, mossCol, mossMask);
 
-    // Subtle wet darkening near pond water surface
-    col *= mix(1.0, 0.72, wetBand * 0.55);
+    // Darken wet rock behind waterfall & along pond waterline for crisp white-water contrast
+    float totalWet = clamp(max(shoreWet * 0.65, cliffWet * 0.82), 0.0, 1.0);
+    col = mix(col, col * vec3(0.52, 0.58, 0.62), totalWet);
 
-    // Distance atmospheric fog
     float fog = smoothstep(uFogNear, uFogFar, vDist);
     col = mix(col, uFogColor, fog);
 
@@ -175,20 +264,27 @@ const ROCK_FRAGMENT_SHADER = /* glsl */ `
 `;
 
 // ==============================================================================
-// 2. ANIMATED GHIBLI WATERFALL SHEET SHADER (Scrolling Foam Streaks + Plunge Spray)
+// 2. 3-LAYER ACCELERATING PARABOLIC WATERFALL SHADER (Strict GLSL ES)
+//    - Glassy teal at lip -> gravity-stretched aerated streaks -> tearing spray at strike
 // ==============================================================================
 const WATERFALL_VERTEX_SHADER = /* glsl */ `
   uniform float uTime;
+  uniform float uSpeed;
   varying vec2 vUv;
+  varying vec3 vWorldPos;
   varying float vDist;
 
   void main() {
     vUv = uv;
     vec3 pos = position;
-    // Gentle liquid breathing ripple along the cascading sheet
-    float wave = sin(uv.y * 10.0 + uTime * 5.2 + uv.x * 5.0) * 0.045;
-    pos.z += wave * (1.0 - uv.y * 0.6);
-    vec4 mvPos = modelViewMatrix * vec4(pos, 1.0);
+    float drop = max(uv.y, 0.0);
+    // Subtle organic liquid ripple along the falling curtain
+    float ripple = sin(drop * 12.0 - uTime * uSpeed * 4.5 + uv.x * 6.0) * 0.032 * drop;
+    pos += normal * ripple;
+
+    vec4 wp = modelMatrix * vec4(pos, 1.0);
+    vWorldPos = wp.xyz;
+    vec4 mvPos = viewMatrix * wp;
     vDist = length(mvPos.xyz);
     gl_Position = projectionMatrix * mvPos;
   }
@@ -196,6 +292,7 @@ const WATERFALL_VERTEX_SHADER = /* glsl */ `
 
 const WATERFALL_FRAGMENT_SHADER = /* glsl */ `
   uniform float uTime;
+  uniform vec4 uLayer; // x=speed, y=alphaScale, z=streakDensity, w=seed
   uniform vec3 uWaterDeep;
   uniform vec3 uWaterLight;
   uniform vec3 uFoamColor;
@@ -204,59 +301,73 @@ const WATERFALL_FRAGMENT_SHADER = /* glsl */ `
   uniform float uFogFar;
 
   varying vec2 vUv;
+  varying vec3 vWorldPos;
   varying float vDist;
 
-  float hash21(vec2 p) {
-    p = fract(p * vec2(127.1, 311.7));
-    p += dot(p, p + 34.12);
-    return fract(p.x * p.y);
+  float h1(float n) {
+    return fract(sin(n) * 43758.5453123);
   }
-  float noise2D(vec2 p) {
+  float vn1(vec2 p) {
     vec2 i = floor(p);
     vec2 f = fract(p);
     f = f * f * (3.0 - 2.0 * f);
-    return mix(
-      mix(hash21(i), hash21(i + vec2(1.0, 0.0)), f.x),
-      mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), f.x),
-      f.y
-    );
+    float a = h1(i.x + i.y * 57.0);
+    float b = h1(i.x + 1.0 + i.y * 57.0);
+    float c = h1(i.x + (i.y + 1.0) * 57.0);
+    float d = h1(i.x + 1.0 + (i.y + 1.0) * 57.0);
+    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
   }
 
   void main() {
-    // Organic tapered stream edges so waterfall looks natural, never a hard rectangle!
-    float edgeDist = abs(vUv.x - 0.5) * 2.0;
-    float edgeNoise = noise2D(vec2(vUv.x * 4.0, vUv.y * 3.0 + uTime * 1.1)) * 0.16;
-    float edgeFade = 1.0 - smoothstep(0.68 - edgeNoise, 1.0, edgeDist);
-    if (edgeFade < 0.02) discard;
+    float v = max(vUv.y, 0.0);
+    float x = vUv.x;
+    // Gravity-accelerated streak coordinate: sqrt(v) stretches streaks as water accelerates!
+    float f = sqrt(v + 0.0001) * 2.6;
+    float sp = uTime * uLayer.x;
 
-    // Two layers of vertical rushing anime foam streaks
-    float streak1 = noise2D(vec2(vUv.x * 11.0, vUv.y * 4.2 + uTime * 1.95));
-    float streak2 = noise2D(vec2(vUv.x * 20.0 + 3.1, vUv.y * 6.5 + uTime * 2.85));
-    float streaks = smoothstep(0.42, 0.78, streak1 * 0.62 + streak2 * 0.48);
+    float streak =
+      vn1(vec2(x * 18.0 * uLayer.z + uLayer.w, f * 3.0 - sp * 2.2)) * 0.50 +
+      vn1(vec2(x * 44.0 * uLayer.z + uLayer.w, f * 6.5 - sp * 3.4)) * 0.32 +
+      vn1(vec2(x * 96.0 * uLayer.z, f * 13.0 - sp * 4.8)) * 0.18;
 
-    // Bright frothy lip at crest (vUv.y near 1) & turbulent splash foam at plunge base (vUv.y near 0)
-    float topFoam = smoothstep(0.80, 0.98, vUv.y + streak2 * 0.12);
-    float bottomFoam = 1.0 - smoothstep(0.04, 0.28, vUv.y - streak1 * 0.12);
-    float sideFoam = smoothstep(0.55, 0.88, edgeDist + streak2 * 0.12);
+    // Glassy translucent teal at the lip (v=0) -> white aerated streaks below
+    float aer = smoothstep(0.0, 0.24, v);
+    float fray = vn1(vec2(x * 7.0 + uLayer.w, v * 5.0 - sp * 1.5));
 
-    float foam = clamp(streaks * 0.58 + topFoam * 0.85 + bottomFoam * 0.95 + sideFoam * 0.45, 0.0, 1.0);
+    // Strictly ascending smoothsteps (edge0 < edge1) for NaN-free WebGL ES compliance!
+    float edgeW = 0.09 + 0.17 * fray * aer;
+    float edgeL = smoothstep(0.0, edgeW, x);
+    float edgeR = 1.0 - smoothstep(1.0 - edgeW, 1.0, x);
+    float edge = edgeL * edgeR;
+    if (edge < 0.01) discard;
 
-    vec3 body = mix(uWaterDeep, uWaterLight, 0.35 + 0.65 * vUv.y);
-    vec3 col = mix(body, uFoamColor, foam);
+    // Tongue fades in smoothly behind the mossy cliff lip (vUv.y in [-0.14, 0])
+    float tongueFade = smoothstep(-0.14, -0.02, vUv.y);
 
-    // Soft fade at very top & very bottom for seamless blending
-    float topCap = 1.0 - smoothstep(0.94, 1.0, vUv.y);
-    float alpha = edgeFade * topCap * mix(0.84, 0.98, foam);
+    // Tear gently into spray filaments over the bottom 20% near plunge strike
+    float sprayNoise = vn1(vec2(x * 26.0 + uLayer.w, v * 20.0 - sp * 6.2));
+    float bottomTear = 1.0 - smoothstep(0.80, 1.0, v) * smoothstep(0.32, 0.78, sprayNoise) * 0.55;
+
+    float alpha = edge * tongueFade * bottomTear * mix(0.62, 0.30 + 0.70 * smoothstep(0.26, 0.68, streak), aer);
+
+    // Ghibli stylized cel-water palette + bright specular crest roll (strict NaN-safe square!)
+    float foamAmt = clamp(aer * smoothstep(0.36, 0.80, streak) * 1.18 + v * 0.36, 0.0, 1.0);
+    float crestD = (vUv.y - 0.018) / 0.028;
+    float crestRoll = exp(-(crestD * crestD)) * 0.72;
+    float footFroth = smoothstep(0.82, 1.0, v) * 0.78;
+
+    vec3 body = mix(uWaterDeep, uWaterLight, 0.3 + 0.55 * aer);
+    vec3 col = mix(body, uFoamColor, clamp(foamAmt + crestRoll + footFroth, 0.0, 1.0));
 
     float fog = smoothstep(uFogNear, uFogFar, vDist);
     col = mix(col, uFogColor, fog);
 
-    gl_FragColor = vec4(clamp(col, vec3(0.0), vec3(2.2)), alpha);
+    gl_FragColor = vec4(clamp(col, vec3(0.0), vec3(2.2)), clamp(alpha * uLayer.y, 0.0, 0.98));
   }
 `;
 
 // ==============================================================================
-// 3. SHIMMERING ANIME MOUNTAIN POND SHADER (Caustics + Plunge Ripples + Shore Foam)
+// 3. EXACT WORLD-SPACE ALIGNED POND SHADER (Ripples Centered AT uImpactWorld!)
 // ==============================================================================
 const POND_VERTEX_SHADER = /* glsl */ `
   varying vec2 vUv;
@@ -275,7 +386,7 @@ const POND_VERTEX_SHADER = /* glsl */ `
 
 const POND_FRAGMENT_SHADER = /* glsl */ `
   uniform float uTime;
-  uniform vec3 uSunDir;
+  uniform vec3 uImpactWorld;
   uniform vec3 uDeepColor;
   uniform vec3 uShallowColor;
   uniform vec3 uFoamColor;
@@ -307,34 +418,44 @@ const POND_FRAGMENT_SHADER = /* glsl */ `
   void main() {
     vec2 p = (vUv - 0.5) * 2.0;
     float r = length(p);
-    float edgeWobble = (noise2D(p * 3.5 + 1.2) - 0.5) * 0.18;
+    float edgeWobble = (noise2D(p * 3.4 + 1.2) - 0.5) * 0.16;
     float radial = r + edgeWobble;
     if (radial > 1.0) discard;
 
-    // Animated expanding plunge ripples originating near waterfall impact point (-0.38, -0.45)
-    vec2 impact = p - vec2(-0.34, -0.42);
-    float impDist = length(impact);
-    float ringWave = sin(impDist * 22.0 - uTime * 3.8) * 0.5 + 0.5;
-    float plungeRings = smoothstep(0.74, 0.96, ringWave) * (1.0 - smoothstep(0.05, 0.95, impDist));
-    float plungeCore = 1.0 - smoothstep(0.08, 0.34, impDist + (noise2D(p * 6.0 - uTime) - 0.5) * 0.14);
+    // 100% EXACT WORLD-SPACE DISTANCE from where the parabolic waterfall strikes the pond!
+    vec2 toImpact = vWorldPos.xz - uImpactWorld.xz;
+    float impDist = length(toImpact);
+    float wob = (noise2D(vWorldPos.xz * 2.4 - uTime * 0.9) - 0.5) * 0.32;
 
-    // Stylized caustic light web
-    float c1 = noise2D(vWorldPos.xz * 1.45 + vec2(uTime * 0.32, uTime * 0.24));
-    float c2 = noise2D(vWorldPos.xz * 2.35 - vec2(uTime * 0.28, -uTime * 0.19));
-    float caustics = smoothstep(0.60, 0.88, c1 * 0.55 + c2 * 0.55);
+    // Boiling frothy white plunge collar directly at the strike line (0..1.25m)
+    float plungeCore = 1.0 - smoothstep(0.45, 1.35, impDist + wob);
+    // Concentric expanding ripple rings radiating outward from EXACT impact center!
+    float ringPhase = impDist * 4.6 - uTime * 3.2 + wob * 1.4;
+    float ringWave = sin(ringPhase) * 0.5 + 0.5;
+    float ringAtten = (1.0 - smoothstep(0.6, 4.6, impDist)) * smoothstep(0.35, 0.95, impDist);
+    float plungeRings = smoothstep(0.76, 0.95, ringWave) * ringAtten;
 
-    // Shoreline crisp anime foam ring
-    float shoreFoam = smoothstep(0.80, 0.95, radial + (c1 - 0.5) * 0.08);
-    float alpha = (1.0 - smoothstep(0.91, 1.0, radial)) * 0.90;
+    // Stylized Wind-Waker / Ghibli caustic light web
+    float c1 = noise2D(vWorldPos.xz * 1.35 + vec2(uTime * 0.28, uTime * 0.22));
+    float c2 = noise2D(vWorldPos.xz * 2.2 - vec2(uTime * 0.24, -uTime * 0.18));
+    float caustics = smoothstep(0.58, 0.86, c1 * 0.55 + c2 * 0.55);
 
-    vec3 water = mix(uDeepColor, uShallowColor, smoothstep(0.25, 0.88, radial));
-    water += uGlintColor * caustics * 0.24;
+    // Crisp white shoreline foam ring
+    float shoreFoam = smoothstep(0.81, 0.95, radial + (c1 - 0.5) * 0.08);
+    float alpha = (1.0 - smoothstep(0.92, 1.0, radial)) * 0.92;
 
-    // Sparkling sun/moon water glints
-    float sparkle = smoothstep(0.84, 0.98, noise2D(vWorldPos.xz * 3.8 + vec2(uTime * 0.55, -uTime * 0.42)));
-    water += uGlintColor * sparkle * 0.55;
+    vec3 water = mix(uDeepColor, uShallowColor, smoothstep(0.22, 0.88, radial));
+    water += uGlintColor * caustics * 0.26;
 
-    float foam = clamp(shoreFoam * 0.72 + plungeRings * 0.65 + plungeCore * 0.88, 0.0, 1.0);
+    // Sparkling sun/moon surface glints
+    float sparkle = smoothstep(
+      0.83,
+      0.97,
+      noise2D(vWorldPos.xz * 3.6 + vec2(uTime * 0.52, -uTime * 0.38))
+    );
+    water += uGlintColor * sparkle * 0.58;
+
+    float foam = clamp(shoreFoam * 0.72 + plungeRings * 0.78 + plungeCore * 0.96, 0.0, 1.0);
     vec3 col = mix(water, uFoamColor, foam);
 
     float fog = smoothstep(uFogNear, uFogFar, vDist);
@@ -345,101 +466,155 @@ const POND_FRAGMENT_SHADER = /* glsl */ `
 `;
 
 // ==============================================================================
-// 4. SOFT LUMINOUS BILLBOARD WATERFALL MIST (Zero polygon sphere edges!)
+// 4. RISING WATERFALL SPRAY MIST WITH SUBTLE 42-DEGREE SUN RAINBOW + WATER FADE
 // ==============================================================================
-const MIST_VERTEX_SHADER = /* glsl */ `
+const SPRAY_VERTEX_SHADER = /* glsl */ `
+  attribute vec4 aSeed;
+  uniform float uTime;
+  uniform vec3 uImpactWorld;
+  uniform vec3 uRightDir;
+  uniform vec3 uFallDir;
+
   varying vec2 vUv;
+  varying vec3 vWorldPos;
+  varying float vFade;
+  varying float vSeed;
+
   void main() {
     vUv = uv;
+    vSeed = aSeed.w;
+
+    float ph = fract(uTime * (0.16 + 0.12 * aSeed.z) + aSeed.w);
+    float sz = (0.75 + ph * 1.95) * (0.72 + 0.52 * aSeed.z);
+
+    // Born right along the exact waterfall strike line, billowing gently forward & upward
+    vec3 c = uImpactWorld
+      + uRightDir * (aSeed.x * 1.05 * (1.0 + ph * 0.55) + sin(uTime * 0.5 + aSeed.w * 9.0) * 0.18)
+      + uFallDir * (0.12 + ph * 1.45)
+      + vec3(0.0, 0.05 + ph * ph * 2.15 + aSeed.y * 0.25, 0.0);
+
     vec3 camRight = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);
     vec3 camUp = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
-    vec4 centerWorld = modelMatrix * vec4(0.0, 0.0, 0.0, 1.0);
-    float sx = length(vec3(modelMatrix[0][0], modelMatrix[0][1], modelMatrix[0][2]));
-    vec3 worldPos = centerWorld.xyz + camRight * (position.x * sx) + camUp * (position.y * sx);
-    gl_Position = projectionMatrix * viewMatrix * vec4(worldPos, 1.0);
+    vWorldPos = c + (camRight * position.x + camUp * position.y) * sz;
+
+    vFade = smoothstep(0.0, 0.15, ph) * (1.0 - smoothstep(0.48, 1.0, ph));
+    gl_Position = projectionMatrix * viewMatrix * vec4(vWorldPos, 1.0);
   }
 `;
 
-const MIST_FRAGMENT_SHADER = /* glsl */ `
-  uniform vec3 uColor;
-  uniform float uOpacity;
+const SPRAY_FRAGMENT_SHADER = /* glsl */ `
+  uniform vec3 uMistColor;
+  uniform vec3 uSunDir;
+  uniform float uPondY;
+  uniform float uDayFactor;
+
   varying vec2 vUv;
+  varying vec3 vWorldPos;
+  varying float vFade;
+  varying float vSeed;
+
+  float h2(vec2 p) {
+    return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+  }
+  float vn2(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(
+      mix(h2(i), h2(i + vec2(1.0, 0.0)), f.x),
+      mix(h2(i + vec2(0.0, 1.0)), h2(i + vec2(1.0, 1.0)), f.x),
+      f.y
+    );
+  }
+
   void main() {
-    vec2 p = (vUv - 0.5) * 2.0;
-    float d2 = dot(p, p);
-    if (d2 > 1.0) discard;
-    float soft = exp(-d2 * 3.6) * (1.0 - smoothstep(0.65, 1.0, d2));
-    gl_FragColor = vec4(uColor, soft * uOpacity);
+    vec2 p = vUv - 0.5;
+    float r = length(p) * 2.0;
+    if (r > 1.0) discard;
+
+    float n = vn2(p * 3.2 + vSeed * 17.0) * 0.6 + vn2(p * 7.2 + vSeed * 5.0) * 0.4;
+    // Soft radial falloff + gentle fade near water surface so zero hard line at pond plane!
+    float radialFade = 1.0 - smoothstep(0.12, 1.0, r);
+    float waterFade = smoothstep(uPondY - 0.08, uPondY + 0.45, vWorldPos.y);
+    float m = radialFade * (0.42 + 0.58 * n) * vFade * waterFade;
+
+    // Subtle physical 42-degree rainbow shimmer in sunlit mist (NaN-safe normalize!)
+    vec3 toFrag = vWorldPos - cameraPosition;
+    vec3 vDir = toFrag / max(length(toFrag), 0.0001);
+    float th = acos(clamp(dot(vDir, -normalize(uSunDir)), -1.0, 1.0));
+    float k = (th - 0.706) / 0.045;
+    vec3 bow = clamp(
+      abs(fract(vec3(1.0, 2.0 / 3.0, 1.0 / 3.0) + (1.0 - clamp(k, 0.0, 1.0)) * 0.78) * 6.0 - 3.0) - 1.0,
+      0.0,
+      1.0
+    );
+    float bw = smoothstep(-0.4, 0.15, k) * (1.0 - smoothstep(0.85, 1.4, k)) * uDayFactor;
+
+    vec3 col = mix(uMistColor, bow * 1.25, bw * 0.45);
+    gl_FragColor = vec4(col, m * (0.28 + 0.22 * bw));
   }
 `;
 
-const WaterfallMist: React.FC<{
-  origin: [number, number, number];
+// ==============================================================================
+// 5. BALLISTIC SPLASH DROPLETS LEAPING OUT FROM THE EXACT PLUNGE STRIKE LINE
+// ==============================================================================
+const WaterfallDroplets: React.FC<{
+  impactWorld: THREE.Vector3;
+  fallDir: THREE.Vector3;
+  rightDir: THREE.Vector3;
   mood: MeadowMood;
   isMobile: boolean;
-}> = ({ origin, mood, isMobile }) => {
-  const count = isMobile ? 9 : 14;
-  const groupRef = useRef<THREE.Group>(null);
+}> = ({ impactWorld, fallDir, rightDir, mood, isMobile }) => {
+  const count = isMobile ? 22 : 42;
+  const meshRef = useRef<THREE.InstancedMesh>(null);
+  const dummy = useMemo(() => new THREE.Object3D(), []);
+  const tmpPos = useMemo(() => new THREE.Vector3(), []);
 
-  const puffs = useMemo(() => {
-    const rand = mulberry32(889911);
-    return Array.from({ length: count }).map((_, i) => ({
-      offsetX: (rand() - 0.5) * 1.9,
-      offsetZ: (rand() - 0.5) * 1.2,
-      phase: i / count + rand() * 0.15,
-      speed: 0.24 + rand() * 0.12,
-      driftX: 0.28 + rand() * 0.5,
-      driftZ: 0.35 + rand() * 0.55,
-      maxScale: 1.15 + rand() * 0.85,
+  const drops = useMemo(() => {
+    const rand = mulberry32(733199);
+    return Array.from({ length: count }).map(() => ({
+      lat: (rand() - 0.5) * 1.9,
+      vx: (rand() - 0.5) * 1.4,
+      vf: 0.7 + rand() * 1.75,
+      vy: 1.6 + rand() * 1.9,
+      phase: rand(),
+      rate: 0.75 + rand() * 0.55,
+      size: 0.042 + rand() * 0.042,
     }));
   }, [count]);
 
-  const mistCol = useMemo(
-    () =>
-      new THREE.Color(
-        mood === 'night' ? '#B9E2FF' : mood === 'golden' ? '#FFF4E6' : '#FFFFFF',
-      ),
-    [mood],
-  );
-
   useFrame(({ clock }) => {
-    if (!groupRef.current) return;
+    if (!meshRef.current) return;
     const t = clock.getElapsedTime();
-    groupRef.current.children.forEach((child, i) => {
-      const p = puffs[i];
-      const u = (t * p.speed + p.phase) % 1;
-      child.position.set(
-        origin[0] + p.offsetX + u * p.driftX,
-        origin[1] + 0.12 + u * 1.15,
-        origin[2] + p.offsetZ + u * p.driftZ,
-      );
-      child.scale.setScalar(0.65 + u * p.maxScale);
-      const mat = (child as THREE.Mesh).material as THREE.ShaderMaterial;
-      if (mat?.uniforms) {
-        mat.uniforms.uColor.value.copy(mistCol);
-        mat.uniforms.uOpacity.value = Math.sin(u * Math.PI) * (mood === 'night' ? 0.26 : 0.42);
+    const g = 7.4;
+    for (let i = 0; i < count; i++) {
+      const d = drops[i];
+      const age = ((t * d.rate + d.phase) % 1) * 0.72;
+      const y = d.vy * age - 0.5 * g * age * age;
+      if (y < -0.05) {
+        dummy.scale.setScalar(0.0001);
+      } else {
+        tmpPos
+          .copy(impactWorld)
+          .addScaledVector(rightDir, d.lat + d.vx * age)
+          .addScaledVector(fallDir, d.vf * age);
+        tmpPos.y = impactWorld.y + y + 0.06;
+        dummy.position.copy(tmpPos);
+        dummy.scale.setScalar(d.size * (1.0 - age * 0.55));
       }
-    });
+      dummy.updateMatrix();
+      meshRef.current.setMatrixAt(i, dummy.matrix);
+    }
+    meshRef.current.instanceMatrix.needsUpdate = true;
   });
 
+  const col = mood === 'night' ? '#CDEEFF' : mood === 'golden' ? '#FFF6E8' : '#FFFFFF';
+
   return (
-    <group ref={groupRef}>
-      {puffs.map((_, i) => (
-        <mesh key={i}>
-          <planeGeometry args={[1, 1]} />
-          <shaderMaterial
-            vertexShader={MIST_VERTEX_SHADER}
-            fragmentShader={MIST_FRAGMENT_SHADER}
-            uniforms={{
-              uColor: { value: mistCol.clone() },
-              uOpacity: { value: 0.35 },
-            }}
-            transparent
-            depthWrite={false}
-          />
-        </mesh>
-      ))}
-    </group>
+    <instancedMesh ref={meshRef} args={[undefined, undefined, count]} frustumCulled={false} renderOrder={5}>
+      <icosahedronGeometry args={[1, 0]} />
+      <meshBasicMaterial color={col} transparent opacity={0.88} depthWrite={false} />
+    </instancedMesh>
   );
 };
 
@@ -460,54 +635,144 @@ export const GhibliWaterfallCliff: React.FC<GhibliWaterfallCliffProps> = ({
   terrainHeight,
 }) => {
   const rockMatRef = useRef<THREE.ShaderMaterial>(null);
-  const wfMatRef = useRef<THREE.ShaderMaterial>(null);
   const pondMatRef = useRef<THREE.ShaderMaterial>(null);
+  const sprayMatRef = useRef<THREE.ShaderMaterial>(null);
+  const sheetMatRefs = useRef<(THREE.ShaderMaterial | null)[]>([]);
 
-  // Base terrain elevation at the cliff & pond
-  const pondY = useMemo(
-    () => terrainHeight(POND_CENTER[0], POND_CENTER[1]) + 0.14,
-    [terrainHeight],
-  );
+  const pondY = POND_WATER_Y;
   const cliffBaseY = useMemo(
     () => terrainHeight(CLIFF_CENTER[0], CLIFF_CENTER[1]),
     [terrainHeight],
   );
 
+  // SINGLE SOURCE OF TRUTH for waterfall lip, trajectory, and EXACT pond strike point!
+  const fallLayout = useMemo(() => {
+    const lipWorld = new THREE.Vector3(CLIFF_CENTER[0] + 1.05, cliffBaseY + 3.72, CLIFF_CENTER[1] + 1.05);
+    const pondCenterVec = new THREE.Vector3(POND_CENTER[0], pondY, POND_CENTER[1]);
+    const fallDir = new THREE.Vector3(
+      pondCenterVec.x - lipWorld.x,
+      0,
+      pondCenterVec.z - lipWorld.z,
+    ).normalize();
+    const rightDir = new THREE.Vector3(-fallDir.z, 0, fallDir.x).normalize();
+
+    // Horizontal parabolic throw distance from cliff lip into the back half of the pond!
+    const throwDist = 1.65;
+    const impactWorld = lipWorld.clone().addScaledVector(fallDir, throwDist);
+    impactWorld.y = pondY;
+
+    return { lipWorld, fallDir, rightDir, throwDist, impactWorld };
+  }, [cliffBaseY, pondY]);
+
+  // Build 3 volumetric parabolic waterfall layers + 2 delicate side water threads
+  const waterfallLayers = useMemo(() => {
+    const { lipWorld, fallDir, rightDir, throwDist } = fallLayout;
+    const specs: {
+      geo: THREE.BufferGeometry;
+      layerVec: THREE.Vector4;
+    }[] = [
+      // Back wide deep-water backing curtain
+      {
+        geo: buildParabolicSheetGeometry(lipWorld, fallDir, rightDir, pondY, throwDist, 2.08, -0.18, 0.34, 0.16),
+        layerVec: new THREE.Vector4(0.88, 0.86, 0.9, 1.3),
+      },
+      // Main energetic aerated cascade sheet
+      {
+        geo: buildParabolicSheetGeometry(lipWorld, fallDir, rightDir, pondY, throwDist, 1.82, 0.0, 0.26, 0.28),
+        layerVec: new THREE.Vector4(1.12, 0.94, 1.15, 7.9),
+      },
+      // Front airy frothy white veil
+      {
+        geo: buildParabolicSheetGeometry(lipWorld, fallDir, rightDir, pondY, throwDist, 1.38, 0.14, 0.18, 0.34),
+        layerVec: new THREE.Vector4(1.36, 0.72, 1.45, 19.4),
+      },
+      // Left delicate side water thread trickling off flanking rock ledge
+      {
+        geo: buildParabolicSheetGeometry(
+          lipWorld.clone().addScaledVector(rightDir, -1.25).add(new THREE.Vector3(0, -0.35, 0)),
+          fallDir,
+          rightDir,
+          pondY,
+          throwDist * 0.85,
+          0.32,
+          -0.06,
+          0.16,
+          0.12,
+        ),
+        layerVec: new THREE.Vector4(1.05, 0.68, 1.8, 31.2),
+      },
+      // Right delicate side water thread
+      {
+        geo: buildParabolicSheetGeometry(
+          lipWorld.clone().addScaledVector(rightDir, 1.22).add(new THREE.Vector3(0, -0.25, 0)),
+          fallDir,
+          rightDir,
+          pondY,
+          throwDist * 0.88,
+          0.3,
+          -0.04,
+          0.16,
+          0.12,
+        ),
+        layerVec: new THREE.Vector4(1.18, 0.65, 1.9, 47.6),
+      },
+    ];
+    return specs;
+  }, [fallLayout, pondY]);
+
+  // Instanced rising spray geometry (28 view-facing soft mist sprites born at EXACT impactWorld!)
+  const sprayGeometry = useMemo(() => {
+    const count = isMobile ? 16 : 28;
+    const rand = mulberry32(991188);
+    const base = new THREE.PlaneGeometry(1, 1);
+    const g = new THREE.InstancedBufferGeometry();
+    g.index = base.index;
+    g.setAttribute('position', base.getAttribute('position'));
+    g.setAttribute('uv', base.getAttribute('uv'));
+    const seeds = new Float32Array(count * 4);
+    for (let i = 0; i < count; i++) {
+      seeds[i * 4] = rand() * 2 - 1;
+      seeds[i * 4 + 1] = rand();
+      seeds[i * 4 + 2] = rand();
+      seeds[i * 4 + 3] = rand();
+    }
+    g.setAttribute('aSeed', new THREE.InstancedBufferAttribute(seeds, 4));
+    g.instanceCount = count;
+    base.dispose();
+    return g;
+  }, [isMobile]);
+
   // Build ALL cliff crags + pond shore boulders + meadow accent stones into ONE merged BufferGeometry!
   const rocksGeometry = useMemo(() => {
     const acc: RockAccum = { positions: [], normals: [], colors: [], indices: [] };
-
-    // A. Main Multi-Tier Mossy Waterfall Cliff Crag at [-10.4, cliffBaseY, -6.2]
     const cx = CLIFF_CENTER[0];
     const cz = CLIFF_CENTER[1];
-    // Core monumental cliff plateau (supports cliff-top Ghibli tree!)
-    appendStylizedRock(acc, cx - 0.6, cliffBaseY + 2.1, cz - 0.7, 3.6, 3.85, 3.2, 0.4, 501, 2, true);
-    // Left flanking crag shoulder
-    appendStylizedRock(acc, cx - 3.2, cliffBaseY + 1.5, cz + 0.4, 2.55, 2.95, 2.4, 1.1, 502, 2, true);
-    // Right crag shoulder framing the waterfall chute
-    appendStylizedRock(acc, cx + 2.1, cliffBaseY + 1.35, cz - 1.3, 2.25, 2.85, 2.2, 2.2, 503, 2, true);
-    // Upper recessed waterfall lip shelf
-    appendStylizedRock(acc, cx + 0.55, cliffBaseY + 2.45, cz + 0.45, 2.0, 2.4, 1.9, 0.7, 504, 2, true);
-    // Lower stepped rock terraces plunging into the pond
-    appendStylizedRock(acc, cx - 1.5, cliffBaseY + 0.55, cz + 1.9, 1.85, 1.45, 1.65, 1.7, 505, 1, false);
-    appendStylizedRock(acc, cx + 2.4, cliffBaseY + 0.45, cz + 0.85, 1.65, 1.35, 1.55, 0.3, 506, 1, false);
 
-    // B. Sculpted Pond Shoreline Boulders framing the shifted pond [-9.4, -2.2] organically
+    // A. Multi-Tier Mossy Cliff Crag framing the recessed waterfall chute!
+    appendStylizedRock(acc, cx - 0.6, cliffBaseY + 2.15, cz - 0.7, 3.65, 3.85, 3.25, 0.4, 501, 2, true);
+    appendStylizedRock(acc, cx - 3.2, cliffBaseY + 1.55, cz + 0.4, 2.55, 2.95, 2.4, 1.1, 502, 2, true);
+    appendStylizedRock(acc, cx + 2.25, cliffBaseY + 1.45, cz - 1.15, 2.2, 2.85, 2.15, 2.2, 503, 2, true);
+    // Upper recessed waterfall lip shelf supporting the horizontal feed tongue solidly
+    appendStylizedRock(acc, cx + 0.65, cliffBaseY + 2.48, cz + 0.55, 2.05, 2.25, 1.95, 0.7, 504, 2, true);
+    // Flanking plunge-foot boulders embracing the waterfall sides
+    appendStylizedRock(acc, cx - 1.35, cliffBaseY + 0.55, cz + 2.1, 1.75, 1.35, 1.55, 1.7, 505, 1, false);
+    appendStylizedRock(acc, cx + 2.45, cliffBaseY + 0.5, cz + 0.95, 1.6, 1.3, 1.48, 0.3, 506, 1, false);
+
+    // B. Pond Shoreline Boulders framing the mountain pool organically
     const shoreRocks: [number, number, number, number, number, number][] = [
-      [-12.6, -2.2, 1.15, 0.78, 0.95, 601],
-      [-11.9, 0.1, 0.85, 0.55, 0.78, 602],
-      [-6.5, -4.1, 1.05, 0.72, 0.92, 603],
-      [-5.9, -2.3, 0.75, 0.46, 0.68, 604],
-      [-7.1, 0.35, 0.68, 0.42, 0.62, 605],
-      [-10.4, 0.75, 0.78, 0.48, 0.66, 606],
-      [-11.2, -3.4, 0.95, 0.68, 0.85, 607],
+      [-12.7, -2.1, 1.12, 0.76, 0.94, 601],
+      [-11.9, 0.15, 0.85, 0.55, 0.78, 602],
+      [-6.4, -4.0, 1.02, 0.7, 0.9, 603],
+      [-5.8, -2.2, 0.74, 0.46, 0.66, 604],
+      [-7.0, 0.45, 0.68, 0.42, 0.62, 605],
+      [-10.4, 0.82, 0.78, 0.48, 0.66, 606],
     ];
     for (const [rx, rz, sx, sy, sz, sd] of shoreRocks) {
       const ry = terrainHeight(rx, rz);
       appendStylizedRock(acc, rx, ry + sy * 0.25, rz, sx, sy, sz, sd * 0.7, sd, 1, false);
     }
 
-    // C. Scenic Mossy Boulders dotted around the meadow & garden edges (zero blocking camera!)
+    // C. Scenic Mossy Meadow Boulders
     const meadowBoulders: [number, number, number, number, number, number][] = [
       [-4.35, 2.35, 0.72, 0.46, 0.62, 701],
       [-4.95, 1.75, 0.45, 0.32, 0.42, 702],
@@ -532,74 +797,75 @@ export const GhibliWaterfallCliff: React.FC<GhibliWaterfallCliffProps> = ({
     return geo;
   }, [cliffBaseY, terrainHeight]);
 
-  // Curved cascading waterfall sheet geometry spilling over the cliff ledge into the pond!
-  const waterfallGeometry = useMemo(() => {
-    const w = 1.95;
-    const h = 4.65;
-    const geo = new THREE.PlaneGeometry(w, h, 10, 22);
-    const pos = geo.attributes.position;
-    for (let i = 0; i < pos.count; i++) {
-      const y = pos.getY(i);
-      const t = (y + h / 2) / h; // 0 = bottom plunge, 1 = top lip
-      // Graceful parabolic water arc curving outward as it spills off the ledge
-      const arcZ = Math.sin((1 - t) * Math.PI * 0.62) * 0.95 - (1 - t) * 0.15;
-      // Gently widens slightly as it splashes down
-      const x = pos.getX(i) * (0.82 + (1 - t) * 0.36);
-      pos.setXYZ(i, x, y, arcZ);
-    }
-    geo.computeVertexNormals();
-    return geo;
-  }, []);
-
   useEffect(() => {
     return () => {
       rocksGeometry.dispose();
-      waterfallGeometry.dispose();
+      sprayGeometry.dispose();
+      waterfallLayers.forEach((l) => l.geo.dispose());
     };
-  }, [rocksGeometry, waterfallGeometry]);
+  }, [rocksGeometry, sprayGeometry, waterfallLayers]);
 
   const rockUniforms = useMemo(
     () => ({
       uSunDir: { value: sunDir.clone() },
-      uRockLight: { value: new THREE.Color('#B09A88') },
-      uRockShadow: { value: new THREE.Color('#575261') },
-      uMossLit: { value: new THREE.Color('#9AA948') },
-      uMossShadow: { value: new THREE.Color('#395638') },
+      uRockLight: { value: new THREE.Color('#BA9C87') },
+      uRockShadow: { value: new THREE.Color('#5A5263') },
+      uMossLit: { value: new THREE.Color('#A5AA45') },
+      uMossShadow: { value: new THREE.Color('#3A5934') },
       uFogColor: { value: new THREE.Color('#FFDAB0') },
+      uImpactWorld: { value: fallLayout.impactWorld.clone() },
+      uPondY: { value: pondY },
       uFogNear: { value: 30.0 },
       uFogFar: { value: 86.0 },
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [],
-  );
-
-  const wfUniforms = useMemo(
-    () => ({
-      uTime: { value: 0 },
-      uWaterDeep: { value: new THREE.Color('#478CA8') },
-      uWaterLight: { value: new THREE.Color('#A2DFEB') },
-      uFoamColor: { value: new THREE.Color('#FFF4E4') },
-      uFogColor: { value: new THREE.Color('#FFDAB0') },
-      uFogNear: { value: 30.0 },
-      uFogFar: { value: 86.0 },
-    }),
-    [],
+    [fallLayout, pondY],
   );
 
   const pondUniforms = useMemo(
     () => ({
       uTime: { value: 0 },
-      uSunDir: { value: sunDir.clone() },
-      uDeepColor: { value: new THREE.Color('#2E6F88') },
-      uShallowColor: { value: new THREE.Color('#6BB7BE') },
-      uFoamColor: { value: new THREE.Color('#FFF4E4') },
-      uGlintColor: { value: new THREE.Color('#FFE09E') },
+      uImpactWorld: { value: fallLayout.impactWorld.clone() },
+      uDeepColor: { value: new THREE.Color('#366D87') },
+      uShallowColor: { value: new THREE.Color('#7BB8BD') },
+      uFoamColor: { value: new THREE.Color('#FFF4E6') },
+      uGlintColor: { value: new THREE.Color('#FFE39B') },
       uFogColor: { value: new THREE.Color('#FFDAB0') },
       uFogNear: { value: 30.0 },
       uFogFar: { value: 86.0 },
     }),
+    [fallLayout],
+  );
+
+  const sprayUniforms = useMemo(
+    () => ({
+      uTime: { value: 0 },
+      uImpactWorld: { value: fallLayout.impactWorld.clone() },
+      uRightDir: { value: fallLayout.rightDir.clone() },
+      uFallDir: { value: fallLayout.fallDir.clone() },
+      uMistColor: { value: new THREE.Color('#FFF5E8') },
+      uSunDir: { value: sunDir.clone() },
+      uPondY: { value: pondY },
+      uDayFactor: { value: 0.7 },
+    }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [],
+    [fallLayout, pondY],
+  );
+
+  const sheetUniformsList = useMemo(
+    () =>
+      waterfallLayers.map((l) => ({
+        uTime: { value: 0 },
+        uSpeed: { value: l.layerVec.x },
+        uLayer: { value: l.layerVec.clone() },
+        uWaterDeep: { value: new THREE.Color('#42829C') },
+        uWaterLight: { value: new THREE.Color('#BFE0E4') },
+        uFoamColor: { value: new THREE.Color('#FFF6EA') },
+        uFogColor: { value: new THREE.Color('#FFDAB0') },
+        uFogNear: { value: 30.0 },
+        uFogFar: { value: 86.0 },
+      })),
+    [waterfallLayers],
   );
 
   useEffect(() => {
@@ -627,39 +893,39 @@ export const GhibliWaterfallCliff: React.FC<GhibliWaterfallCliffProps> = ({
       }
     }
 
-    if (wfMatRef.current) {
-      const u = wfMatRef.current.uniforms;
+    sheetMatRefs.current.forEach((mat) => {
+      if (!mat) return;
+      const u = mat.uniforms;
       if (mood === 'night') {
         u.uWaterDeep.value.set('#1B486B');
         u.uWaterLight.value.set('#64B1D6');
-        u.uFoamColor.value.set('#D5EEFF');
+        u.uFoamColor.value.set('#DCF1FF');
         u.uFogColor.value.set('#2B4268');
       } else if (mood === 'golden') {
-        u.uWaterDeep.value.set('#4D8BA3');
-        u.uWaterLight.value.set('#C5DCE0');
-        u.uFoamColor.value.set('#FFF2DF');
+        u.uWaterDeep.value.set('#44829E');
+        u.uWaterLight.value.set('#C4DFE2');
+        u.uFoamColor.value.set('#FFF6EA');
         u.uFogColor.value.set('#FFDAB0');
       } else {
-        u.uWaterDeep.value.set('#2B91C2');
-        u.uWaterLight.value.set('#8FE6F7');
+        u.uWaterDeep.value.set('#268BC0');
+        u.uWaterLight.value.set('#8EE5F7');
         u.uFoamColor.value.set('#FFFFFF');
         u.uFogColor.value.set('#DDF3FF');
       }
-    }
+    });
 
     if (pondMatRef.current) {
       const u = pondMatRef.current.uniforms;
-      u.uSunDir.value.copy(sunDir);
       if (mood === 'night') {
         u.uDeepColor.value.set('#143554');
         u.uShallowColor.value.set('#2D6E8E');
-        u.uFoamColor.value.set('#C9E8FF');
+        u.uFoamColor.value.set('#CFEAFF');
         u.uGlintColor.value.set('#A6DCFF');
         u.uFogColor.value.set('#2B4268');
       } else if (mood === 'golden') {
         u.uDeepColor.value.set('#366D87');
         u.uShallowColor.value.set('#7BB8BD');
-        u.uFoamColor.value.set('#FFF2DF');
+        u.uFoamColor.value.set('#FFF5E8');
         u.uGlintColor.value.set('#FFE39B');
         u.uFogColor.value.set('#FFDAB0');
       } else {
@@ -670,21 +936,29 @@ export const GhibliWaterfallCliff: React.FC<GhibliWaterfallCliffProps> = ({
         u.uFogColor.value.set('#DDF3FF');
       }
     }
+
+    if (sprayMatRef.current) {
+      const u = sprayMatRef.current.uniforms;
+      u.uSunDir.value.copy(sunDir);
+      u.uDayFactor.value = mood === 'night' ? 0.0 : mood === 'golden' ? 0.65 : 1.0;
+      u.uMistColor.value.set(
+        mood === 'night' ? '#B9E2FF' : mood === 'golden' ? '#FFF5E8' : '#FFFFFF',
+      );
+    }
   }, [mood, sunDir]);
 
   useFrame((_, delta) => {
     const dt = Math.min(delta, 0.05);
-    if (wfMatRef.current) wfMatRef.current.uniforms.uTime.value += dt;
     if (pondMatRef.current) pondMatRef.current.uniforms.uTime.value += dt;
+    if (sprayMatRef.current) sprayMatRef.current.uniforms.uTime.value += dt;
+    sheetMatRefs.current.forEach((mat) => {
+      if (mat) mat.uniforms.uTime.value += dt;
+    });
   });
-
-  // Waterfall plunge position right at the back-left edge of the mountain pond
-  const wfPos: [number, number, number] = [CLIFF_CENTER[0] + 1.35, pondY + 2.15, CLIFF_CENTER[1] + 1.75];
-  const plungeOrigin: [number, number, number] = [wfPos[0] + 0.55, pondY + 0.05, wfPos[2] + 0.62];
 
   return (
     <group>
-      {/* 1. Merged Stylized Mossy Cliff & Meadow Boulders (1 draw call!) */}
+      {/* 1. Merged Stylized Mossy Cliff (with wet dark rock behind waterfall!) & Meadow Boulders */}
       <mesh geometry={rocksGeometry} castShadow receiveShadow>
         <shaderMaterial
           ref={rockMatRef}
@@ -694,23 +968,28 @@ export const GhibliWaterfallCliff: React.FC<GhibliWaterfallCliffProps> = ({
         />
       </mesh>
 
-      {/* 2. Animated Ghibli Waterfall Sheet */}
-      <mesh geometry={waterfallGeometry} position={wfPos} rotation={[0, 0.68, 0]}>
-        <shaderMaterial
-          ref={wfMatRef}
-          vertexShader={WATERFALL_VERTEX_SHADER}
-          fragmentShader={WATERFALL_FRAGMENT_SHADER}
-          uniforms={wfUniforms}
-          transparent
-          depthWrite={false}
-          side={THREE.DoubleSide}
-        />
-      </mesh>
+      {/* 2. 3-Layer Volumetric Parabolic Waterfall Sheets + 2 Side Threads (exact strike at impactWorld!) */}
+      {waterfallLayers.map((layer, idx) => (
+        <mesh key={idx} geometry={layer.geo} renderOrder={4}>
+          <shaderMaterial
+            ref={(el) => {
+              sheetMatRefs.current[idx] = el;
+            }}
+            vertexShader={WATERFALL_VERTEX_SHADER}
+            fragmentShader={WATERFALL_FRAGMENT_SHADER}
+            uniforms={sheetUniformsList[idx]}
+            transparent
+            depthWrite={false}
+            side={THREE.DoubleSide}
+          />
+        </mesh>
+      ))}
 
-      {/* 3. Shimmering Mountain Pond Surface */}
+      {/* 3. Shimmering Mountain Pond Surface (World-Space Ripples Centered EXACTLY at impactWorld!) */}
       <mesh
         position={[POND_CENTER[0], pondY, POND_CENTER[1]]}
         rotation={[-Math.PI / 2, 0, 0.35]}
+        renderOrder={2}
       >
         <planeGeometry args={[POND_RADII[0] * 2.15, POND_RADII[1] * 2.15, 1, 1]} />
         <shaderMaterial
@@ -723,8 +1002,26 @@ export const GhibliWaterfallCliff: React.FC<GhibliWaterfallCliffProps> = ({
         />
       </mesh>
 
-      {/* 4. Rising Billowing Waterfall Mist Puffs */}
-      <WaterfallMist origin={plungeOrigin} mood={mood} isMobile={isMobile} />
+      {/* 4. Instanced Rising Spray Mist (with subtle 42° sun rainbow & soft water fade) */}
+      <mesh geometry={sprayGeometry} frustumCulled={false} renderOrder={6}>
+        <shaderMaterial
+          ref={sprayMatRef}
+          vertexShader={SPRAY_VERTEX_SHADER}
+          fragmentShader={SPRAY_FRAGMENT_SHADER}
+          uniforms={sprayUniforms}
+          transparent
+          depthWrite={false}
+        />
+      </mesh>
+
+      {/* 5. Ballistic Water Splash Droplets leaping from EXACT strike line */}
+      <WaterfallDroplets
+        impactWorld={fallLayout.impactWorld}
+        fallDir={fallLayout.fallDir}
+        rightDir={fallLayout.rightDir}
+        mood={mood}
+        isMobile={isMobile}
+      />
     </group>
   );
 };

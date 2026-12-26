@@ -6,6 +6,7 @@ import { AuthUser } from '../types/room';
 interface SettingsModalProps {
   open: boolean;
   user: AuthUser | null;
+  disableEscape?: boolean;
   onClose: () => void;
   onUpdateNickname: (nickname: string) => Promise<void>;
   onRequestLogout: () => void;
@@ -14,6 +15,7 @@ interface SettingsModalProps {
 export const SettingsModal: React.FC<SettingsModalProps> = ({
   open,
   user,
+  disableEscape = false,
   onClose,
   onUpdateNickname,
   onRequestLogout,
@@ -32,13 +34,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   }, [open, user]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || disableEscape) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
+  }, [open, disableEscape, onClose]);
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -132,6 +134,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   onChange={(e) => {
                     setNickname(e.target.value);
                     if (error) setError('');
+                    if (savedTip) setSavedTip(false);
                   }}
                   placeholder="输入你的昵称（最多 16 字）"
                   className="min-w-0 flex-1 rounded-xl border border-[#E2CEB3] bg-white px-3 py-2 text-sm text-[#3A2E28] outline-none focus:border-[#D97B66]"

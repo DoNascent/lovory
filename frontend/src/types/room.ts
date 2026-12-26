@@ -80,8 +80,23 @@ export interface RoomSummary {
   likesCount: number;
   doorplateStyle?: DoorplateStyle;
   closingNote?: string;
+  rewardText?: string;
+  completionsCount?: number;
+  shareEnabled?: boolean;
+  shareToken?: string;
   coverUrl?: string;
   itemCount: number;
+  createdAt: number;
+}
+
+export interface RoomCompletionRecord {
+  id: string;
+  visitorName: string;
+  note: string;
+  topItemTitle: string;
+  topItemSeconds: number;
+  rewardSnapshot: string;
+  claimCode: string;
   createdAt: number;
 }
 
@@ -98,6 +113,10 @@ export interface RoomData {
   likesCount?: number;
   doorplateStyle?: DoorplateStyle;
   closingNote?: string;
+  rewardText?: string;
+  completionsCount?: number;
+  shareEnabled?: boolean;
+  shareToken?: string;
   coverKey?: string;
   coverUrl?: string;
   furniture?: FurnitureInstance[];

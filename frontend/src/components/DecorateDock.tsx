@@ -371,6 +371,7 @@ export const DecorateDock: React.FC<DecorateDockProps> = ({
                     <img
                       src={asset.imageUrl}
                       alt={asset.title}
+                      crossOrigin="anonymous"
                       className="h-10 w-10 object-contain"
                     />
                     <div className="max-w-[78px]">

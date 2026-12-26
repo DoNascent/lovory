@@ -22,6 +22,11 @@ interface ConfirmModalProps {
  */
 export const ConfirmModal: React.FC<ConfirmModalProps> = ({ dialog, onClose }) => {
   const [busy, setBusy] = useState(false);
+  const [confirmError, setConfirmError] = useState('');
+
+  useEffect(() => {
+    setConfirmError('');
+  }, [dialog]);
 
   useEffect(() => {
     if (!dialog) return;
@@ -37,9 +42,12 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({ dialog, onClose }) =
   const handleConfirm = async () => {
     if (!dialog || busy) return;
     setBusy(true);
+    setConfirmError('');
     try {
       await dialog.onConfirm();
       onClose();
+    } catch (err) {
+      setConfirmError((err as Error).message || '操作失败，请稍后重试');
     } finally {
       setBusy(false);
     }
@@ -93,6 +101,11 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({ dialog, onClose }) =
                 <p className="mt-1.5 text-xs leading-relaxed text-[#736257]">
                   {dialog.description}
                 </p>
+                {confirmError && (
+                  <p className="mt-2 rounded-xl bg-rose-50 px-2.5 py-1.5 text-[11px] font-medium text-rose-600">
+                    {confirmError}
+                  </p>
+                )}
               </div>
             </div>
 

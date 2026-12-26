@@ -48,9 +48,18 @@ export const MemoryCardModal: React.FC<MemoryCardModalProps> = ({
   const [isPlaying, setIsPlaying] = useState(false);
   const [recordSeconds, setRecordSeconds] = useState(0);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const mediaStreamRef = useRef<MediaStream | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
   const audioElRef = useRef<HTMLAudioElement | null>(null);
   const timerRef = useRef<number | null>(null);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (item) {
@@ -65,7 +74,24 @@ export const MemoryCardModal: React.FC<MemoryCardModalProps> = ({
       if (audioElRef.current) {
         audioElRef.current.pause();
       }
-      if (timerRef.current) window.clearInterval(timerRef.current);
+      if (timerRef.current) {
+        window.clearInterval(timerRef.current);
+        timerRef.current = null;
+      }
+      if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+        mediaRecorderRef.current.onstop = null;
+        try {
+          mediaRecorderRef.current.stop();
+        } catch {
+          // ignore stop errors on teardown
+        }
+      }
+      mediaRecorderRef.current = null;
+      if (mediaStreamRef.current) {
+        mediaStreamRef.current.getTracks().forEach((t) => t.stop());
+        mediaStreamRef.current = null;
+      }
+      setIsRecording(false);
     };
   }, [item?.id]);
 
@@ -90,24 +116,35 @@ export const MemoryCardModal: React.FC<MemoryCardModalProps> = ({
 
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (!mountedRef.current) {
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
+      mediaStreamRef.current = stream;
       const recorder = new MediaRecorder(stream);
+      const recordingItemId = item.id;
       audioChunksRef.current = [];
       recorder.ondataavailable = (e) => {
         if (e.data.size > 0) audioChunksRef.current.push(e.data);
       };
       recorder.onstop = async () => {
         stream.getTracks().forEach((t) => t.stop());
+        if (mediaStreamRef.current === stream) mediaStreamRef.current = null;
+        if (!mountedRef.current) return;
         const rawMime = (recorder.mimeType || 'audio/webm').split(';')[0].trim();
         const blob = new Blob(audioChunksRef.current, { type: rawMime || 'audio/webm' });
         setIsUploadingAudio(true);
         setAudioError('');
         try {
           const { objectKey } = await uploadBlobToOss(blob, 'audio');
-          await onUpdateItem(item.id, { audioKey: objectKey });
+          if (!mountedRef.current) return;
+          await onUpdateItem(recordingItemId, { audioKey: objectKey });
         } catch (err) {
-          setAudioError((err as Error).message || '语音上传失败，请稍后重试');
+          if (mountedRef.current) {
+            setAudioError((err as Error).message || '语音上传失败，请稍后重试');
+          }
         } finally {
-          setIsUploadingAudio(false);
+          if (mountedRef.current) setIsUploadingAudio(false);
         }
       };
       mediaRecorderRef.current = recorder;
@@ -171,6 +208,7 @@ export const MemoryCardModal: React.FC<MemoryCardModalProps> = ({
               <img
                 src={item.imageUrl}
                 alt={item.title}
+                crossOrigin="anonymous"
                 className="max-h-44 max-w-full object-contain drop-shadow-[0_12px_18px_rgba(74,52,38,0.22)]"
               />
               <span className="absolute bottom-3 left-4 rounded-full bg-white/85 px-2.5 py-1 text-[11px] font-medium text-[#7E6C60] shadow-sm">

@@ -1,7 +1,8 @@
 import React, { Suspense, useCallback, useEffect, useMemo, useRef } from 'react';
 import { Canvas, useFrame } from '@react-three/fiber';
 import { OrbitControls, useGLTF, useProgress } from '@react-three/drei';
-import { Bloom, EffectComposer, Vignette } from '@react-three/postprocessing';
+import { Bloom, EffectComposer, ToneMapping, Vignette } from '@react-three/postprocessing';
+import { ToneMappingMode } from 'postprocessing';
 import * as THREE from 'three';
 import { getModelUrl } from '../data/furnitureCatalog';
 import { GhibliMeadowTrees } from './GhibliFoliage';
@@ -9,6 +10,7 @@ import {
   CLIFF_CENTER,
   GhibliWaterfallCliff,
   POND_CENTER,
+  POND_FLOOR_Y,
   POND_RADII,
 } from './GhibliWaterfallCliff';
 
@@ -30,13 +32,15 @@ function terrainHeight(x: number, z: number): number {
   const backSlope = THREE.MathUtils.smoothstep(-z, 8, 42) * 4.8;
   let y = (h1 + h2 + h3) * plateau + backSlope * plateau;
 
-  // Gently carve a shallow natural basin for the waterfall mountain pond so water sits flush!
+  // Smoothly level the pond rim & carve a flat horizontal basin so water sits 100% flush on ALL sides!
   const px = (x - POND_CENTER[0]) / (POND_RADII[0] * 1.15);
   const pz = (z - POND_CENTER[1]) / (POND_RADII[1] * 1.15);
   const pondDist = Math.hypot(px, pz);
-  if (pondDist < 1.25) {
-    const basin = 1.0 - THREE.MathUtils.smoothstep(pondDist, 0.35, 1.25);
-    y -= basin * 0.68;
+  if (pondDist < 1.65) {
+    const rimBlend = 1.0 - THREE.MathUtils.smoothstep(pondDist, 0.95, 1.65);
+    y = THREE.MathUtils.lerp(y, -0.18, rimBlend);
+    const floorBlend = 1.0 - THREE.MathUtils.smoothstep(pondDist, 0.32, 1.08);
+    y = THREE.MathUtils.lerp(y, POND_FLOOR_Y, floorBlend);
   }
   return y;
 }
@@ -337,6 +341,8 @@ const RollingAnimeTerrain: React.FC<{ mood: MeadowMood; sunDir: THREE.Vector3 }>
     return g;
   }, []);
 
+  useEffect(() => () => geo.dispose(), [geo]);
+
   const uniforms = useMemo(
     () => ({
       uTime: { value: 0 },
@@ -614,6 +620,8 @@ const VelvetGrassSea: React.FC<{ mood: MeadowMood; sunDir: THREE.Vector3; isMobi
     return instGeo;
   }, [isMobile]);
 
+  useEffect(() => () => geometry.dispose(), [geometry]);
+
   const uniforms = useMemo(
     () => ({
       uTime: { value: 0 },
@@ -713,6 +721,13 @@ const DistantMountains: React.FC<{ mood: MeadowMood }> = ({ mood }) => {
       outerGeo: buildRing(84, 1.5, 22.0, 2.7),
     };
   }, []);
+
+  useEffect(() => {
+    return () => {
+      innerGeo.dispose();
+      outerGeo.dispose();
+    };
+  }, [innerGeo, outerGeo]);
 
   const nearCol = mood === 'night' ? '#192B47' : mood === 'golden' ? '#C48A8A' : '#85C3DE';
   const farCol = mood === 'night' ? '#233859' : mood === 'golden' ? '#DEAB9A' : '#B3DDF2';
@@ -941,6 +956,12 @@ const WindRibbons: React.FC<{ mood: MeadowMood }> = ({ mood }) => {
     });
   }, []);
 
+  useEffect(() => {
+    return () => {
+      slots.forEach((s) => s.geo.dispose());
+    };
+  }, [slots]);
+
   const stateRef = useRef<BreezeSlotState[]>(
     slots.map((s, idx) => ({
       active: s.initialWait <= 0,
@@ -1123,9 +1144,12 @@ const LuminousLightMotes: React.FC<{ mood: MeadowMood }> = ({ mood }) => {
     return Array.from({ length: count }).map(() => {
       const r = 3.2 + rand() * 21.0;
       const a = rand() * Math.PI * 2;
+      const x = Math.cos(a) * r;
+      const z = Math.sin(a) * r;
       return {
-        x: Math.cos(a) * r,
-        z: Math.sin(a) * r,
+        x,
+        z,
+        baseH: terrainHeight(x, z),
         speed: 0.22 + rand() * 0.42,
         phase: rand() * Math.PI * 2,
         size: 0.032 + rand() * 0.042,
@@ -1139,7 +1163,7 @@ const LuminousLightMotes: React.FC<{ mood: MeadowMood }> = ({ mood }) => {
     const isNight = mood === 'night';
     for (let i = 0; i < count; i++) {
       const m = motes[i];
-      const baseH = terrainHeight(m.x, m.z);
+      const baseH = m.baseH;
       const lift = (t * m.speed + m.phase) % 5.2;
       const driftX = m.x + Math.sin(t * 0.8 + m.phase) * 0.9 + lift * 0.28;
       const driftZ = m.z + Math.cos(t * 0.7 + m.phase) * 0.7;
@@ -1162,8 +1186,8 @@ const LuminousLightMotes: React.FC<{ mood: MeadowMood }> = ({ mood }) => {
   }, [mood]);
 
   return (
-    <instancedMesh ref={meshRef} args={[undefined, undefined, count]}>
-      <sphereGeometry args={[1, 8, 8]} />
+    <instancedMesh ref={meshRef} args={[undefined, undefined, count]} frustumCulled={false}>
+      <octahedronGeometry args={[1, 0]} />
       <meshBasicMaterial color={moteColor} toneMapped={false} />
     </instancedMesh>
   );
@@ -1230,7 +1254,7 @@ const SwayingWildflowers: React.FC<{ isMobile: boolean }> = ({ isMobile }) => {
   });
 
   return (
-    <instancedMesh ref={meshRef} args={[undefined, undefined, flowers.length]}>
+    <instancedMesh ref={meshRef} args={[undefined, undefined, flowers.length]} frustumCulled={false}>
       <dodecahedronGeometry args={[1, 0]} />
       <meshStandardMaterial roughness={0.65} />
     </instancedMesh>
@@ -1341,6 +1365,18 @@ const HeroCottageModel: React.FC<{ mood: MeadowMood }> = ({ mood }) => {
     });
     return c;
   }, [scene]);
+
+  useEffect(() => {
+    return () => {
+      cloned.traverse((obj) => {
+        if ((obj as THREE.Mesh).isMesh) {
+          const mat = (obj as THREE.Mesh).material;
+          if (Array.isArray(mat)) mat.forEach((m) => m.dispose());
+          else mat?.dispose();
+        }
+      });
+    };
+  }, [cloned]);
 
   useEffect(() => {
     const isNight = mood === 'night';
@@ -1511,7 +1547,7 @@ export const MeadowHomeScene: React.FC<MeadowHomeSceneProps> = ({ mood }) => {
           <HeroCottageModel mood={mood} />
         </Suspense>
 
-        <EffectComposer multisampling={0}>
+        <EffectComposer multisampling={isMobile ? 0 : 4}>
           <Bloom
             mipmapBlur
             luminanceThreshold={mood === 'night' ? 0.85 : 0.96}
@@ -1519,6 +1555,7 @@ export const MeadowHomeScene: React.FC<MeadowHomeSceneProps> = ({ mood }) => {
             intensity={mood === 'night' ? 0.82 : mood === 'golden' ? 0.62 : 0.45}
           />
           <Vignette eskil={false} offset={0.18} darkness={mood === 'night' ? 0.36 : 0.24} />
+          <ToneMapping mode={ToneMappingMode.ACES_FILMIC} />
         </EffectComposer>
 
         <OrbitControls
