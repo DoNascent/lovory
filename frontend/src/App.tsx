@@ -79,7 +79,8 @@ import {
   resolveSongMime,
 } from './utils/roomMusic';
 import type { CustomSongInfo } from './components/VinylPanel';
-import type { FurnitureInteractionType } from './components/RoomScene';
+import type { FairyMode, FurnitureInteractionType } from './components/RoomScene';
+import { playPetWhimper } from './utils/roomSfx';
 import { MeadowHomeScene, MeadowMood } from './components/MeadowHomeScene';
 import { LandingOverlay } from './components/LandingOverlay';
 import type { DwellReceipt } from './components/MemoryLetterModal';
@@ -220,6 +221,23 @@ export default function App() {
 
   // Day / night atmosphere (per-room remembered, like the Godot demo's 昼/夜 toggle)
   const [timeOfDay, setTimeOfDay] = useState<TimeOfDay>('day');
+  // Cozy in-room interactions: corkboard fairy lights + "good night" mode on bed/sofa
+  const [fairyMode, setFairyMode] = useState<FairyMode>('warm');
+  const [sleepMode, setSleepMode] = useState(false);
+  const sleepPrevRef = useRef<{ timeOfDay: TimeOfDay; lampOn: boolean } | null>(null);
+  const toggleTimeOfDayRef = useRef<() => void>(() => {});
+
+  // Entering edit mode always wakes the room up so nothing is hidden under the good-night dimmer
+  useEffect(() => {
+    if (!isEditMode || !sleepMode) return;
+    const snap = sleepPrevRef.current;
+    sleepPrevRef.current = null;
+    setSleepMode(false);
+    if (snap) {
+      setTimeOfDay(snap.timeOfDay);
+      setLampOn(snap.lampOn);
+    }
+  }, [isEditMode, sleepMode]);
 
   // Visitor Keepsake Collection Progress (strictly user-uploaded room.items, NEVER preset furniture!)
   const [collectedItemIds, setCollectedItemIds] = useState<Set<string>>(() => new Set());
@@ -333,6 +351,8 @@ export default function App() {
         setReadyRoomId(null);
         setVinylPlaying(false);
         setVinylPanelOpen(false);
+        setSleepMode(false);
+        sleepPrevRef.current = null;
         const url = new URL(window.location.href);
         if (url.searchParams.has('room') || url.searchParams.has('share')) {
           url.searchParams.delete('room');
@@ -397,16 +417,7 @@ export default function App() {
           return next;
         });
       } else if (e.key.toLowerCase() === 'n' && !isEditMode) {
-        setTimeOfDay((prev) => {
-          const next: TimeOfDay = prev === 'night' ? 'day' : 'night';
-          saveTimeOfDayFor(activeRoom.id, next);
-          notify(
-            next === 'night'
-              ? '入夜了，窗外的星子亮起来，台灯更暖了 ✦'
-              : '天亮了，阳光又爬回书桌上了 ☀️',
-          );
-          return next;
-        });
+        toggleTimeOfDayRef.current();
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -571,10 +582,13 @@ export default function App() {
               }
             : null,
         );
-        // Restore remembered day/night mood, or derive from theme (midnight theme starts at night)
+        // Restore remembered day/night mood, or derive cleanly from room theme (bright rooms stay warm & legible at any hour!)
         const dayNightForRoom = loadTimeOfDayMap()[full.id];
         const roomThemeCfg = ROOM_THEMES[full.themeId] || ROOM_THEMES['cream-wood'];
         setTimeOfDay(dayNightForRoom || (roomThemeCfg.isDark ? 'night' : 'day'));
+        setFairyMode('warm');
+        setSleepMode(false);
+        sleepPrevRef.current = null;
         setCollectedItemIds(new Set());
         setFinaleOpen(false);
         setFinaleTriggered(false);
@@ -823,6 +837,26 @@ export default function App() {
     notify('记忆光格已重置，再慢慢逛一遍这间小屋吧');
   };
 
+  // === VINYL RECORD PLAYER & DAY/NIGHT ===
+  const handleToggleTimeOfDay = () => {
+    const next: TimeOfDay = timeOfDay === 'night' ? 'day' : 'night';
+    if (sleepMode) {
+      // Waking up via window / N key exits good-night mode and restores the earlier lamp
+      setSleepMode(false);
+      const snap = sleepPrevRef.current;
+      sleepPrevRef.current = null;
+      if (snap) setLampOn(snap.lampOn);
+    }
+    setTimeOfDay(next);
+    saveTimeOfDayFor(activeRoom.id, next);
+    notify(
+      next === 'night'
+        ? '入夜了，窗外的星子亮起来，台灯更暖了 ✦'
+        : '天亮了，阳光又爬回书桌上了 ☀️',
+    );
+  };
+  toggleTimeOfDayRef.current = handleToggleTimeOfDay;
+
   const handleFurnitureInteract = (type: FurnitureInteractionType) => {
     if (type === 'lamp') {
       setLampOn((prev) => {
@@ -840,21 +874,42 @@ export default function App() {
       });
     } else if (type === 'bowl') {
       notify('清澈的水面泛起温柔的涟漪 💧');
-    }
-  };
-
-  // === VINYL RECORD PLAYER & DAY/NIGHT ===
-  const handleToggleTimeOfDay = () => {
-    setTimeOfDay((prev) => {
-      const next: TimeOfDay = prev === 'night' ? 'day' : 'night';
-      saveTimeOfDayFor(activeRoom.id, next);
+    } else if (type === 'window') {
+      handleToggleTimeOfDay();
+    } else if (type === 'petbed') {
+      playPetWhimper();
+      notify('小窝里还留着一点温度，好像它刚打了个盹 🐾');
+    } else if (type === 'fairy') {
+      const order: FairyMode[] = ['warm', 'breathe', 'off'];
+      const next = order[(order.indexOf(fairyMode) + 1) % order.length];
+      setFairyMode(next);
       notify(
-        next === 'night'
-          ? '入夜了，窗外的星子亮起来，台灯更暖了 ✦'
-          : '天亮了，阳光又爬回书桌上了 ☀️',
+        next === 'breathe'
+          ? '串灯换成了呼吸模式，一明一暗像在眨眼 ✨'
+          : next === 'off'
+            ? '串灯熄灭了，只留窗外的一点月色'
+            : '串灯重新亮起暖光了 ✨',
       );
-      return next;
-    });
+    } else if (type === 'sleep') {
+      if (!sleepMode) {
+        sleepPrevRef.current = { timeOfDay, lampOn };
+        setTimeOfDay('night');
+        setLampOn(false);
+        setSleepMode(true);
+        notify('晚安模式：灯暗下来，只留窗外的月光与星星 🌙');
+      } else {
+        const snap = sleepPrevRef.current;
+        sleepPrevRef.current = null;
+        setSleepMode(false);
+        if (snap) {
+          setTimeOfDay(snap.timeOfDay);
+          setLampOn(snap.lampOn);
+        } else {
+          setLampOn(true);
+        }
+        notify('早安，小屋的灯又亮起来了 ☀️');
+      }
+    }
   };
 
   const handleToggleVinylPlay = () => {
@@ -1645,6 +1700,8 @@ export default function App() {
               lampOn={lampOn}
               vinylPlaying={vinylPlaying}
               timeOfDay={timeOfDay}
+              fairyMode={fairyMode}
+              sleepMode={sleepMode}
               isFinaleWarm={finaleTriggered}
               selectedItemId={selectedItemId}
               selectedFurnitureId={selectedFurnitureId}
@@ -1697,6 +1754,26 @@ export default function App() {
               }}
             />
           </Suspense>
+
+          {/* Good-night mode floating cue (tap bed / sofa again to wake the room up) */}
+          <AnimatePresence>
+            {sleepMode && !isEditMode && (
+              <motion.div
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: 8 }}
+                transition={{ duration: 0.35 }}
+                className="pointer-events-none fixed inset-x-0 bottom-24 z-20 flex flex-col items-center gap-1.5 px-4"
+              >
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-[#10162e]/75 px-4 py-1.5 text-xs font-semibold text-[#F4E9D8] shadow-lg backdrop-blur-md">
+                  🌙 晚安，做个好梦
+                </span>
+                <span className="text-[11px] text-white/80 drop-shadow-[0_1px_6px_rgba(0,0,0,0.5)]">
+                  再点一下床或沙发，就开灯醒来
+                </span>
+              </motion.div>
+            )}
+          </AnimatePresence>
 
           {/* Stage-2 Starlight Flight: glowing sparks sweep from closed card edges directly onto the found 3D keepsake */}
           <AnimatePresence>
@@ -1904,8 +1981,8 @@ export default function App() {
                       }`}
                       title={
                         timeOfDay === 'night'
-                          ? '切回白天 (N)'
-                          : '切换到夜晚 · 开灯看星子 (N)'
+                          ? '切回白天 (N) · 也可以直接点房间里的窗户'
+                          : '切换到夜晚 · 开灯看星子 (N) · 也可以直接点窗户'
                       }
                     >
                       {timeOfDay === 'night' ? (
