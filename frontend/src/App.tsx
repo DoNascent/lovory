@@ -2,7 +2,6 @@ import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } fr
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   Camera,
-  Check,
   Compass,
   Disc3,
   Eye,
@@ -15,6 +14,7 @@ import {
   Lock,
   Mic,
   Moon,
+  MoreHorizontal,
   Palette,
   Settings,
   Share2,
@@ -190,11 +190,10 @@ export default function App() {
 
   const [isEditMode, setIsEditMode] = useState(false);
   const [editTab, setEditTab] = useState<'furniture' | 'stickers'>('furniture');
-  const [inspectorOpen, setInspectorOpen] = useState(false);
 
   const [studioOpen, setStudioOpen] = useState(false);
   const [authOpen, setAuthOpen] = useState(false);
-  const [themeDrawerOpen, setThemeDrawerOpen] = useState(false);
+  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const [itemsDrawerOpen, setItemsDrawerOpen] = useState(false);
   const [meadowMood, setMeadowMood] = useState<MeadowMood>('golden');
   const [confirmDialog, setConfirmDialog] = useState<ConfirmDialogState | null>(null);
@@ -321,16 +320,16 @@ export default function App() {
 
   // Close floating room popovers when tapping outside (works on both touch and mouse)
   useEffect(() => {
-    if (!itemsDrawerOpen && !themeDrawerOpen) return;
+    if (!itemsDrawerOpen && !moreMenuOpen) return;
     const handleOutside = (e: PointerEvent) => {
       if (roomActionsRef.current && !roomActionsRef.current.contains(e.target as Node)) {
         setItemsDrawerOpen(false);
-        setThemeDrawerOpen(false);
+        setMoreMenuOpen(false);
       }
     };
     document.addEventListener('pointerdown', handleOutside);
     return () => document.removeEventListener('pointerdown', handleOutside);
-  }, [itemsDrawerOpen, themeDrawerOpen]);
+  }, [itemsDrawerOpen, moreMenuOpen]);
 
   const navigateTo = useCallback(
     (nextView: AppView) => {
@@ -344,7 +343,7 @@ export default function App() {
         finaleTimerRef.current = null;
       }
       setView(nextView);
-      setThemeDrawerOpen(false);
+      setMoreMenuOpen(false);
       setItemsDrawerOpen(false);
       if (nextView !== 'room') {
         readyRoomIdRef.current = null;
@@ -381,18 +380,15 @@ export default function App() {
         else if (editingRoom) setEditingRoom(null);
         else if (viewingItem) handleCloseMemoryCard();
         else if (vinylPanelOpen) setVinylPanelOpen(false);
-        else if (itemsDrawerOpen || themeDrawerOpen) {
+        else if (itemsDrawerOpen || moreMenuOpen) {
           setItemsDrawerOpen(false);
-          setThemeDrawerOpen(false);
-        } else if (inspectorOpen) {
-          setInspectorOpen(false);
+          setMoreMenuOpen(false);
         } else if (isEditMode && (selectedItemId || selectedFurnitureId)) {
           setSelectedItemId(null);
           setSelectedFurnitureId(null);
         } else if (isEditMode) {
           flushPendingSaves();
           setIsEditMode(false);
-          setInspectorOpen(false);
           setSelectedItemId(null);
           setSelectedFurnitureId(null);
         } else if (cameraMode === 'first-person') {
@@ -433,9 +429,8 @@ export default function App() {
     settingsOpen,
     confirmDialog,
     itemsDrawerOpen,
-    themeDrawerOpen,
+    moreMenuOpen,
     vinylPanelOpen,
-    inspectorOpen,
     selectedItemId,
     selectedFurnitureId,
     isEditMode,
@@ -1263,7 +1258,6 @@ export default function App() {
     const next = template.build();
     commitFurnitureChange(next);
     setSelectedFurnitureId(null);
-    setInspectorOpen(false);
     notify(
       template.id === 'empty'
         ? '已清空房间家具，可以从零自由摆放了'
@@ -1398,7 +1392,7 @@ export default function App() {
 
   const handleShareActive = () => {
     setItemsDrawerOpen(false);
-    setThemeDrawerOpen(false);
+    setMoreMenuOpen(false);
     setShareModalRoom({
       id: activeRoom.id,
       name: activeRoom.name,
@@ -1483,10 +1477,15 @@ export default function App() {
     }
   };
 
-  const hudGlass = theme.isDark
-    ? 'bg-[#2B2230]/85 text-[#F8EFE6] border-white/10'
+  const isRoomDark = theme.isDark || timeOfDay === 'night';
+  const hudGlass = isRoomDark
+    ? 'bg-[#1C1829]/80 text-[#F7EFE7] border-white/15'
     : 'bg-[#FFFDF9]/85 text-[#3A2E28] border-[#E7D8C5]/90';
-  const hudSubtleText = theme.isDark ? 'text-[#CBBCC9]' : 'text-[#847266]';
+  const hudPopoverGlass = isRoomDark
+    ? 'bg-[#201B2E]/95 text-[#F7EFE7] border-white/15'
+    : 'bg-[#FFFDF9]/95 text-[#3A2E28] border-[#E7D8C5]/90';
+  const hudHoverRow = isRoomDark ? 'hover:bg-white/10' : 'hover:bg-black/5';
+  const hudSubtleText = isRoomDark ? 'text-white/65' : 'text-[#847266]';
 
   return (
     <div className="relative h-full w-full overflow-hidden">
@@ -1718,7 +1717,6 @@ export default function App() {
               onClearSelection={() => {
                 setSelectedItemId(null);
                 setSelectedFurnitureId(null);
-                setInspectorOpen(false);
               }}
               onFurnitureInteract={handleFurnitureInteract}
               onDoorplateClick={() => {
@@ -1737,7 +1735,6 @@ export default function App() {
               onSurfacePlace={handleSurfacePlace}
               onDragFurniture={(id, position) => handleUpdateFurniture(id, { position })}
               onDragEnd={flushPendingSaves}
-              onOpenInspector={() => setInspectorOpen(true)}
               onRoomReady={handleRoomReady}
               onProjectCelebrateTarget={(pos) => {
                 setSparkleFlight(pos);
@@ -1813,281 +1810,355 @@ export default function App() {
           {/* === INTERACTIVE 3D ROOM HUD === */}
           {(
             <>
-              <header className="pointer-events-none fixed inset-x-0 top-0 z-20 flex flex-col gap-2 p-3 sm:flex-row sm:items-start sm:justify-between sm:p-5">
-                {/* Row 1 (Mobile) / Left (Desktop): Room Info Badge + Mobile Account Shortcut */}
-                <div className="pointer-events-auto flex items-center justify-between gap-2">
-                  <div
-                    className={`flex min-w-0 items-center gap-2 rounded-2xl border px-3 py-2 shadow-soft backdrop-blur-md sm:gap-2.5 sm:px-3.5 ${hudGlass}`}
-                  >
-                    <button
-                      onClick={() => navigateTo('landing')}
-                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#E48B76] to-[#D96B59] text-white shadow-sm transition hover:scale-105"
-                      title="回到 Lovory 首页"
-                    >
-                      <Heart className="h-4 w-4 fill-current" />
-                    </button>
-                    <div className="min-w-0 text-left">
-                      <div className="flex items-center gap-1">
-                        <div className="max-w-[140px] truncate font-serif text-sm font-bold leading-tight sm:max-w-[220px] sm:text-base">
-                          {activeRoom.name}
-                        </div>
-                        {canEdit && (
-                          <button
-                            onClick={() =>
-                              setEditingRoom({
-                                id: activeRoom.id,
-                                name: activeRoom.name,
-                                subtitle: activeRoom.subtitle,
-                                loveTarget: activeRoom.loveTarget,
-                                isPublic: activeRoom.isPublic,
-                                doorplateStyle: activeRoom.doorplateStyle,
-                                closingNote: activeRoom.closingNote,
-                              })
-                            }
-                            className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg text-[#D97B66] transition hover:bg-black/5"
-                            title="房间设置（改名 / 寄语 / 公开权限）"
-                          >
-                            <SlidersHorizontal className="h-3.5 w-3.5" />
-                          </button>
-                        )}
-                      </div>
-                      <div className={`flex items-center gap-1.5 text-[11px] ${hudSubtleText}`}>
-                        <span className="max-w-[90px] truncate sm:max-w-none">
-                          屋主 · {activeRoom.ownerNickname || '官方'}
-                        </span>
-                        <span>·</span>
-                        <span className="shrink-0">
-                          {(LOVE_TARGET_META[activeRoom.loveTarget] || LOVE_TARGET_META.partner).emoji}{' '}
-                          {(LOVE_TARGET_META[activeRoom.loveTarget] || LOVE_TARGET_META.partner).label}
-                        </span>
-                        <span className="hidden sm:inline">·</span>
-                        {activeRoom.isPublic ? (
-                          <span className="hidden items-center gap-0.5 text-emerald-500 sm:inline-flex">
-                            <Globe className="h-2.5 w-2.5" /> 公开
-                          </span>
-                        ) : (
-                          <span className="hidden items-center gap-0.5 sm:inline-flex">
-                            <Lock className="h-2.5 w-2.5" /> 私密
-                          </span>
-                        )}
-                      </div>
-                      {/* Dynamic Keepsake Collection Light-Bar (strictly user room.items, never preset furniture) */}
-                      {activeRoom.items.length > 0 && !isEditMode && (
-                        <div
-                          className="mt-1 flex items-center gap-1"
-                          title={`已点亮 ${activeRoom.items.filter((it) => collectedItemIds.has(it.id)).length} / ${activeRoom.items.length} 件屋内珍藏`}
-                        >
-                          {activeRoom.items.map((it) => {
-                            const lit = collectedItemIds.has(it.id);
-                            return (
-                              <button
-                                key={it.id}
-                                type="button"
-                                onClick={() => handleOpenMemoryCard(it)}
-                                title={lit ? `已点亮：${it.title}` : '未探索的珍藏物件'}
-                                className={`h-2.5 rounded-full transition-all duration-300 ${
-                                  lit
-                                    ? 'w-4 bg-gradient-to-r from-[#E89B6C] to-[#D96B59] shadow-[0_0_8px_rgba(224,131,109,0.75)]'
-                                    : theme.isDark
-                                      ? 'w-2.5 bg-white/30 ring-1 ring-white/25 hover:bg-white/50'
-                                      : 'w-2.5 bg-[#D97B66]/25 ring-1 ring-[#D97B66]/35 hover:bg-[#D97B66]/50'
-                                }`}
-                              />
-                            );
-                          })}
-                          {finaleTriggered && (
-                            <button
-                              type="button"
-                              onClick={() => setFinaleOpen(true)}
-                              className="ml-1 text-[10px] font-semibold text-[#D97B66] hover:underline"
-                            >
-                              重读信笺
-                            </button>
-                          )}
-                        </div>
-                      )}
+              {/* Clean Single-Row Top Header: Compact Room Badge (Left) + Strictly 2-3 Crisp Chinese Text Pills (Right) */}
+              <header className="pointer-events-none fixed inset-x-0 top-0 z-20 flex items-start justify-between gap-2 p-3 sm:p-5">
+                {/* Left: Clean Room Title Badge (No mystery heart icon, no redundant "屋主 ·" prefix) */}
+                <div
+                  className={`pointer-events-auto min-w-0 max-w-[52vw] rounded-2xl border px-3 py-2 shadow-soft backdrop-blur-xl sm:max-w-[320px] sm:px-3.5 ${hudGlass}`}
+                >
+                  <div className="flex items-center gap-1">
+                    <div className="truncate font-serif text-sm font-bold leading-tight sm:text-base">
+                      {activeRoom.name}
                     </div>
-                  </div>
-
-                  {/* Mobile-only My House / Login pill on Row 1 so Row 2 never overflows 390px */}
-                  <div className="shrink-0 sm:hidden">
-                    {user ? (
+                    {canEdit && (
                       <button
-                        onClick={() => navigateTo('house')}
-                        className={`inline-flex items-center gap-1 rounded-2xl border px-3 py-2.5 text-xs font-semibold shadow-soft backdrop-blur-md ${hudGlass}`}
-                        title="我的房子"
+                        type="button"
+                        onClick={() =>
+                          setEditingRoom({
+                            id: activeRoom.id,
+                            name: activeRoom.name,
+                            subtitle: activeRoom.subtitle,
+                            loveTarget: activeRoom.loveTarget,
+                            isPublic: activeRoom.isPublic,
+                            doorplateStyle: activeRoom.doorplateStyle,
+                            closingNote: activeRoom.closingNote,
+                          })
+                        }
+                        className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-lg text-[#D97B66] transition ${hudHoverRow}`}
+                        title="房间设置（改名 / 寄语 / 公开权限）"
+                        aria-label="房间设置"
                       >
-                        <Home className="h-4 w-4 text-[#D97B66]" />
-                        <span>房子</span>
-                      </button>
-                    ) : (
-                      <button
-                        onClick={() => setAuthOpen(true)}
-                        className="inline-flex items-center gap-1 rounded-2xl bg-[#D97B66] px-3 py-2.5 text-xs font-semibold text-white shadow-soft"
-                      >
-                        <User className="h-3.5 w-3.5" />
-                        <span>登录</span>
+                        <SlidersHorizontal className="h-3.5 w-3.5" />
                       </button>
                     )}
                   </div>
+                  <div className={`mt-0.5 flex items-center gap-1.5 text-[11px] ${hudSubtleText}`}>
+                    <span className="truncate">{activeRoom.ownerNickname || '官方'}</span>
+                    <span className="shrink-0">·</span>
+                    <span className="shrink-0 whitespace-nowrap">
+                      {(LOVE_TARGET_META[activeRoom.loveTarget] || LOVE_TARGET_META.partner).label}
+                    </span>
+                    {activeRoom.isPublic ? (
+                      <span className="hidden shrink-0 items-center gap-0.5 text-emerald-400 sm:inline-flex">
+                        <Globe className="h-2.5 w-2.5" /> 公开
+                      </span>
+                    ) : (
+                      <span className="hidden shrink-0 items-center gap-0.5 sm:inline-flex">
+                        <Lock className="h-2.5 w-2.5" /> 私密
+                      </span>
+                    )}
+                  </div>
+                  {/* Dynamic Keepsake Collection Light-Bar */}
+                  {activeRoom.items.length > 0 && !isEditMode && (
+                    <div
+                      className="mt-1.5 flex flex-wrap items-center gap-1"
+                      title={`已点亮 ${activeRoom.items.filter((it) => collectedItemIds.has(it.id)).length} / ${activeRoom.items.length} 件屋内珍藏`}
+                    >
+                      {activeRoom.items.map((it) => {
+                        const lit = collectedItemIds.has(it.id);
+                        return (
+                          <button
+                            key={it.id}
+                            type="button"
+                            onClick={() => handleOpenMemoryCard(it)}
+                            title={lit ? `已点亮：${it.title}` : '未探索的珍藏物件'}
+                            className={`h-2 rounded-full transition-all duration-300 ${
+                              lit
+                                ? 'w-4 bg-gradient-to-r from-[#E89B6C] to-[#D96B59] shadow-[0_0_8px_rgba(224,131,109,0.75)]'
+                                : isRoomDark
+                                  ? 'w-2 bg-white/30 ring-1 ring-white/25 hover:bg-white/50'
+                                  : 'w-2 bg-[#D97B66]/25 ring-1 ring-[#D97B66]/35 hover:bg-[#D97B66]/50'
+                            }`}
+                          />
+                        );
+                      })}
+                      {finaleTriggered && (
+                        <button
+                          type="button"
+                          onClick={() => setFinaleOpen(true)}
+                          className="ml-1 whitespace-nowrap text-[10px] font-semibold text-[#E89B82] hover:underline"
+                        >
+                          重读信笺
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </div>
 
-                {/* Row 2 (Mobile) / Right (Desktop): Heart Like, Items, Postcard, Share, Theme, Account */}
+                {/* Right: Strictly 2-3 Crisp Chinese Text Pills (Mobile hides icons to keep full readable Chinese words!) */}
                 <div
                   ref={roomActionsRef}
-                  className="pointer-events-auto relative flex items-center justify-end gap-1.5 sm:gap-2"
+                  className="pointer-events-auto relative flex shrink-0 items-center gap-1.5 sm:gap-2"
                 >
                   {!isEditMode && (
                     <button
-                      onClick={() =>
-                        setCameraMode((m) => (m === 'global' ? 'first-person' : 'global'))
-                      }
-                      className={`inline-flex items-center gap-1 rounded-2xl border px-2.5 py-2 text-xs font-semibold shadow-soft backdrop-blur-md transition sm:gap-1.5 sm:px-3 sm:py-2.5 ${
-                        cameraMode === 'first-person'
-                          ? 'border-[#D97B66] bg-[#D97B66] text-white'
-                          : hudGlass
-                      }`}
-                      title={
-                        cameraMode === 'first-person'
-                          ? '切换回全局视角 (Tab)'
-                          : '走进屋里 · 第一视角漫步 (Tab)'
-                      }
+                      type="button"
+                      onClick={handleShareActive}
+                      className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-2xl border px-3 py-2 text-xs font-semibold shadow-soft backdrop-blur-xl transition sm:px-3.5 sm:py-2.5 ${hudGlass}`}
+                      title="生成分享链接、二维码与通关奖励"
                     >
-                      {cameraMode === 'first-person' ? (
-                        <Eye className="h-4 w-4" />
-                      ) : (
-                        <Footprints className="h-4 w-4 text-[#D97B66]" />
-                      )}
-                      <span className="hidden sm:inline">
-                        {cameraMode === 'first-person' ? '全局视角' : '第一视角'}
-                      </span>
-                    </button>
-                  )}
-
-                  {!isEditMode && (
-                    <button
-                      onClick={handleToggleTimeOfDay}
-                      className={`inline-flex items-center gap-1 rounded-2xl border px-2.5 py-2 text-xs font-semibold shadow-soft backdrop-blur-md transition sm:gap-1.5 sm:px-3 sm:py-2.5 ${
-                        timeOfDay === 'night'
-                          ? 'border-[#6E6DB4] bg-[#2C2844] text-[#F0E9FF]'
-                          : hudGlass
-                      }`}
-                      title={
-                        timeOfDay === 'night'
-                          ? '切回白天 (N) · 也可以直接点房间里的窗户'
-                          : '切换到夜晚 · 开灯看星子 (N) · 也可以直接点窗户'
-                      }
-                    >
-                      {timeOfDay === 'night' ? (
-                        <Moon className="h-4 w-4 text-[#C9C4FF]" />
-                      ) : (
-                        <Sun className="h-4 w-4 text-[#E39B55]" />
-                      )}
-                      <span className="hidden sm:inline">{timeOfDay === 'night' ? '夜晚' : '白天'}</span>
-                    </button>
-                  )}
-
-                  {!isEditMode && (
-                    <button
-                      onClick={() => setVinylPanelOpen((o) => !o)}
-                      className={`inline-flex items-center gap-1 rounded-2xl border px-2.5 py-2 text-xs font-semibold shadow-soft backdrop-blur-md transition sm:gap-1.5 sm:px-3 sm:py-2.5 ${hudGlass}`}
-                      title={vinylPlaying ? '黑胶唱片正在转 · 点开换歌 / 调音量' : '打开黑胶唱片机 · 换一首自己的歌'}
-                    >
-                      <Disc3
-                        className="h-4 w-4 text-[#D97B66]"
-                        style={vinylPlaying ? { animation: 'spin 3.2s linear infinite' } : undefined}
-                      />
-                      <span className="hidden lg:inline">唱片机</span>
-                    </button>
-                  )}
-
-                  {(activeRoom.isPublic || Boolean(activeShareToken)) && (
-                    <button
-                      onClick={() => void handleLikeRoom(activeRoom.id)}
-                      className={`inline-flex items-center gap-1 rounded-2xl border px-2.5 py-2 text-xs font-semibold shadow-soft backdrop-blur-md transition hover:scale-[1.03] sm:px-3 sm:py-2.5 ${
-                        likedIds.has(activeRoom.id)
-                          ? 'border-rose-300 bg-rose-50 text-rose-600'
-                          : hudGlass
-                      }`}
-                      title="给这间小屋点赞"
-                    >
-                      <Heart
-                        className={`h-4 w-4 ${
-                          likedIds.has(activeRoom.id) ? 'fill-current text-rose-500' : 'text-[#D97B66]'
-                        }`}
-                      />
-                      <span>{activeRoom.likesCount || 0}</span>
+                      <Share2 className="hidden h-3.5 w-3.5 text-[#D97B66] sm:inline" />
+                      <span>分享</span>
                     </button>
                   )}
 
                   <button
+                    type="button"
                     onClick={() => {
-                      setItemsDrawerOpen((o) => !o);
-                      setThemeDrawerOpen(false);
-                    }}
-                    className={`inline-flex items-center gap-1 rounded-2xl border px-2.5 py-2 text-xs font-semibold shadow-soft backdrop-blur-md transition sm:gap-1.5 sm:px-3 sm:py-2.5 ${hudGlass}`}
-                    title="查看屋内全部爱物"
-                  >
-                    <Layers className="h-4 w-4 text-[#D97B66]" />
-                    <span className="hidden md:inline">爱物</span>
-                    <span>{activeRoom.items.length}</span>
-                  </button>
-
-                  <button
-                    onClick={handleSnapshotPostcard}
-                    className={`hidden items-center gap-1.5 rounded-2xl border px-2.5 py-2 text-xs font-semibold shadow-soft backdrop-blur-md transition sm:inline-flex sm:px-3 sm:py-2.5 ${hudGlass}`}
-                    title="拍一张 3D 房间纪念明信片"
-                  >
-                    <ImageDown className="h-4 w-4 text-[#D97B66]" />
-                    <span className="hidden lg:inline">明信片</span>
-                  </button>
-
-                  <button
-                    onClick={handleShareActive}
-                    className={`inline-flex items-center gap-1.5 rounded-2xl border px-2.5 py-2 text-xs font-semibold shadow-soft backdrop-blur-md transition sm:px-3 sm:py-2.5 ${hudGlass}`}
-                    title="生成分享链接、二维码与通关奖励"
-                  >
-                    <Share2 className="h-4 w-4 text-[#D97B66]" />
-                    <span className="hidden lg:inline">分享</span>
-                  </button>
-
-                  <button
-                    onClick={() => {
-                      setThemeDrawerOpen((o) => !o);
+                      setMoreMenuOpen((o) => !o);
                       setItemsDrawerOpen(false);
                     }}
-                    className={`inline-flex items-center gap-1.5 rounded-2xl border px-2.5 py-2 text-xs font-semibold shadow-soft backdrop-blur-md transition sm:px-3 sm:py-2.5 ${hudGlass}`}
-                    title="切换房间主题色"
+                    className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-2xl border px-3 py-2 text-xs font-semibold shadow-soft backdrop-blur-xl transition sm:px-3.5 sm:py-2.5 ${
+                      moreMenuOpen ? 'border-[#D97B66] bg-[#D97B66] text-white' : hudGlass
+                    }`}
+                    title="更多功能与房间选项"
                   >
-                    <Palette className="h-4 w-4 text-[#D97B66]" />
-                    <span className="hidden sm:inline">{theme.name}</span>
+                    <MoreHorizontal className="hidden h-3.5 w-3.5 sm:inline" />
+                    <span>更多</span>
                   </button>
 
                   {user ? (
                     <button
+                      type="button"
                       onClick={() => navigateTo('house')}
-                      className={`hidden items-center gap-1.5 rounded-2xl border px-3 py-2.5 text-xs font-semibold shadow-soft backdrop-blur-md transition hover:scale-[1.02] sm:inline-flex ${hudGlass}`}
+                      className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-2xl border px-3 py-2 text-xs font-semibold shadow-soft backdrop-blur-xl transition hover:scale-[1.02] sm:px-3.5 sm:py-2.5 ${hudGlass}`}
                     >
-                      <Home className="h-3.5 w-3.5 text-[#D97B66]" />
+                      <Home className="hidden h-3.5 w-3.5 text-[#D97B66] sm:inline" />
                       <span>我的房子</span>
                     </button>
                   ) : (
                     <button
+                      type="button"
                       onClick={() => setAuthOpen(true)}
-                      className="hidden items-center gap-1.5 rounded-2xl bg-[#D97B66] px-3.5 py-2.5 text-xs font-semibold text-white shadow-soft hover:bg-[#C66A56] sm:inline-flex"
+                      className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-2xl bg-[#D97B66] px-3 py-2 text-xs font-semibold text-white shadow-soft hover:bg-[#C66A56] sm:px-3.5 sm:py-2.5"
                     >
-                      <User className="h-3.5 w-3.5" />
+                      <User className="hidden h-3.5 w-3.5 sm:inline" />
                       <span>登录</span>
                     </button>
                   )}
 
+                  {/* Unified "更多" Dropdown Menu (Clear Chinese labels, dark-aware, zero mystery icons!) */}
+                  <AnimatePresence>
+                    {moreMenuOpen && (
+                      <motion.div
+                        initial={{ opacity: 0, y: -8, scale: 0.96 }}
+                        animate={{ opacity: 1, y: 0, scale: 1 }}
+                        exit={{ opacity: 0, y: -8, scale: 0.96 }}
+                        className={`lovory-scroll absolute right-0 top-12 z-40 max-h-[75vh] w-64 overflow-y-auto rounded-2xl border p-2.5 shadow-2xl backdrop-blur-xl ${hudPopoverGlass}`}
+                      >
+                        <div className="flex items-center justify-between px-2 py-1">
+                          <span className={`text-[11px] font-semibold ${hudSubtleText}`}>
+                            房间功能
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setMoreMenuOpen(false)}
+                            className={`flex h-6 w-6 items-center justify-center rounded-lg opacity-75 transition ${hudHoverRow}`}
+                            aria-label="关闭菜单"
+                          >
+                            <X className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+
+                        {/* Inline Theme Switcher */}
+                        <div className="mt-1 px-1.5 pb-2">
+                          <div className={`mb-1.5 flex items-center gap-1 text-[10px] font-medium ${hudSubtleText}`}>
+                            <Palette className="h-3 w-3 text-[#D97B66]" />
+                            <span>房间主题色</span>
+                          </div>
+                          <div className="grid grid-cols-3 gap-1">
+                            {THEME_LIST.map((t) => {
+                              const active = t.id === theme.id;
+                              return (
+                                <button
+                                  key={t.id}
+                                  type="button"
+                                  onClick={() => {
+                                    void handleThemeChange(t.id);
+                                  }}
+                                  className={`flex flex-col items-center gap-1 rounded-xl border px-1.5 py-2 text-[10px] font-semibold transition ${
+                                    active
+                                      ? 'border-[#D97B66] bg-[#D97B66]/20 text-[#E88C75]'
+                                      : isRoomDark
+                                        ? 'border-white/10 bg-white/5 hover:bg-white/10'
+                                        : 'border-black/10 bg-black/[0.03] hover:bg-black/[0.06]'
+                                  }`}
+                                >
+                                  <span
+                                    className="h-3.5 w-3.5 rounded-full border border-white/60 shadow-sm"
+                                    style={{ backgroundColor: t.badgeColor }}
+                                  />
+                                  <span className="truncate">{t.name.replace('屋', '')}</span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+
+                        <div
+                          className={`my-1 border-t ${isRoomDark ? 'border-white/10' : 'border-black/10'}`}
+                        />
+
+                        <div className="space-y-0.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setMoreMenuOpen(false);
+                              setItemsDrawerOpen(true);
+                            }}
+                            className={`flex w-full items-center justify-between rounded-xl px-2.5 py-2 text-xs font-medium transition ${hudHoverRow}`}
+                          >
+                            <span className="inline-flex items-center gap-2">
+                              <Layers className="h-3.5 w-3.5 text-[#D97B66]" />
+                              <span>查看全部爱物</span>
+                            </span>
+                            <span className={`text-[11px] ${hudSubtleText}`}>
+                              {activeRoom.items.length} 件
+                            </span>
+                          </button>
+
+                          {!isEditMode && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setMoreMenuOpen(false);
+                                handleToggleTimeOfDay();
+                              }}
+                              className={`flex w-full items-center justify-between rounded-xl px-2.5 py-2 text-xs font-medium transition ${hudHoverRow}`}
+                            >
+                              <span className="inline-flex items-center gap-2">
+                                {timeOfDay === 'night' ? (
+                                  <Sun className="h-3.5 w-3.5 text-[#E39B55]" />
+                                ) : (
+                                  <Moon className="h-3.5 w-3.5 text-[#9B99E8]" />
+                                )}
+                                <span>{timeOfDay === 'night' ? '切换为白天' : '切换为夜晚'}</span>
+                              </span>
+                            </button>
+                          )}
+
+                          {!isEditMode && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setMoreMenuOpen(false);
+                                setVinylPanelOpen((o) => !o);
+                              }}
+                              className={`flex w-full items-center justify-between rounded-xl px-2.5 py-2 text-xs font-medium transition ${hudHoverRow}`}
+                            >
+                              <span className="inline-flex items-center gap-2">
+                                <Disc3 className="h-3.5 w-3.5 text-[#D97B66]" />
+                                <span>黑胶唱片机</span>
+                              </span>
+                              {vinylPlaying && (
+                                <span className="text-[10px] font-semibold text-[#D97B66]">
+                                  播放中
+                                </span>
+                              )}
+                            </button>
+                          )}
+
+                          {!isEditMode && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setMoreMenuOpen(false);
+                                setCameraMode((m) => (m === 'global' ? 'first-person' : 'global'));
+                              }}
+                              className={`flex w-full items-center justify-between rounded-xl px-2.5 py-2 text-xs font-medium transition ${hudHoverRow}`}
+                            >
+                              <span className="inline-flex items-center gap-2">
+                                {cameraMode === 'first-person' ? (
+                                  <Eye className="h-3.5 w-3.5 text-[#D97B66]" />
+                                ) : (
+                                  <Footprints className="h-3.5 w-3.5 text-[#D97B66]" />
+                                )}
+                                <span>
+                                  {cameraMode === 'first-person' ? '切回全局视角' : '进入第一视角'}
+                                </span>
+                              </span>
+                            </button>
+                          )}
+
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setMoreMenuOpen(false);
+                              handleSnapshotPostcard();
+                            }}
+                            className={`flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-xs font-medium transition ${hudHoverRow}`}
+                          >
+                            <ImageDown className="h-3.5 w-3.5 text-[#D97B66]" />
+                            <span>保存 3D 纪念明信片</span>
+                          </button>
+
+                          {canEdit && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setMoreMenuOpen(false);
+                                setEditingRoom({
+                                  id: activeRoom.id,
+                                  name: activeRoom.name,
+                                  subtitle: activeRoom.subtitle,
+                                  loveTarget: activeRoom.loveTarget,
+                                  isPublic: activeRoom.isPublic,
+                                  doorplateStyle: activeRoom.doorplateStyle,
+                                  closingNote: activeRoom.closingNote,
+                                });
+                              }}
+                              className={`flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-xs font-medium transition ${hudHoverRow}`}
+                            >
+                              <SlidersHorizontal className="h-3.5 w-3.5 text-[#D97B66]" />
+                              <span>房间设置</span>
+                            </button>
+                          )}
+                        </div>
+
+                        <div
+                          className={`my-1.5 border-t ${isRoomDark ? 'border-white/10' : 'border-black/10'}`}
+                        />
+
+                        <div className="grid grid-cols-2 gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => navigateTo('lobby')}
+                            className={`flex items-center justify-center gap-1.5 rounded-xl px-2.5 py-2 text-xs font-semibold transition ${hudHoverRow}`}
+                          >
+                            <Compass className="h-3.5 w-3.5 text-[#D97B66]" />
+                            <span>世界大厅</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => navigateTo('landing')}
+                            className={`flex items-center justify-center gap-1.5 rounded-xl px-2.5 py-2 text-xs font-semibold transition ${hudHoverRow}`}
+                          >
+                            <Home className="h-3.5 w-3.5 text-[#D97B66]" />
+                            <span>返回首页</span>
+                          </button>
+                        </div>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+
+                  {/* Keepsake Items Drawer (opened from "更多 -> 查看全部爱物") */}
                   <AnimatePresence>
                     {itemsDrawerOpen && (
                       <motion.div
                         initial={{ opacity: 0, y: -8, scale: 0.96 }}
                         animate={{ opacity: 1, y: 0, scale: 1 }}
                         exit={{ opacity: 0, y: -8, scale: 0.96 }}
-                        className={`lovory-scroll absolute right-0 top-12 max-h-[60vh] w-64 overflow-y-auto rounded-2xl border p-2.5 shadow-paper backdrop-blur-xl sm:w-72 ${hudGlass}`}
+                        className={`lovory-scroll absolute right-0 top-12 z-40 max-h-[60vh] w-64 overflow-y-auto rounded-2xl border p-2.5 shadow-2xl backdrop-blur-xl sm:w-72 ${hudPopoverGlass}`}
                       >
                         <div className="flex items-center justify-between gap-2 px-1.5 py-1">
                           <span className={`text-[11px] font-semibold ${hudSubtleText}`}>
@@ -2107,7 +2178,7 @@ export default function App() {
                             )}
                             <button
                               onClick={() => setItemsDrawerOpen(false)}
-                              className="flex h-6 w-6 items-center justify-center rounded-lg opacity-70 transition hover:bg-black/5 hover:opacity-100"
+                              className={`flex h-6 w-6 items-center justify-center rounded-lg opacity-75 transition ${hudHoverRow}`}
                               aria-label="关闭屋内珍藏列表"
                             >
                               <X className="h-3.5 w-3.5" />
@@ -2128,13 +2199,13 @@ export default function App() {
                                   setItemsDrawerOpen(false);
                                   handleOpenMemoryCard(item);
                                 }}
-                                className="flex w-full items-center gap-2.5 rounded-xl px-2 py-1.5 text-left transition hover:bg-black/5"
+                                className={`flex w-full items-center gap-2.5 rounded-xl px-2 py-1.5 text-left transition ${hudHoverRow}`}
                               >
                                 <img
                                   src={item.imageUrl}
                                   alt={item.title}
                                   crossOrigin={OSS_IMG_CORS}
-                                  className="h-10 w-10 shrink-0 rounded-lg bg-white/70 object-contain p-0.5"
+                                  className="h-10 w-10 shrink-0 rounded-lg bg-white/80 object-contain p-0.5"
                                 />
                                 <div className="min-w-0 flex-1">
                                   <div className="truncate text-xs font-semibold">{item.title}</div>
@@ -2154,62 +2225,99 @@ export default function App() {
                       </motion.div>
                     )}
                   </AnimatePresence>
-
-                  <AnimatePresence>
-                    {themeDrawerOpen && (
-                      <motion.div
-                        initial={{ opacity: 0, y: -8, scale: 0.96 }}
-                        animate={{ opacity: 1, y: 0, scale: 1 }}
-                        exit={{ opacity: 0, y: -8, scale: 0.96 }}
-                        className={`absolute right-0 top-12 w-56 rounded-2xl border p-2 shadow-paper backdrop-blur-xl ${hudGlass}`}
-                      >
-                        <div className="flex items-center justify-between px-2 py-1">
-                          <span className={`text-[11px] font-medium ${hudSubtleText}`}>
-                            切换房间主题色
-                          </span>
-                          <button
-                            onClick={() => setThemeDrawerOpen(false)}
-                            className="flex h-6 w-6 items-center justify-center rounded-lg opacity-70 transition hover:bg-black/5 hover:opacity-100"
-                            aria-label="关闭主题色菜单"
-                          >
-                            <X className="h-3.5 w-3.5" />
-                          </button>
-                        </div>
-                        <div className="mt-1 space-y-1">
-                          {THEME_LIST.map((t) => (
-                            <button
-                              key={t.id}
-                              onClick={() => {
-                                void handleThemeChange(t.id);
-                                setThemeDrawerOpen(false);
-                              }}
-                              className={`flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left transition ${
-                                t.id === theme.id
-                                  ? 'bg-[#D97B66]/15 ring-1 ring-[#D97B66]/40'
-                                  : 'hover:bg-black/5'
-                              }`}
-                            >
-                              <span
-                                className="h-5 w-5 shrink-0 rounded-full border border-white/60 shadow-sm"
-                                style={{ backgroundColor: t.badgeColor }}
-                              />
-                              <div className="min-w-0 flex-1">
-                                <div className="text-xs font-semibold">{t.name}</div>
-                                <div className={`truncate text-[10px] ${hudSubtleText}`}>
-                                  {t.tagline}
-                                </div>
-                              </div>
-                              {t.id === theme.id && <Check className="h-3.5 w-3.5 text-[#D97B66]" />}
-                            </button>
-                          ))}
-                        </div>
-                      </motion.div>
-                    )}
-                  </AnimatePresence>
                 </div>
               </header>
 
-              {/* Dual-Tab Decorate Dock (Edit Mode) */}
+              {/* Right-Side Douyin-Style Floating Interactive Action Rail (Browse Mode Only: Icon + 2-char Chinese label!) */}
+              {!isEditMode && (
+                <aside
+                  aria-label="房间快捷互动"
+                  className="pointer-events-none fixed right-2.5 top-1/2 z-20 flex -translate-y-1/2 flex-col gap-2 sm:right-4"
+                >
+                  {(activeRoom.isPublic || Boolean(activeShareToken)) && (
+                    <button
+                      type="button"
+                      onClick={() => void handleLikeRoom(activeRoom.id)}
+                      className={`pointer-events-auto flex w-12 flex-col items-center justify-center gap-0.5 rounded-2xl border py-2 shadow-soft backdrop-blur-xl transition active:scale-95 ${
+                        likedIds.has(activeRoom.id)
+                          ? isRoomDark
+                            ? 'border-rose-400/50 bg-rose-500/25 text-rose-200'
+                            : 'border-rose-300 bg-rose-50/90 text-rose-600'
+                          : hudGlass
+                      }`}
+                      title="给这间小屋点赞"
+                    >
+                      <Heart
+                        className={`h-4 w-4 ${
+                          likedIds.has(activeRoom.id) ? 'fill-current text-rose-500' : 'text-[#D97B66]'
+                        }`}
+                      />
+                      <span className="text-[10px] font-semibold leading-none">
+                        {(activeRoom.likesCount || 0) > 0 ? activeRoom.likesCount : '点赞'}
+                      </span>
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={handleToggleTimeOfDay}
+                    className={`pointer-events-auto flex w-12 flex-col items-center justify-center gap-0.5 rounded-2xl border py-2 shadow-soft backdrop-blur-xl transition active:scale-95 ${hudGlass}`}
+                    title={timeOfDay === 'night' ? '切回白天 (N)' : '切换到夜晚 (N)'}
+                  >
+                    {timeOfDay === 'night' ? (
+                      <Moon className="h-4 w-4 text-[#B9B4FF]" />
+                    ) : (
+                      <Sun className="h-4 w-4 text-[#E39B55]" />
+                    )}
+                    <span className="text-[10px] font-semibold leading-none">
+                      {timeOfDay === 'night' ? '夜晚' : '白天'}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setVinylPanelOpen((o) => !o)}
+                    className={`pointer-events-auto flex w-12 flex-col items-center justify-center gap-0.5 rounded-2xl border py-2 shadow-soft backdrop-blur-xl transition active:scale-95 ${
+                      vinylPanelOpen || vinylPlaying
+                        ? 'border-[#D97B66]/70 ring-1 ring-[#D97B66]/40 ' + hudGlass
+                        : hudGlass
+                    }`}
+                    title="打开黑胶唱片机"
+                  >
+                    <Disc3
+                      className="h-4 w-4 text-[#D97B66]"
+                      style={vinylPlaying ? { animation: 'spin 3.2s linear infinite' } : undefined}
+                    />
+                    <span className="text-[10px] font-semibold leading-none">唱片</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setCameraMode((m) => (m === 'global' ? 'first-person' : 'global'))
+                    }
+                    className={`pointer-events-auto flex w-12 flex-col items-center justify-center gap-0.5 rounded-2xl border py-2 shadow-soft backdrop-blur-xl transition active:scale-95 ${
+                      cameraMode === 'first-person'
+                        ? 'border-[#D97B66] bg-[#D97B66] text-white'
+                        : hudGlass
+                    }`}
+                    title={
+                      cameraMode === 'first-person' ? '切回全局视角 (Tab)' : '第一视角漫步 (Tab)'
+                    }
+                  >
+                    {cameraMode === 'first-person' ? (
+                      <Eye className="h-4 w-4" />
+                    ) : (
+                      <Footprints className="h-4 w-4 text-[#D97B66]" />
+                    )}
+                    <span className="text-[10px] font-semibold leading-none">
+                      {cameraMode === 'first-person' ? '全景' : '漫步'}
+                    </span>
+                  </button>
+                </aside>
+              )}
+
+              {/* Inline Bottom Decorate Dock (Edit Mode — zero modal blur, zero vertical text wrapping!) */}
               <Suspense fallback={null}>
                 <AnimatePresence>
                   {isEditMode && canEdit && (
@@ -2218,18 +2326,14 @@ export default function App() {
                       onTabChange={(t) => {
                         setEditTab(t);
                       }}
-                      isDark={theme.isDark || timeOfDay === 'night'}
+                      isDark={isRoomDark}
                       hudSubtleText={hudSubtleText}
-                      inspectorOpen={inspectorOpen}
-                      onOpenInspector={() => setInspectorOpen(true)}
-                      onCloseInspector={() => setInspectorOpen(false)}
                       selectedFurniture={selectedFurniture}
                       onAddFurniture={handleAddFurniture}
                       onUpdateFurniture={handleUpdateFurniture}
                       onRemoveFurniture={handleRemoveFurniture}
                       onDeselectFurniture={() => {
                         setSelectedFurnitureId(null);
-                        setInspectorOpen(false);
                       }}
                       onApplyTemplate={(tpl) =>
                         setConfirmDialog({
@@ -2264,12 +2368,10 @@ export default function App() {
                       }}
                       onDeselectItem={() => {
                         setSelectedItemId(null);
-                        setInspectorOpen(false);
                       }}
                       onDone={() => {
                         flushPendingSaves();
                         setIsEditMode(false);
-                        setInspectorOpen(false);
                         setSelectedItemId(null);
                         setSelectedFurnitureId(null);
                         if (canEdit && cameraMode === 'global') {
@@ -2291,19 +2393,19 @@ export default function App() {
                     className="pointer-events-none fixed inset-x-0 bottom-5 z-20 flex justify-center px-3"
                   >
                     <div
-                      className={`pointer-events-auto flex items-center gap-1.5 rounded-full border p-1.5 shadow-paper backdrop-blur-xl sm:gap-2 ${hudGlass}`}
+                      className={`pointer-events-auto flex items-center gap-1 rounded-full border p-1.5 shadow-paper backdrop-blur-xl sm:gap-2 ${hudGlass}`}
                     >
                       <button
                         onClick={() => navigateTo('lobby')}
-                        className="inline-flex items-center gap-1.5 rounded-full px-3.5 py-2.5 text-xs font-semibold transition hover:bg-black/5"
+                        className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3 py-2 text-xs font-semibold transition sm:px-3.5 sm:py-2.5 ${hudHoverRow}`}
                       >
-                        <Compass className="h-4 w-4 text-[#D97B66]" />
+                        <Compass className="hidden h-4 w-4 text-[#D97B66] sm:inline" />
                         <span>世界</span>
                       </button>
 
                       <button
                         onClick={handleOpenStickerStudio}
-                        className="inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-[#E0836D] to-[#D46B57] px-4 py-2.5 text-xs font-bold text-white shadow-soft transition hover:brightness-105 active:scale-95 sm:px-5"
+                        className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-gradient-to-r from-[#E0836D] to-[#D46B57] px-4 py-2 text-xs font-bold text-white shadow-soft transition hover:brightness-105 active:scale-95 sm:px-5 sm:py-2.5"
                       >
                         <Camera className="h-4 w-4" />
                         <span>{canEdit ? '拍物件做贴纸' : '去建我的房子'}</span>
@@ -2313,22 +2415,22 @@ export default function App() {
                         <button
                           onClick={() => {
                             setItemsDrawerOpen(false);
-                            setThemeDrawerOpen(false);
+                            setMoreMenuOpen(false);
                             setCameraMode('global');
                             setIsEditMode(true);
                             setEditTab('furniture');
                           }}
-                          className="inline-flex items-center gap-1.5 rounded-full px-3.5 py-2.5 text-xs font-semibold transition hover:bg-black/5"
+                          className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3 py-2 text-xs font-semibold transition sm:px-3.5 sm:py-2.5 ${hudHoverRow}`}
                         >
-                          <Sofa className="h-4 w-4 text-[#D97B66]" />
+                          <Sofa className="hidden h-4 w-4 text-[#D97B66] sm:inline" />
                           <span>布置房间</span>
                         </button>
                       ) : (
                         <button
                           onClick={() => (user ? navigateTo('house') : setAuthOpen(true))}
-                          className="inline-flex items-center gap-1.5 rounded-full px-3.5 py-2.5 text-xs font-semibold transition hover:bg-black/5"
+                          className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3 py-2 text-xs font-semibold transition sm:px-3.5 sm:py-2.5 ${hudHoverRow}`}
                         >
-                          <Sparkles className="h-4 w-4 text-[#D97B66]" />
+                          <Sparkles className="hidden h-4 w-4 text-[#D97B66] sm:inline" />
                           <span>我的房子</span>
                         </button>
                       )}
@@ -2360,30 +2462,7 @@ export default function App() {
                 )}
               </AnimatePresence>
 
-              {/* Press-and-Hold Drag Guidance Banner when furniture or sticker is selected in Edit Mode */}
-              <AnimatePresence>
-                {isEditMode &&
-                  canEdit &&
-                  !toastMsg &&
-                  ((editTab === 'stickers' && selectedItem) ||
-                    (editTab === 'furniture' && selectedFurniture)) && (
-                    <motion.div
-                      initial={{ opacity: 0, y: -10 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      exit={{ opacity: 0, y: -10 }}
-                      className="pointer-events-none fixed inset-x-0 top-[4.8rem] z-20 flex justify-center px-4 sm:top-20"
-                    >
-                      <div className="inline-flex items-center gap-2 rounded-full border border-white/25 bg-[#2A201B]/80 px-4 py-2 text-xs font-medium text-[#FFF8EE] shadow-paper backdrop-blur-md">
-                        <Sparkles className="h-3.5 w-3.5 shrink-0 text-[#F4A088]" />
-                        <span>
-                          按住上方「按住拖动」移动物体，点「设置」调换色、旋转与大小
-                        </span>
-                      </div>
-                    </motion.div>
-                  )}
-              </AnimatePresence>
-
-              {/* Vinyl Record Player Panel (点黑胶柜 / 右上唱片机按钮打开) */}
+              {/* Vinyl Record Player Panel (点黑胶柜 / 右侧唱片按钮打开) */}
               {!isEditMode && vinylPanelOpen && (
                 <Suspense fallback={null}>
                   <VinylPanel
@@ -2394,7 +2473,7 @@ export default function App() {
                     trackId={musicTrackId}
                     customSong={customSong}
                     uploading={songUploading}
-                    isDark={theme.isDark || timeOfDay === 'night'}
+                    isDark={isRoomDark}
                     onTogglePlay={handleToggleVinylPlay}
                     onPrev={() => stepTrack(-1)}
                     onNext={() => stepTrack(1)}
