@@ -421,7 +421,7 @@ async function bootstrap() {
     }
     try {
       const signedUrl = await signGetUrl(`assets/models/${filename}`, 86400);
-      res.setHeader('Cache-Control', 'public, max-age=3600');
+      res.setHeader('Cache-Control', 'public, max-age=21600');
       res.redirect(302, signedUrl);
     } catch {
       res.status(404).json({ error: '模型资源不存在' });
@@ -438,7 +438,7 @@ async function bootstrap() {
       const signedUrl = await signGetUrl(`assets/bg-removal/${filename}`, 86400);
       if (config.nodeEnv === 'production') {
         // Production (aw.rcc320.com): 302 straight to Aliyun Hangzhou OSS (0 server bandwidth!)
-        res.setHeader('Cache-Control', 'public, max-age=3600');
+        res.setHeader('Cache-Control', 'public, max-age=21600');
         res.redirect(302, signedUrl);
         return;
       }

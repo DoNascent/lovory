@@ -1328,8 +1328,19 @@ const HeroCottageModel: React.FC<{ mood: MeadowMood }> = ({ mood }) => {
     });
   }, [cloned, mood]);
 
+  const groupRef = useRef<THREE.Group>(null);
+  const entranceRef = useRef(0.0);
+
+  useFrame((_, delta) => {
+    if (!groupRef.current || entranceRef.current >= 1) return;
+    entranceRef.current = Math.min(1, entranceRef.current + Math.min(delta, 0.05) * 3.4);
+    const eased = 1 - Math.pow(1 - entranceRef.current, 3);
+    const s = 0.93 + 0.07 * eased;
+    groupRef.current.scale.setScalar(s);
+  });
+
   return (
-    <group>
+    <group ref={groupRef} scale={0.93}>
       <primitive object={cloned} />
       <pointLight
         position={[-0.1, 2.05, 2.65]}
@@ -1349,27 +1360,19 @@ const HeroCottageModel: React.FC<{ mood: MeadowMood }> = ({ mood }) => {
   );
 };
 
-const MeadowLoadingCurtain: React.FC<{ mood: MeadowMood }> = ({ mood }) => {
+/**
+ * Non-blocking subtle status pill: never covers the procedural anime sky & grass meadow,
+ * so first paint appears immediately while the compressed 68KB cottage streams in!
+ */
+const MeadowLoadingPill: React.FC = () => {
   const { active, progress } = useProgress();
-  if (!active && progress >= 100) return null;
+  if (!active || progress >= 100) return null;
 
   return (
-    <div
-      className="pointer-events-none absolute inset-0 z-20 flex flex-col items-center justify-center transition-opacity duration-500"
-      style={{
-        background:
-          mood === 'night'
-            ? 'linear-gradient(180deg, #0D1633 0%, #2B4268 100%)'
-            : mood === 'golden'
-              ? 'linear-gradient(180deg, #D9877C 0%, #FFE0B2 100%)'
-              : 'linear-gradient(180deg, #5EB4F5 0%, #E3F6FF 100%)',
-      }}
-    >
-      <div className="flex flex-col items-center gap-3 rounded-3xl bg-white/85 px-7 py-5 shadow-paper backdrop-blur-md">
-        <div className="h-9 w-9 animate-spin rounded-full border-2 border-[#D97B66]/25 border-t-[#D97B66]" />
-        <p className="font-serif text-sm font-bold text-[#3A2E28]">
-          正在步入爱物草原… {Math.round(progress)}%
-        </p>
+    <div className="pointer-events-none fixed inset-x-0 top-5 z-20 flex justify-center">
+      <div className="inline-flex items-center gap-2 rounded-full border border-white/25 bg-black/25 px-3.5 py-1.5 text-[11px] font-medium text-white/90 shadow-sm backdrop-blur-md">
+        <span className="h-2.5 w-2.5 animate-spin rounded-full border border-white/30 border-t-white" />
+        <span>小屋光影就绪中… {Math.round(progress)}%</span>
       </div>
     </div>
   );
@@ -1395,8 +1398,8 @@ export const MeadowHomeScene: React.FC<MeadowHomeSceneProps> = ({ mood }) => {
   const shadowSize = isMobile ? 1024 : 2048;
 
   return (
-    <div className="relative h-full w-full select-none bg-[#182852]">
-      <MeadowLoadingCurtain mood={mood} />
+    <div className="relative h-full w-full select-none bg-[#5EB4F5]">
+      <MeadowLoadingPill />
 
       <Canvas
         shadows

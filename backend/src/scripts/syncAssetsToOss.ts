@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { objectExists, putAssetBuffer } from '../oss.js';
 
@@ -32,14 +33,27 @@ async function fetchWithFallback(filename: string): Promise<Buffer> {
 }
 
 async function syncModels() {
-  console.log('=== [1/2] Syncing 3D GLB models to Aliyun OSS (assets/models/) ===');
+  console.log('=== [1/2] Syncing pre-gzipped 3D GLB models to Aliyun OSS (assets/models/) ===');
   const files = fs.readdirSync(MODELS_DIR).filter((f) => f.endsWith('.glb'));
+  let totalRaw = 0;
+  let totalGz = 0;
   for (const file of files) {
     const key = `assets/models/${file}`;
-    const buf = fs.readFileSync(path.join(MODELS_DIR, file));
-    await putAssetBuffer(key, buf, 'model/gltf-binary');
-    console.log(`  ✓ Uploaded ${key} (${(buf.length / 1024).toFixed(1)} KB)`);
+    const raw = fs.readFileSync(path.join(MODELS_DIR, file));
+    const gz = zlib.gzipSync(raw, { level: 9 });
+    totalRaw += raw.length;
+    totalGz += gz.length;
+    await putAssetBuffer(key, gz, 'model/gltf-binary', {
+      contentEncoding: 'gzip',
+      cacheControl: 'public, max-age=604800, immutable',
+    });
+    console.log(
+      `  ✓ Uploaded ${key} (${(raw.length / 1024).toFixed(1)} KB -> ${(gz.length / 1024).toFixed(1)} KB gzip)`,
+    );
   }
+  console.log(
+    `  TOTAL MODELS: ${(totalRaw / 1024).toFixed(1)} KB -> ${(totalGz / 1024).toFixed(1)} KB (${Math.round((totalGz / totalRaw) * 100)}%)`,
+  );
 }
 
 async function syncBgRemovalWeights() {
@@ -99,8 +113,11 @@ async function syncBgRemovalWeights() {
 }
 
 async function main() {
+  const modelsOnly = process.argv.includes('--models-only');
   await syncModels();
-  await syncBgRemovalWeights();
+  if (!modelsOnly) {
+    await syncBgRemovalWeights();
+  }
   console.log('ALL ASSETS SYNCED TO ALIYUN OSS (rcc-lovory) SUCCESSFULLY!');
 }
 

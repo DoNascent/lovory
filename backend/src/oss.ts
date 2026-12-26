@@ -16,6 +16,18 @@ export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024; // 10 MB
 
 let cachedClient: OSS | null = null;
 
+// Deterministic in-memory cache for signed GET URLs so repeated API calls return the EXACT
+// same OSS URL within a time window -> 100% browser HTTP disk cache hits instead of cache-busting!
+const MAX_SIGNED_URL_CACHE = 5000;
+const signedGetCache = new Map<string, { url: string; validUntil: number }>();
+
+function invalidateSignedUrlCache(objectKey: string): void {
+  const prefix = `${objectKey}:`;
+  for (const k of signedGetCache.keys()) {
+    if (k.startsWith(prefix)) signedGetCache.delete(k);
+  }
+}
+
 function getClient(): OSS {
   if (!hasAliyunCredentials()) {
     throw new Error('OSS credentials are not configured');
@@ -118,6 +130,14 @@ export async function signGetUrl(
   if (!isValidObjectKey(objectKey)) {
     throw new Error('非法对象路径');
   }
+
+  const cacheKey = `${objectKey}:${expiresSeconds}`;
+  const now = Date.now();
+  const cached = signedGetCache.get(cacheKey);
+  if (cached && cached.validUntil > now) {
+    return cached.url;
+  }
+
   const client = getClient() as unknown as {
     signatureUrlV4?: (
       method: string,
@@ -128,14 +148,24 @@ export async function signGetUrl(
     signatureUrl: (name: string, options?: Record<string, unknown>) => string;
   };
 
+  let signedUrl: string;
   if (typeof client.signatureUrlV4 === 'function') {
-    return await client.signatureUrlV4('GET', expiresSeconds, {}, objectKey);
+    signedUrl = await client.signatureUrlV4('GET', expiresSeconds, {}, objectKey);
+  } else {
+    signedUrl = client.signatureUrl(objectKey, {
+      method: 'GET',
+      expires: expiresSeconds,
+    });
   }
 
-  return client.signatureUrl(objectKey, {
-    method: 'GET',
-    expires: expiresSeconds,
-  });
+  // Reuse the same signed URL for 50% of its TTL (guarantees at least 50% remaining validity)
+  const reuseMs = Math.max(60_000, Math.floor(expiresSeconds * 500));
+  if (signedGetCache.size >= MAX_SIGNED_URL_CACHE) {
+    const oldestKey = signedGetCache.keys().next().value;
+    if (oldestKey) signedGetCache.delete(oldestKey);
+  }
+  signedGetCache.set(cacheKey, { url: signedUrl, validUntil: now + reuseMs });
+  return signedUrl;
 }
 
 export async function objectExists(objectKey: string): Promise<boolean> {
@@ -153,21 +183,26 @@ export async function putAssetBuffer(
   objectKey: string,
   buffer: Buffer,
   contentType: string,
+  options?: { contentEncoding?: string; cacheControl?: string },
 ): Promise<void> {
   if (!isValidObjectKey(objectKey)) {
     throw new Error(`非法对象路径: ${objectKey}`);
   }
   const client = getClient();
-  await client.put(objectKey, buffer, {
-    headers: {
-      'Content-Type': contentType,
-      'Cache-Control': 'public, max-age=86400',
-    },
-  });
+  const headers: Record<string, string> = {
+    'Content-Type': contentType,
+    'Cache-Control': options?.cacheControl || 'public, max-age=604800, immutable',
+  };
+  if (options?.contentEncoding) {
+    headers['Content-Encoding'] = options.contentEncoding;
+  }
+  await client.put(objectKey, buffer, { headers });
+  invalidateSignedUrlCache(objectKey);
 }
 
 export async function deleteObjectBestEffort(objectKey: string): Promise<void> {
   if (!isValidObjectKey(objectKey) || !hasAliyunCredentials()) return;
+  invalidateSignedUrlCache(objectKey);
   try {
     const client = getClient();
     await client.delete(objectKey);

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   Camera,
@@ -59,17 +59,40 @@ import {
   uploadBlobToOss,
 } from './utils/api';
 import { captureRoomCoverBlob, downloadRoomPostcard } from './utils/postcard';
-import { FurnitureInteractionType, RoomScene } from './components/RoomScene';
+import type { FurnitureInteractionType } from './components/RoomScene';
 import { MeadowHomeScene, MeadowMood } from './components/MeadowHomeScene';
 import { LandingOverlay } from './components/LandingOverlay';
-import { LobbyView } from './components/LobbyView';
-import { MyHouseView } from './components/MyHouseView';
-import { DecorateDock } from './components/DecorateDock';
-import { MemoryCardModal } from './components/MemoryCardModal';
-import { DwellReceipt, MemoryLetterModal } from './components/MemoryLetterModal';
-import { StickerStudioModal } from './components/StickerStudioModal';
-import { AuthModal } from './components/AuthModal';
-import { EditableRoomMeta, RoomSettingsModal } from './components/RoomSettingsModal';
+import type { DwellReceipt } from './components/MemoryLetterModal';
+import type { EditableRoomMeta } from './components/RoomSettingsModal';
+
+// Route-level & modal-level code splitting: keeps landing initial bundle ultra-slim
+const RoomScene = React.lazy(() =>
+  import('./components/RoomScene').then((m) => ({ default: m.RoomScene })),
+);
+const LobbyView = React.lazy(() =>
+  import('./components/LobbyView').then((m) => ({ default: m.LobbyView })),
+);
+const MyHouseView = React.lazy(() =>
+  import('./components/MyHouseView').then((m) => ({ default: m.MyHouseView })),
+);
+const DecorateDock = React.lazy(() =>
+  import('./components/DecorateDock').then((m) => ({ default: m.DecorateDock })),
+);
+const MemoryCardModal = React.lazy(() =>
+  import('./components/MemoryCardModal').then((m) => ({ default: m.MemoryCardModal })),
+);
+const MemoryLetterModal = React.lazy(() =>
+  import('./components/MemoryLetterModal').then((m) => ({ default: m.MemoryLetterModal })),
+);
+const StickerStudioModal = React.lazy(() =>
+  import('./components/StickerStudioModal').then((m) => ({ default: m.StickerStudioModal })),
+);
+const AuthModal = React.lazy(() =>
+  import('./components/AuthModal').then((m) => ({ default: m.AuthModal })),
+);
+const RoomSettingsModal = React.lazy(() =>
+  import('./components/RoomSettingsModal').then((m) => ({ default: m.RoomSettingsModal })),
+);
 
 const LIKED_ROOMS_KEY = 'lovory_liked_rooms_v1';
 
@@ -135,6 +158,16 @@ export default function App() {
   const coverSyncTimerRef = useRef<number | null>(null);
   const coverUploadingRef = useRef(false);
   const roomActionsRef = useRef<HTMLDivElement | null>(null);
+
+  // Silently warm up lazy JS chunks during browser idle so clicking "世界" or entering a room is instant
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      void import('./components/LobbyView');
+      void import('./components/MyHouseView');
+      void import('./components/RoomScene');
+    }, 1600);
+    return () => window.clearTimeout(timer);
+  }, []);
 
   // Close floating room popovers when tapping outside (works on both touch and mouse)
   useEffect(() => {
@@ -769,7 +802,7 @@ export default function App() {
   };
 
   const hudGlass = theme.isDark
-    ? 'bg-[#2B2230]/82 text-[#F8EFE6] border-white/10'
+    ? 'bg-[#2B2230]/85 text-[#F8EFE6] border-white/10'
     : 'bg-[#FFFDF9]/85 text-[#3A2E28] border-[#E7D8C5]/90';
   const hudSubtleText = theme.isDark ? 'text-[#CBBCC9]' : 'text-[#847266]';
 
@@ -784,7 +817,7 @@ export default function App() {
             exit={{ opacity: 0, y: -12 }}
             className="pointer-events-none fixed inset-x-0 top-16 z-50 flex justify-center px-4"
           >
-            <div className="rounded-full bg-[#3A2E28]/92 px-4 py-2 text-xs font-medium text-[#FFF8EE] shadow-paper backdrop-blur-md">
+            <div className="rounded-full bg-[#3A2E28]/90 px-4 py-2 text-xs font-medium text-[#FFF8EE] shadow-paper backdrop-blur-md">
               {toastMsg}
             </div>
           </motion.div>
@@ -812,97 +845,118 @@ export default function App() {
       )}
 
       {/* === WORLD BULLETIN BOARD OVERLAY (Floats over blurred 3D meadow!) === */}
-      <AnimatePresence>
-        {view === 'lobby' && (
-          <LobbyView
-            user={user}
-            rooms={publicRooms}
-            likedIds={likedIds}
-            meadowMood={meadowMood}
-            onOpenRoom={(id) => void openRoomById(id, true)}
-            onLikeRoom={(id) => void handleLikeRoom(id)}
-            onGoLanding={() => navigateTo('landing')}
-            onGoMyHouse={() => (user ? navigateTo('house') : setAuthOpen(true))}
-            onOpenAuth={() => setAuthOpen(true)}
-          />
-        )}
-      </AnimatePresence>
+      <Suspense fallback={null}>
+        <AnimatePresence>
+          {view === 'lobby' && (
+            <LobbyView
+              user={user}
+              rooms={publicRooms}
+              likedIds={likedIds}
+              meadowMood={meadowMood}
+              onOpenRoom={(id) => void openRoomById(id, true)}
+              onLikeRoom={(id) => void handleLikeRoom(id)}
+              onGoLanding={() => navigateTo('landing')}
+              onGoMyHouse={() => (user ? navigateTo('house') : setAuthOpen(true))}
+              onOpenAuth={() => setAuthOpen(true)}
+            />
+          )}
+        </AnimatePresence>
+      </Suspense>
 
       {/* === FULL-PAGE MY HOUSE VIEW === */}
       {view === 'house' && (
-        <MyHouseView
-          user={user}
-          myRooms={myRooms}
-          myAssets={myAssets}
-          onOpenRoom={(id) => void openRoomById(id, true)}
-          onCreateRoom={handleCreateRoom}
-          onEditRoom={(r) =>
-            setEditingRoom({
-              id: r.id,
-              name: r.name,
-              subtitle: r.subtitle,
-              loveTarget: r.loveTarget,
-              isPublic: r.isPublic,
-              doorplateStyle: r.doorplateStyle,
-              closingNote: r.closingNote,
-            })
+        <Suspense
+          fallback={
+            <div className="flex h-full w-full items-center justify-center bg-[#F6EFE6] text-xs text-[#8C7B70]">
+              正在推开你的房子…
+            </div>
           }
-          onUpdateNickname={handleUpdateNickname}
-          onTogglePublic={handleTogglePublic}
-          onDeleteRoom={handleDeleteRoom}
-          onDeleteAsset={handleDeleteAsset}
-          onGoLobby={() => navigateTo('lobby')}
-          onGoLanding={() => navigateTo('landing')}
-          onOpenAuth={() => setAuthOpen(true)}
-          onLogout={() => void handleLogout()}
-        />
+        >
+          <MyHouseView
+            user={user}
+            myRooms={myRooms}
+            myAssets={myAssets}
+            onOpenRoom={(id) => void openRoomById(id, true)}
+            onCreateRoom={handleCreateRoom}
+            onEditRoom={(r) =>
+              setEditingRoom({
+                id: r.id,
+                name: r.name,
+                subtitle: r.subtitle,
+                loveTarget: r.loveTarget,
+                isPublic: r.isPublic,
+                doorplateStyle: r.doorplateStyle,
+                closingNote: r.closingNote,
+              })
+            }
+            onUpdateNickname={handleUpdateNickname}
+            onTogglePublic={handleTogglePublic}
+            onDeleteRoom={handleDeleteRoom}
+            onDeleteAsset={handleDeleteAsset}
+            onGoLobby={() => navigateTo('lobby')}
+            onGoLanding={() => navigateTo('landing')}
+            onOpenAuth={() => setAuthOpen(true)}
+            onLogout={() => void handleLogout()}
+          />
+        </Suspense>
       )}
 
       {/* === INTERACTIVE 3D INTERIOR ROOM VIEW === */}
       {view === 'room' && (
         <>
-          <RoomScene
-            room={activeRoom}
-            theme={theme}
-            cameraMode={cameraMode}
-            lampOn={lampOn}
-            vinylPlaying={vinylPlaying}
-            isFinaleWarm={finaleTriggered}
-            selectedItemId={selectedItemId}
-            selectedFurnitureId={selectedFurnitureId}
-            isEditMode={isEditMode && canEdit}
-            editTab={editTab}
-            autoRotate={false}
-            onSelectItem={(item) => {
-              if (isEditMode && canEdit) {
-                setEditTab('stickers');
-                setSelectedItemId(item.id);
-              } else {
-                handleOpenMemoryCard(item);
-              }
-            }}
-            onSelectFurniture={(furn) => {
-              if (isEditMode && canEdit) {
-                setEditTab('furniture');
-                setSelectedFurnitureId(furn.id);
-              }
-            }}
-            onFurnitureInteract={handleFurnitureInteract}
-            onDoorplateClick={() => {
-              if (canEdit) {
-                setEditingRoom({
-                  id: activeRoom.id,
-                  name: activeRoom.name,
-                  subtitle: activeRoom.subtitle,
-                  loveTarget: activeRoom.loveTarget,
-                  isPublic: activeRoom.isPublic,
-                  doorplateStyle: activeRoom.doorplateStyle,
-                  closingNote: activeRoom.closingNote,
-                });
-              }
-            }}
-            onSurfacePlace={handleSurfacePlace}
-          />
+          <Suspense
+            fallback={
+              <div
+                className="flex h-full w-full items-center justify-center text-xs text-[#8C7B70]"
+                style={{ background: theme.bgGradient }}
+              >
+                正在点亮小屋光影…
+              </div>
+            }
+          >
+            <RoomScene
+              room={activeRoom}
+              theme={theme}
+              cameraMode={cameraMode}
+              lampOn={lampOn}
+              vinylPlaying={vinylPlaying}
+              isFinaleWarm={finaleTriggered}
+              selectedItemId={selectedItemId}
+              selectedFurnitureId={selectedFurnitureId}
+              isEditMode={isEditMode && canEdit}
+              editTab={editTab}
+              autoRotate={false}
+              onSelectItem={(item) => {
+                if (isEditMode && canEdit) {
+                  setEditTab('stickers');
+                  setSelectedItemId(item.id);
+                } else {
+                  handleOpenMemoryCard(item);
+                }
+              }}
+              onSelectFurniture={(furn) => {
+                if (isEditMode && canEdit) {
+                  setEditTab('furniture');
+                  setSelectedFurnitureId(furn.id);
+                }
+              }}
+              onFurnitureInteract={handleFurnitureInteract}
+              onDoorplateClick={() => {
+                if (canEdit) {
+                  setEditingRoom({
+                    id: activeRoom.id,
+                    name: activeRoom.name,
+                    subtitle: activeRoom.subtitle,
+                    loveTarget: activeRoom.loveTarget,
+                    isPublic: activeRoom.isPublic,
+                    doorplateStyle: activeRoom.doorplateStyle,
+                    closingNote: activeRoom.closingNote,
+                  });
+                }
+              }}
+              onSurfacePlace={handleSurfacePlace}
+            />
+          </Suspense>
 
           {/* === INTERACTIVE 3D ROOM HUD === */}
           {(
@@ -1275,37 +1329,39 @@ export default function App() {
               </header>
 
               {/* Dual-Tab Decorate Dock (Edit Mode) */}
-              <AnimatePresence>
-                {isEditMode && canEdit && (
-                  <DecorateDock
-                    editTab={editTab}
-                    onTabChange={(t) => setEditTab(t)}
-                    hudGlass={hudGlass}
-                    hudSubtleText={hudSubtleText}
-                    selectedFurniture={selectedFurniture}
-                    onAddFurniture={handleAddFurniture}
-                    onUpdateFurniture={handleUpdateFurniture}
-                    onRemoveFurniture={handleRemoveFurniture}
-                    onDeselectFurniture={() => setSelectedFurnitureId(null)}
-                    onResetFurniture={handleResetFurniture}
-                    selectedItem={selectedItem}
-                    myAssets={myAssets}
-                    onOpenStickerStudio={handleOpenStickerStudio}
-                    onReuseAsset={(a) => void handleReuseAsset(a)}
-                    onUpdateItem={handleTransformSticker}
-                    onDeleteItem={(id) => void handleDeleteItem(id)}
-                    onDeselectItem={() => setSelectedItemId(null)}
-                    onDone={() => {
-                      setIsEditMode(false);
-                      setSelectedItemId(null);
-                      setSelectedFurnitureId(null);
-                      if (canEdit && cameraMode === 'global') {
-                        scheduleAutoCoverSync(activeRoom.id, 650);
-                      }
-                    }}
-                  />
-                )}
-              </AnimatePresence>
+              <Suspense fallback={null}>
+                <AnimatePresence>
+                  {isEditMode && canEdit && (
+                    <DecorateDock
+                      editTab={editTab}
+                      onTabChange={(t) => setEditTab(t)}
+                      hudGlass={hudGlass}
+                      hudSubtleText={hudSubtleText}
+                      selectedFurniture={selectedFurniture}
+                      onAddFurniture={handleAddFurniture}
+                      onUpdateFurniture={handleUpdateFurniture}
+                      onRemoveFurniture={handleRemoveFurniture}
+                      onDeselectFurniture={() => setSelectedFurnitureId(null)}
+                      onResetFurniture={handleResetFurniture}
+                      selectedItem={selectedItem}
+                      myAssets={myAssets}
+                      onOpenStickerStudio={handleOpenStickerStudio}
+                      onReuseAsset={(a) => void handleReuseAsset(a)}
+                      onUpdateItem={handleTransformSticker}
+                      onDeleteItem={(id) => void handleDeleteItem(id)}
+                      onDeselectItem={() => setSelectedItemId(null)}
+                      onDone={() => {
+                        setIsEditMode(false);
+                        setSelectedItemId(null);
+                        setSelectedFurnitureId(null);
+                        if (canEdit && cameraMode === 'global') {
+                          scheduleAutoCoverSync(activeRoom.id, 650);
+                        }
+                      }}
+                    />
+                  )}
+                </AnimatePresence>
+              </Suspense>
 
               {/* Bottom Main Floating Navigation Dock */}
               <AnimatePresence>
@@ -1367,51 +1423,63 @@ export default function App() {
         </>
       )}
 
-      {/* === SHARED MODALS === */}
-      <MemoryCardModal
-        item={viewingItem}
-        canEdit={canEdit}
-        onClose={handleCloseMemoryCard}
-        onUpdateItem={handleUpdateItemImmediate}
-        onDeleteItem={handleDeleteItem}
-        onStartAdjust={(item) => {
-          setCameraMode('global');
-          setEditTab('stickers');
-          setSelectedItemId(item.id);
-          setIsEditMode(true);
-        }}
-      />
+      {/* === SHARED MODALS (Lazy-loaded on demand) === */}
+      <Suspense fallback={null}>
+        {viewingItem && (
+          <MemoryCardModal
+            item={viewingItem}
+            canEdit={canEdit}
+            onClose={handleCloseMemoryCard}
+            onUpdateItem={handleUpdateItemImmediate}
+            onDeleteItem={handleDeleteItem}
+            onStartAdjust={(item) => {
+              setCameraMode('global');
+              setEditTab('stickers');
+              setSelectedItemId(item.id);
+              setIsEditMode(true);
+            }}
+          />
+        )}
 
-      <MemoryLetterModal
-        open={finaleOpen}
-        room={activeRoom}
-        hasLiked={likedIds.has(activeRoom.id)}
-        receipt={dwellReceipt}
-        onClose={() => setFinaleOpen(false)}
-        onLike={() => void handleLikeRoom(activeRoom.id)}
-        onSavePostcard={handleSnapshotPostcard}
-        onReExplore={handleReExploreRoom}
-      />
+        {finaleOpen && (
+          <MemoryLetterModal
+            open={finaleOpen}
+            room={activeRoom}
+            hasLiked={likedIds.has(activeRoom.id)}
+            receipt={dwellReceipt}
+            onClose={() => setFinaleOpen(false)}
+            onLike={() => void handleLikeRoom(activeRoom.id)}
+            onSavePostcard={handleSnapshotPostcard}
+            onReExplore={handleReExploreRoom}
+          />
+        )}
 
-      <StickerStudioModal
-        open={studioOpen}
-        roomId={activeRoom.id}
-        defaultLoveTarget={activeRoom.loveTarget}
-        onClose={() => setStudioOpen(false)}
-        onItemCreated={handleItemCreated}
-      />
+        {studioOpen && (
+          <StickerStudioModal
+            open={studioOpen}
+            roomId={activeRoom.id}
+            defaultLoveTarget={activeRoom.loveTarget}
+            onClose={() => setStudioOpen(false)}
+            onItemCreated={handleItemCreated}
+          />
+        )}
 
-      <AuthModal
-        open={authOpen}
-        onClose={() => setAuthOpen(false)}
-        onAuthenticated={(u) => void handleAuthenticated(u)}
-      />
+        {authOpen && (
+          <AuthModal
+            open={authOpen}
+            onClose={() => setAuthOpen(false)}
+            onAuthenticated={(u) => void handleAuthenticated(u)}
+          />
+        )}
 
-      <RoomSettingsModal
-        room={editingRoom}
-        onClose={() => setEditingRoom(null)}
-        onSave={handleSaveRoomMeta}
-      />
+        {editingRoom && (
+          <RoomSettingsModal
+            room={editingRoom}
+            onClose={() => setEditingRoom(null)}
+            onSave={handleSaveRoomMeta}
+          />
+        )}
+      </Suspense>
     </div>
   );
 }
