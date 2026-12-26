@@ -41,6 +41,9 @@ function prodAssetPreloadPlugin(): Plugin {
 
 export default defineConfig({
   plugins: [react(), prodAssetPreloadPlugin()],
+  worker: {
+    format: 'es',
+  },
   server: {
     host: true,
     port: 5173,

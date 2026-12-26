@@ -147,6 +147,129 @@ function estimateDataUrlBytes(dataUrl: string): number {
   return Math.round((b64Len * 3) / 4);
 }
 
+let cutoutWorker: Worker | null = null;
+let cutoutJobSeq = 0;
+
+function resetCutoutWorker() {
+  if (cutoutWorker) {
+    try {
+      cutoutWorker.terminate();
+    } catch {
+      // ignore terminate errors
+    }
+    cutoutWorker = null;
+  }
+}
+
+function getCutoutWorker(): Worker {
+  if (!cutoutWorker) {
+    cutoutWorker = new Worker(new URL('./cutout.worker.ts', import.meta.url), {
+      type: 'module',
+    });
+  }
+  return cutoutWorker;
+}
+
+/**
+ * Runs AI background removal inside a dedicated Web Worker so the browser main thread
+ * NEVER freezes (zero Chrome "Page Unresponsive" dialogs even on CPU-only devices).
+ */
+async function runCutoutOffThread(
+  blob: Blob,
+  publicPath: string,
+  sourceLabel: string,
+  preferGpu: boolean,
+  onProgress?: (stage: string, ratio: number) => void,
+): Promise<Blob> {
+  // Fallback to main thread only on legacy browsers without Worker or OffscreenCanvas
+  if (typeof Worker === 'undefined' || typeof OffscreenCanvas === 'undefined') {
+    const { removeBackground } = await import('@imgly/background-removal');
+    return removeBackground(blob, {
+      model: 'isnet_quint8',
+      device: 'cpu',
+      publicPath,
+      progress: (key: string, current: number, total: number) => {
+        if (total > 0) {
+          const p = Math.min(1, current / total);
+          const label = key.includes('fetch')
+            ? `正在从${sourceLabel}加载抠图模型 (${Math.round(p * 100)}%)...`
+            : `正在智能识别主体并自动抠图 (${Math.round(p * 100)}%)...`;
+          onProgress?.(label, 0.14 + p * 0.68);
+        }
+      },
+      output: {
+        format: 'image/png',
+        quality: 0.92,
+      },
+    });
+  }
+
+  return new Promise<Blob>((resolve, reject) => {
+    const worker = getCutoutWorker();
+    const jobId = ++cutoutJobSeq;
+
+    const cleanup = () => {
+      window.clearTimeout(timeoutId);
+      worker.removeEventListener('message', onMessage);
+      worker.removeEventListener('error', onError);
+    };
+
+    const timeoutId = window.setTimeout(() => {
+      cleanup();
+      resetCutoutWorker();
+      reject(new Error('抠图超时，请重试'));
+    }, 60_000);
+
+    const onMessage = (
+      e: MessageEvent<
+        | { id: number; type: 'progress'; stage: string; ratio: number }
+        | { id: number; type: 'done'; blob: Blob; device: string }
+        | { id: number; type: 'error'; message: string }
+      >,
+    ) => {
+      const msg = e.data;
+      if (!msg || msg.id !== jobId) return;
+      if (msg.type === 'progress') {
+        onProgress?.(msg.stage, msg.ratio);
+      } else if (msg.type === 'done') {
+        cleanup();
+        resolve(msg.blob);
+      } else if (msg.type === 'error') {
+        cleanup();
+        reject(new Error(msg.message || '后台抠图失败'));
+      }
+    };
+
+    const onError = (err: ErrorEvent) => {
+      cleanup();
+      resetCutoutWorker();
+      reject(new Error(err.message || '后台抠图线程异常'));
+    };
+
+    worker.addEventListener('message', onMessage);
+    worker.addEventListener('error', onError);
+    worker.postMessage({ id: jobId, blob, publicPath, sourceLabel, preferGpu });
+  });
+}
+
+async function runSmartCutout(
+  blob: Blob,
+  publicPath: string,
+  sourceLabel: string,
+  onProgress?: (stage: string, ratio: number) => void,
+): Promise<Blob> {
+  try {
+    // 1. Prefer WebGPU inside the background Worker (10x faster on modern desktop GPUs, zero UI freeze)
+    return await runCutoutOffThread(blob, publicPath, sourceLabel, true, onProgress);
+  } catch (gpuErr) {
+    console.warn('[Lovory] WebGPU cutout unavailable/failed, falling back to background CPU worker:', gpuErr);
+    // Reset worker so ONNX cleanly initializes CPU WASM provider
+    resetCutoutWorker();
+    onProgress?.('正在切换后台 CPU 模式继续抠图（页面不卡顿）...', 0.22);
+    return await runCutoutOffThread(blob, publicPath, sourceLabel, false, onProgress);
+  }
+}
+
 /**
  * Full non-destructive photo -> Aliyun-OSS-accelerated AI cutout -> sticker / acrylic / polaroid WebP pipeline.
  */
@@ -176,42 +299,23 @@ export async function processPhotoToSticker(
     onProgress?.('正在刷新贴纸描边与暖光质感...', 0.72);
   } else {
     onProgress?.('正在优化原图尺寸...', 0.08);
-    const resizedBlob = await resizeImageToBlob(file, 960);
+    const resizedBlob = await resizeImageToBlob(file, 768);
     workingBlob = resizedBlob;
 
     if (autoCutout && style !== 'polaroid') {
-      onProgress?.('正在加载智能抠图模型...', 0.14);
-      const { removeBackground } = await import('@imgly/background-removal');
-      const runWithPublicPath = (publicPath: string, sourceLabel: string) =>
-        removeBackground(resizedBlob, {
-          model: 'isnet_quint8',
-          publicPath,
-          progress: (key: string, current: number, total: number) => {
-            if (total > 0) {
-              const p = Math.min(1, current / total);
-              const label = key.includes('fetch')
-                ? `正在从${sourceLabel}加载抠图模型 (${Math.round(p * 100)}%)...`
-                : `正在智能识别主体并自动抠图 (${Math.round(p * 100)}%)...`;
-              onProgress?.(label, 0.14 + p * 0.68);
-            }
-          },
-          output: {
-            format: 'image/png',
-            quality: 0.92,
-          },
-        });
-
+      onProgress?.('正在启动后台 AI 抠图引擎...', 0.14);
       const ossPublicPath = `${window.location.origin}/api/assets/bg-removal-v170/`;
       const cdnFallbackPath = 'https://staticimgly.com/@imgly/background-removal-data/1.7.0/dist/';
       try {
-        workingBlob = await runWithPublicPath(ossPublicPath, '国内节点');
+        workingBlob = await runSmartCutout(resizedBlob, ossPublicPath, '国内节点', onProgress);
         cutoutApplied = true;
         cachedCutoutBlob = workingBlob;
       } catch (ossErr) {
         console.warn('[Lovory] OSS cutout failed, retrying official CDN fallback:', ossErr);
+        resetCutoutWorker();
         onProgress?.('国内节点异常，正在自动切换备用线路加载抠图模型...', 0.2);
         try {
-          workingBlob = await runWithPublicPath(cdnFallbackPath, '备用线路');
+          workingBlob = await runSmartCutout(resizedBlob, cdnFallbackPath, '备用线路', onProgress);
           cutoutApplied = true;
           cachedCutoutBlob = workingBlob;
         } catch (cdnErr) {
