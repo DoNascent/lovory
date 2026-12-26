@@ -10,6 +10,7 @@ interface Sticker3DProps {
   isEditMode: boolean;
   celebrateAt?: number;
   onSelect: (item: RoomItem) => void;
+  onStartBodyDrag?: (id: string, clientX: number, clientY: number) => void;
 }
 
 /**
@@ -178,6 +179,7 @@ export const Sticker3D: React.FC<Sticker3DProps> = ({
   isEditMode,
   celebrateAt = 0,
   onSelect,
+  onStartBodyDrag,
 }) => {
   const groupRef = useRef<THREE.Group>(null);
   const [hovered, setHovered] = useState(false);
@@ -216,12 +218,12 @@ export const Sticker3D: React.FC<Sticker3DProps> = ({
 
   useEffect(() => {
     if (hovered) {
-      document.body.style.cursor = 'pointer';
+      document.body.style.cursor = isEditMode && isSelected ? 'grab' : 'pointer';
     }
     return () => {
       document.body.style.cursor = 'auto';
     };
-  }, [hovered]);
+  }, [hovered, isEditMode, isSelected]);
 
   const { width, height } = useMemo(() => {
     const baseHeight = item.zone === 'shelf' ? 0.68 : item.zone === 'floor' ? 1.05 : 0.86;
@@ -276,6 +278,13 @@ export const Sticker3D: React.FC<Sticker3DProps> = ({
     onSelect(item);
   };
 
+  const handlePointerDown = (e: ThreeEvent<PointerEvent>) => {
+    if (!isEditMode || !isSelected || !onStartBodyDrag) return;
+    if (e.button !== 0 && e.pointerType === 'mouse') return;
+    e.stopPropagation();
+    onStartBodyDrag(item.id, e.clientX, e.clientY);
+  };
+
   const isAcrylic = item.stickerStyle === 'acrylic';
   const tapeColor = item.tapeColor || '#F2C0AE';
 
@@ -285,6 +294,7 @@ export const Sticker3D: React.FC<Sticker3DProps> = ({
       position={transform.position}
       rotation={transform.rotation}
       onClick={handleClick}
+      onPointerDown={handlePointerDown}
       onPointerOver={(e) => {
         e.stopPropagation();
         setHovered(true);
