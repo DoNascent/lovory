@@ -28,7 +28,8 @@ import {
 } from '../data/furnitureCatalog';
 import { computeItemWorldTransform, Sticker3D } from './Sticker3D';
 
-export type FurnitureInteractionType = 'lamp' | 'vinyl' | 'bowl';
+export type FurnitureInteractionType = 'lamp' | 'vinyl' | 'bowl' | 'petbed' | 'fairy' | 'sleep' | 'window';
+export type FairyMode = 'warm' | 'breathe' | 'off';
 
 interface RoomSceneProps {
   room: RoomData;
@@ -38,6 +39,10 @@ interface RoomSceneProps {
   vinylPlaying: boolean;
   /** 白天 / 夜晚氛围 */
   timeOfDay: TimeOfDay;
+  /** 软木板串灯：常亮 / 呼吸 / 熄灭 */
+  fairyMode?: FairyMode;
+  /** 晚安模式：全屋再暗一档，只留月光 */
+  sleepMode?: boolean;
   isFinaleWarm?: boolean;
   selectedItemId: string | null;
   selectedFurnitureId: string | null;
@@ -63,6 +68,7 @@ function applyThemeAndTintToObject(
   lampOn: boolean,
   customColor?: string,
   isNight = false,
+  fairyMode: FairyMode = 'warm',
 ) {
   const wallColor = new THREE.Color(theme.wallColor);
   const trimColor = new THREE.Color(theme.wallAccentColor);
@@ -112,7 +118,9 @@ function applyThemeAndTintToObject(
           : 0.05;
       } else if (name.startsWith('Fairy_Glow')) {
         std.emissive.copy(lampColor);
-        std.emissiveIntensity = isNight ? 4.3 : theme.isDark ? 3.8 : 1.6;
+        const baseFairy = isNight ? 4.3 : theme.isDark ? 3.8 : 1.6;
+        // 'breathe' is animated per-frame on the corkboard piece; here we only handle steady states
+        std.emissiveIntensity = fairyMode === 'off' ? 0.04 : baseFairy;
       } else if (std.userData.origColor) {
         std.color.copy(std.userData.origColor as THREE.Color);
       }
@@ -405,7 +413,16 @@ const RoomShellModel: React.FC<{
   isEditMode: boolean;
   onClearSelection?: () => void;
   onFloorWalkTarget?: (x: number, z: number) => void;
-}> = ({ theme, isNight, cameraMode, isEditMode, onClearSelection, onFloorWalkTarget }) => {
+  onWindowClick?: () => void;
+}> = ({
+  theme,
+  isNight,
+  cameraMode,
+  isEditMode,
+  onClearSelection,
+  onFloorWalkTarget,
+  onWindowClick,
+}) => {
   const shellUrl = useMemo(() => getModelUrl('room_shell.glb'), []);
   const { scene } = useGLTF(shellUrl);
   const cloned = useMemo(() => cloneWithIsolatedMaterials(scene), [scene]);
@@ -447,6 +464,13 @@ const RoomShellModel: React.FC<{
       return;
     }
 
+    // Browse mode: clicking the window toggles day / night directly in the room
+    if (hitName.startsWith('Window') && onWindowClick) {
+      e.stopPropagation();
+      onWindowClick();
+      return;
+    }
+
     // First-Person click-floor-to-walk (Matterport style!)
     if (cameraMode === 'first-person' && hitName.startsWith('Floor_Plank') && onFloorWalkTarget) {
       e.stopPropagation();
@@ -456,7 +480,21 @@ const RoomShellModel: React.FC<{
 
   return (
     <>
-      <primitive object={cloned} onClick={handleShellClick} />
+      <primitive
+        object={cloned}
+        onClick={handleShellClick}
+        onPointerOver={(e: ThreeEvent<PointerEvent>) => {
+          if (!isEditMode && (e.object?.name || '').startsWith('Window') && onWindowClick) {
+            e.stopPropagation();
+            document.body.style.cursor = 'pointer';
+          }
+        }}
+        onPointerOut={(e: ThreeEvent<PointerEvent>) => {
+          if (!isEditMode && (e.object?.name || '').startsWith('Window')) {
+            document.body.style.cursor = 'auto';
+          }
+        }}
+      />
       {/* 夜晚：窗外的星点与清冷月色光晕 */}
       {isNight && windowCenter && (
         <>
@@ -489,6 +527,7 @@ const ModularFurniturePiece: React.FC<{
   lampOn: boolean;
   vinylPlaying: boolean;
   isNight?: boolean;
+  fairyMode?: FairyMode;
   isSelected: boolean;
   isEditMode: boolean;
   onSelectFurniture?: (furn: FurnitureInstance) => void;
@@ -501,6 +540,7 @@ const ModularFurniturePiece: React.FC<{
   lampOn,
   vinylPlaying,
   isNight = false,
+  fairyMode = 'warm',
   isSelected,
   isEditMode,
   onSelectFurniture,
@@ -515,14 +555,35 @@ const ModularFurniturePiece: React.FC<{
   const { scene } = useGLTF(url);
   const cloned = useMemo(() => cloneWithIsolatedMaterials(scene), [scene]);
   const [waterRippleAt, setWaterRippleAt] = useState(0);
+  const [petCuddleAt, setPetCuddleAt] = useState(0);
+  const fairyLightRef = useRef<THREE.PointLight>(null);
+  const fairyGlowMatsRef = useRef<THREE.MeshStandardMaterial[]>([]);
 
   useEffect(() => {
     return () => disposeClonedMaterials(cloned);
   }, [cloned]);
 
   useEffect(() => {
-    applyThemeAndTintToObject(cloned, theme, lampOn, instance.color, isNight);
-  }, [cloned, theme, lampOn, instance.color, isNight]);
+    applyThemeAndTintToObject(cloned, theme, lampOn, instance.color, isNight, fairyMode);
+  }, [cloned, theme, lampOn, instance.color, isNight, fairyMode]);
+
+  // Collect Fairy_Glow materials once so 'breathe' mode can pulse them smoothly per-frame
+  useEffect(() => {
+    if (instance.catalogId !== 'furn_corkboard') {
+      fairyGlowMatsRef.current = [];
+      return;
+    }
+    const list: THREE.MeshStandardMaterial[] = [];
+    cloned.traverse((obj) => {
+      if (!(obj as THREE.Mesh).isMesh) return;
+      const raw = (obj as THREE.Mesh).material;
+      const mats = Array.isArray(raw) ? raw : raw ? [raw] : [];
+      mats.forEach((m) => {
+        if (m && (m.name || '').startsWith('Fairy_Glow')) list.push(m as THREE.MeshStandardMaterial);
+      });
+    });
+    fairyGlowMatsRef.current = list;
+  }, [cloned, instance.catalogId]);
 
   // Subtle spinning animation on vinyl platter mesh when playing
   const vinylDiscRef = useRef<THREE.Object3D | null>(null);
@@ -537,16 +598,35 @@ const ModularFurniturePiece: React.FC<{
     vinylDiscRef.current = found;
   }, [cloned, instance.catalogId]);
 
-  useFrame((_, delta) => {
+  useFrame((state, delta) => {
     if (vinylPlaying && vinylDiscRef.current) {
       vinylDiscRef.current.rotation.y += Math.min(delta, 0.05) * 1.8;
+    }
+    if (instance.catalogId === 'furn_corkboard') {
+      const t = state.clock.elapsedTime;
+      const baseLight = theme.isDark || isNight ? 1.4 : 0.45;
+      const baseFairy = isNight ? 4.3 : theme.isDark ? 3.8 : 1.6;
+      const pulse = 0.5 + 0.5 * Math.sin(t * 2.2);
+      if (fairyLightRef.current) {
+        fairyLightRef.current.intensity =
+          fairyMode === 'off' ? 0 : fairyMode === 'breathe' ? baseLight * (0.3 + 0.7 * pulse) : baseLight;
+      }
+      if (fairyMode === 'breathe') {
+        fairyGlowMatsRef.current.forEach((m) => {
+          m.emissiveIntensity = baseFairy * (0.4 + 0.6 * pulse);
+        });
+      }
     }
   });
 
   const isInteractiveProp =
     instance.catalogId === 'furn_desk' ||
     instance.catalogId === 'furn_nightstand' ||
-    instance.catalogId === 'furn_pet_bowl';
+    instance.catalogId === 'furn_pet_bowl' ||
+    instance.catalogId === 'furn_pet_bed' ||
+    instance.catalogId === 'furn_corkboard' ||
+    instance.catalogId === 'furn_bed' ||
+    instance.catalogId === 'furn_sofa';
 
   const handleClick = (e: ThreeEvent<MouseEvent>) => {
     if (e.delta > 5) return;
@@ -576,6 +656,19 @@ const ModularFurniturePiece: React.FC<{
       e.stopPropagation();
       setWaterRippleAt(performance.now());
       onFurnitureInteract('bowl');
+    } else if (instance.catalogId === 'furn_pet_bed' && onFurnitureInteract) {
+      e.stopPropagation();
+      setPetCuddleAt(performance.now());
+      onFurnitureInteract('petbed');
+    } else if (instance.catalogId === 'furn_corkboard' && onFurnitureInteract) {
+      e.stopPropagation();
+      onFurnitureInteract('fairy');
+    } else if (
+      (instance.catalogId === 'furn_bed' || instance.catalogId === 'furn_sofa') &&
+      onFurnitureInteract
+    ) {
+      e.stopPropagation();
+      onFurnitureInteract('sleep');
     } else if (
       cameraMode === 'first-person' &&
       instance.catalogId === 'furn_rug' &&
@@ -633,12 +726,16 @@ const ModularFurniturePiece: React.FC<{
       {/* Ceramic bowl water ripple effect on click */}
       {instance.catalogId === 'furn_pet_bowl' && <WaterRippleEffect triggerAt={waterRippleAt} />}
 
-      {/* Fairy light glow follows the cork memory board! */}
+      {/* Tiny rising hearts when the visitor pets the pet bed */}
+      {instance.catalogId === 'furn_pet_bed' && <PetBedCuddleEffect triggerAt={petCuddleAt} />}
+
+      {/* Fairy light glow follows the cork memory board! (warm / breathe / off) */}
       {instance.catalogId === 'furn_corkboard' && (
         <pointLight
+          ref={fairyLightRef}
           position={[0, 0.55, 0.3]}
           color={theme.lampColor}
-          intensity={theme.isDark || isNight ? 1.4 : 0.45}
+          intensity={fairyMode === 'off' ? 0 : theme.isDark || isNight ? 1.4 : 0.45}
           distance={3.2}
           decay={2}
         />
@@ -654,6 +751,60 @@ const ModularFurniturePiece: React.FC<{
           <meshBasicMaterial color="#D97B66" transparent opacity={0.85} side={THREE.DoubleSide} />
         </mesh>
       )}
+    </group>
+  );
+};
+
+// ==============================================================================
+// PET BED CUDDLE HEARTS (Three soft hearts drifting up when clicked)
+// ==============================================================================
+const PetBedCuddleEffect: React.FC<{ triggerAt: number }> = ({ triggerAt }) => {
+  const groupRef = useRef<THREE.Group>(null);
+  const heartGeometry = useMemo(() => {
+    const shape = new THREE.Shape();
+    shape.moveTo(0, 0.3);
+    shape.bezierCurveTo(0, 0.56, -0.44, 0.66, -0.44, 0.26);
+    shape.bezierCurveTo(-0.44, -0.05, -0.12, -0.24, 0, -0.5);
+    shape.bezierCurveTo(0.12, -0.24, 0.44, -0.05, 0.44, 0.26);
+    shape.bezierCurveTo(0.44, 0.66, 0, 0.56, 0, 0.3);
+    return new THREE.ShapeGeometry(shape, 12);
+  }, []);
+  useEffect(() => () => heartGeometry.dispose(), [heartGeometry]);
+
+  useFrame(() => {
+    if (!groupRef.current) return;
+    const elapsed = triggerAt ? (performance.now() - triggerAt) / 1000 : 99;
+    groupRef.current.children.forEach((child, idx) => {
+      const local = elapsed - idx * 0.17;
+      const show = local > 0 && local < 1.9;
+      child.visible = show;
+      if (!show) return;
+      const p = local / 1.9;
+      child.position.set(
+        (idx - 1) * 0.1 + Math.sin(local * 2.6 + idx * 1.9) * 0.12,
+        0.42 + p * 0.62,
+        Math.cos(local * 2.2 + idx) * 0.08,
+      );
+      const pop = Math.sin(Math.min(1, p * 1.25) * Math.PI);
+      child.scale.setScalar(Math.max(0.001, pop * (0.15 + idx * 0.016)));
+      const mat = (child as THREE.Mesh).material as THREE.MeshBasicMaterial;
+      mat.opacity = Math.min(1, (1 - p) * 1.9) * 0.9;
+    });
+  });
+
+  return (
+    <group ref={groupRef}>
+      {[0, 1, 2].map((i) => (
+        <mesh key={i} geometry={heartGeometry} visible={false}>
+          <meshBasicMaterial
+            color={i % 2 === 0 ? '#F28B76' : '#F7B2A0'}
+            transparent
+            opacity={0.9}
+            side={THREE.DoubleSide}
+            depthWrite={false}
+          />
+        </mesh>
+      ))}
     </group>
   );
 };
@@ -1017,13 +1168,15 @@ const AtmosphereLights: React.FC<{
   timeOfDay: TimeOfDay;
   isFinaleWarm: boolean;
   shadowSize: number;
-}> = ({ theme, timeOfDay, isFinaleWarm, shadowSize }) => {
+  sleepMode: boolean;
+}> = ({ theme, timeOfDay, isFinaleWarm, shadowSize, sleepMode }) => {
   const ambientRef = useRef<THREE.AmbientLight>(null);
   const hemiRef = useRef<THREE.HemisphereLight>(null);
   const sunRef = useRef<THREE.DirectionalLight>(null);
   const fillRef = useRef<THREE.PointLight>(null);
   const gl = useThree((s) => s.gl);
   const mixRef = useRef(timeOfDay === 'night' ? 1 : 0);
+  const sleepRef = useRef(sleepMode ? 1 : 0);
 
   const palette = useMemo(() => {
     const day = {
@@ -1087,8 +1240,15 @@ const AtmosphereLights: React.FC<{
       fill.intensity = THREE.MathUtils.lerp(day.fillI, night.fillI, k);
       fill.color.copy(day.fillC).lerp(night.fillC, k);
     }
+    // 晚安模式：整体再暗一档，只留下月光与窗外星点
+    sleepRef.current = THREE.MathUtils.damp(sleepRef.current, sleepMode ? 1 : 0, 3, Math.min(delta, 0.1));
+    const sk = sleepRef.current;
+    if (amb) amb.intensity *= 1 - 0.3 * sk;
+    if (hemi) hemi.intensity *= 1 - 0.3 * sk;
+    if (sun) sun.intensity *= 1 - 0.5 * sk;
+    if (fill) fill.intensity *= 1 - 0.25 * sk;
     if (gl) {
-      gl.toneMappingExposure = THREE.MathUtils.lerp(day.exposure, night.exposure, k);
+      gl.toneMappingExposure = THREE.MathUtils.lerp(day.exposure, night.exposure, k) - 0.09 * sk;
     }
   });
 
@@ -1381,6 +1541,8 @@ export const RoomScene: React.FC<RoomSceneProps> = ({
   lampOn,
   vinylPlaying,
   timeOfDay,
+  fairyMode = 'warm',
+  sleepMode = false,
   isFinaleWarm = false,
   selectedItemId,
   selectedFurnitureId,
@@ -1522,6 +1684,16 @@ export const RoomScene: React.FC<RoomSceneProps> = ({
         style={{ background: theme.night.bgGradient, opacity: isNight ? 1 : 0 }}
       />
 
+      {/* 晚安模式暗角：把注意力收进屋里的一点灯光 */}
+      <div
+        className="pointer-events-none absolute inset-0 z-[5] transition-opacity duration-[1200ms] ease-out"
+        style={{
+          background:
+            'radial-gradient(circle at 50% 46%, rgba(8,11,30,0) 34%, rgba(8,11,30,0.52) 100%)',
+          opacity: sleepMode ? 1 : 0,
+        }}
+      />
+
       <SceneLoadingCurtain isDark={theme.isDark || isNight} structureReady={structureReady} />
 
       <Canvas
@@ -1554,6 +1726,7 @@ export const RoomScene: React.FC<RoomSceneProps> = ({
           timeOfDay={timeOfDay}
           isFinaleWarm={isFinaleWarm}
           shadowSize={shadowSize}
+          sleepMode={sleepMode}
         />
 
         <group position={[0, -1.05, 0]}>
@@ -1567,6 +1740,7 @@ export const RoomScene: React.FC<RoomSceneProps> = ({
                 isEditMode={isEditMode}
                 onClearSelection={onClearSelection}
                 onFloorWalkTarget={handleFloorWalkTarget}
+                onWindowClick={onFurnitureInteract ? () => onFurnitureInteract('window') : undefined}
               />
 
               {furnitureList.map((furn) => (
@@ -1578,6 +1752,7 @@ export const RoomScene: React.FC<RoomSceneProps> = ({
                   lampOn={lampOn}
                   vinylPlaying={vinylPlaying}
                   isNight={isNight}
+                  fairyMode={fairyMode}
                   isSelected={furn.id === selectedFurnitureId}
                   isEditMode={isEditMode}
                   onSelectFurniture={onSelectFurniture}

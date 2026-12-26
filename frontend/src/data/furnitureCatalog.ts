@@ -49,6 +49,7 @@ export const FURNITURE_CATALOG: FurnitureCatalogItem[] = [
     defaultPosition: [1.18, 0, -1.52],
     defaultRotation: 0,
     desc: '带褶皱毛毯、三只抱枕与毛绒拖鞋',
+    interactiveHint: '点一下进入 / 退出晚安模式',
   },
   {
     id: 'furn_sofa',
@@ -59,6 +60,7 @@ export const FURNITURE_CATALOG: FurnitureCatalogItem[] = [
     defaultPosition: [1.05, 0, -1.62],
     defaultRotation: 0,
     desc: '柔软奶油布艺沙发与撞色抱枕',
+    interactiveHint: '点一下进入 / 退出晚安模式',
   },
   {
     id: 'furn_coffee_table',
@@ -141,6 +143,7 @@ export const FURNITURE_CATALOG: FurnitureCatalogItem[] = [
     defaultPosition: [-0.45, 0, -1.55],
     defaultRotation: 0.35,
     desc: '厚实软垫宠物小窝与小靠枕',
+    interactiveHint: '点一下冒出几颗小爱心',
   },
   {
     id: 'furn_pet_bowl',
@@ -172,6 +175,7 @@ export const FURNITURE_CATALOG: FurnitureCatalogItem[] = [
     defaultPosition: [-0.92, 1.98, -2.37],
     defaultRotation: 0,
     desc: '挂墙记忆软木板 + 暖光小串灯',
+    interactiveHint: '点串灯切换 常亮 / 呼吸 / 熄灭',
   },
   {
     id: 'furn_shelf',
