@@ -1083,14 +1083,7 @@ export default function App() {
     return () => window.clearTimeout(t);
   }, [view, canEdit, isEditMode, cameraMode, readyRoomId, activeRoom.id, activeRoom.coverUrl, syncRoomCoverNow]);
 
-  const handleCreateRoom = async (payload: {
-    name: string;
-    subtitle: string;
-    loveTarget: LoveTarget;
-    themeId: RoomThemeId;
-    isPublic: boolean;
-    layoutTemplate: 'classic' | 'empty';
-  }) => {
+  const handleCreateRoom = async (payload: Parameters<typeof createRoom>[0]) => {
     const created = await createRoom(payload);
     readyRoomIdRef.current = null;
     setReadyRoomId(null);

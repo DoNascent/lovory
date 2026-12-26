@@ -15,12 +15,15 @@ import {
 } from 'lucide-react';
 import {
   AuthUser,
+  DoorplateStyle,
+  FurnitureInstance,
   LOVE_TARGET_META,
   LoveTarget,
   RoomSummary,
   RoomThemeId,
 } from '../types/room';
 import { ROOM_THEMES, THEME_LIST } from '../data/themes';
+import { ROOM_LAYOUT_TEMPLATES, RoomLayoutTemplateId } from '../data/furnitureCatalog';
 import { OSS_IMG_CORS } from '../utils/api';
 import { MeadowMood } from './MeadowHomeScene';
 import { ConfirmDialogState } from './ConfirmModal';
@@ -37,7 +40,9 @@ interface MyHouseViewProps {
     loveTarget: LoveTarget;
     themeId: RoomThemeId;
     isPublic: boolean;
-    layoutTemplate: 'classic' | 'empty';
+    layoutTemplate: RoomLayoutTemplateId;
+    furniture?: FurnitureInstance[];
+    doorplateStyle?: DoorplateStyle;
   }) => Promise<void>;
   onEditRoom: (room: RoomSummary) => void;
   onTogglePublic: (room: RoomSummary) => Promise<void>;
@@ -69,7 +74,8 @@ export const MyHouseView: React.FC<MyHouseViewProps> = ({
   const [subtitle, setSubtitle] = useState('');
   const [loveTarget, setLoveTarget] = useState<LoveTarget>('partner');
   const [themeId, setThemeId] = useState<RoomThemeId>('cream-wood');
-  const [layoutTemplate, setLayoutTemplate] = useState<'classic' | 'empty'>('classic');
+  const [layoutTemplate, setLayoutTemplate] = useState<RoomLayoutTemplateId>('classic');
+  const [doorplateStyle, setDoorplateStyle] = useState<DoorplateStyle>('wood');
   const [isPublic, setIsPublic] = useState(true);
   const [formError, setFormError] = useState('');
   const [failedCovers, setFailedCovers] = useState<Record<string, string>>({});
@@ -100,6 +106,16 @@ export const MyHouseView: React.FC<MyHouseViewProps> = ({
     return () => window.removeEventListener('keydown', onKey);
   }, [onGoLanding, creating, hasExternalModal]);
 
+  const choosePreset = (tpl: (typeof ROOM_LAYOUT_TEMPLATES)[number]) => {
+    setLayoutTemplate(tpl.id);
+    if (tpl.themeId) setThemeId(tpl.themeId);
+    if (tpl.loveTarget) setLoveTarget(tpl.loveTarget);
+    if (tpl.doorplateStyle) setDoorplateStyle(tpl.doorplateStyle);
+    // Only fill in the suggestion when the user has not typed anything yet
+    if (tpl.suggestedName && !name.trim()) setName(tpl.suggestedName);
+    if (tpl.suggestedSubtitle && !subtitle.trim()) setSubtitle(tpl.suggestedSubtitle);
+  };
+
   const handleCreate = async (e?: React.FormEvent) => {
     e?.preventDefault();
     const cleanName = name.trim();
@@ -117,6 +133,8 @@ export const MyHouseView: React.FC<MyHouseViewProps> = ({
         themeId,
         isPublic,
         layoutTemplate,
+        doorplateStyle,
+        furniture: ROOM_LAYOUT_TEMPLATES.find((t) => t.id === layoutTemplate)?.build() || [],
       });
       setName('');
       setSubtitle('');
@@ -286,46 +304,51 @@ export const MyHouseView: React.FC<MyHouseViewProps> = ({
 
                 <div className="mt-4">
                   <label className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-[#5A4A40]">
-                    <span>房间模板</span>
+                    <span>场景预设</span>
                     <span className="rounded bg-rose-50 px-1.5 py-0.5 text-[10px] font-semibold text-rose-600">
                       必填
                     </span>
+                    <span className="text-[10px] font-normal text-[#9A887A]">
+                      选一套就会带上对应的主题、家具和门牌，之后都能再改
+                    </span>
                   </label>
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    <button
-                      type="button"
-                      onClick={() => setLayoutTemplate('classic')}
-                      className={`rounded-2xl border p-3 text-left transition ${
-                        layoutTemplate === 'classic'
-                          ? 'border-[#D97B66] bg-[#FDF1EC]'
-                          : 'border-[#E7D8C5] bg-white hover:bg-[#FAF4EB]'
-                      }`}
-                    >
-                      <div className="flex items-center gap-1.5 text-xs font-bold text-[#3A2E28]">
-                        <span>经典精装</span>
-                        <span className="rounded-full bg-[#D97B66]/15 px-1.5 py-0.5 text-[10px] font-semibold text-[#C85D48]">
-                          推荐
-                        </span>
-                      </div>
-                      <div className="mt-0.5 text-[10px] text-[#8C7A6E]">
-                        自带床、书桌、展示架与黑胶柜，进来就能摆物件，家具也可自由挪动
-                      </div>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => setLayoutTemplate('empty')}
-                      className={`rounded-2xl border p-3 text-left transition ${
-                        layoutTemplate === 'empty'
-                          ? 'border-[#D97B66] bg-[#FDF1EC]'
-                          : 'border-[#E7D8C5] bg-white hover:bg-[#FAF4EB]'
-                      }`}
-                    >
-                      <div className="text-xs font-bold text-[#3A2E28]">空白房间</div>
-                      <div className="mt-0.5 text-[10px] text-[#8C7A6E]">
-                        纯净空房间，从零按自己想法挑选家具和贴纸自由搭配
-                      </div>
-                    </button>
+                  <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                    {ROOM_LAYOUT_TEMPLATES.map((tpl) => {
+                      const tplTheme = tpl.themeId ? ROOM_THEMES[tpl.themeId] : null;
+                      return (
+                        <button
+                          key={tpl.id}
+                          type="button"
+                          onClick={() => choosePreset(tpl)}
+                          className={`rounded-2xl border p-3 text-left transition ${
+                            layoutTemplate === tpl.id
+                              ? 'border-[#D97B66] bg-[#FDF1EC] shadow-sm'
+                              : 'border-[#E7D8C5] bg-white hover:bg-[#FAF4EB]'
+                          }`}
+                        >
+                          <div className="flex items-center gap-1.5 text-xs font-bold text-[#3A2E28]">
+                            <span>{tpl.emoji}</span>
+                            <span>{tpl.name}</span>
+                            {tpl.id === 'classic' && (
+                              <span className="rounded-full bg-[#D97B66]/15 px-1.5 py-0.5 text-[10px] font-semibold text-[#C85D48]">
+                                推荐
+                              </span>
+                            )}
+                          </div>
+                          <div className="mt-0.5 text-[10px] leading-4 text-[#8C7A6E]">
+                            {tpl.desc}
+                          </div>
+                          {tplTheme && (
+                            <span
+                              className="mt-1.5 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold text-white"
+                              style={{ backgroundColor: tplTheme.badgeColor }}
+                            >
+                              {tplTheme.name}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
 
