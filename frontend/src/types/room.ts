@@ -4,6 +4,9 @@ export type DoorplateStyle = 'wood' | 'brass' | 'enamel' | 'slate' | 'blue' | 't
 
 export type CameraMode = 'global' | 'first-person';
 
+/** 房间昼夜氛围（对应 Godot 版的昼/夜切换） */
+export type TimeOfDay = 'day' | 'night';
+
 export type LoveTarget =
   | 'partner'
   | 'self'
@@ -121,10 +124,28 @@ export interface RoomData {
   shareToken?: string;
   coverKey?: string;
   coverUrl?: string;
+  /** 黑胶唱片机里屋主换上的自己的歌（OSS 对象键 / 签名播放地址） */
+  musicKey?: string;
+  musicUrl?: string;
   furniture?: FurnitureInstance[];
   customGlbUrl?: string;
   items: RoomItem[];
   createdAt: number;
+}
+
+export interface ThemeNightPalette {
+  /** 夜晚背景渐变（CSS） */
+  bgGradient: string;
+  /** 窗外夜空颜色 */
+  windowSkyColor: string;
+  /** 窗边洒进室内的月色 / 光晕 */
+  windowGlowColor: string;
+  /** 夜间环境光颜色 */
+  ambientColor: string;
+  /** 夜间主光（月光）颜色 */
+  sunColor: string;
+  /** 夜间漂浮光尘颜色 */
+  particleColor: string;
 }
 
 export interface ThemeConfig {
@@ -155,6 +176,8 @@ export interface ThemeConfig {
   lampIntensity: number;
   particleColor: string;
   isDark: boolean;
+  /** 切换到「夜晚」时的调色板 */
+  night: ThemeNightPalette;
 }
 
 export const LOVE_TARGET_META: Record<

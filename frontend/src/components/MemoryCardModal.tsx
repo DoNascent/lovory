@@ -13,7 +13,7 @@ import {
   Edit3,
   Loader2,
 } from 'lucide-react';
-import { LOVE_TARGET_META, RoomItem, SURFACE_ZONE_META } from '../types/room';
+import { RoomItem, SURFACE_ZONE_META } from '../types/room';
 import { OSS_IMG_CORS, uploadBlobToOss } from '../utils/api';
 import { ConfirmDialogState } from './ConfirmModal';
 
@@ -99,7 +99,7 @@ export const MemoryCardModal: React.FC<MemoryCardModalProps> = ({
     if (!item) return;
     await onUpdateItem(item.id, {
       title: draftTitle.trim() || item.title,
-      date: draftDate || item.date,
+      date: draftDate.trim(),
       story: draftStory.trim(),
     });
     setIsEditingText(false);
@@ -218,26 +218,24 @@ export const MemoryCardModal: React.FC<MemoryCardModalProps> = ({
 
             {/* Card Story Content */}
             <div className="lovory-scroll max-h-[48vh] overflow-y-auto px-6 pb-6 pt-4">
-              <div className="mb-3 flex flex-wrap items-center gap-2">
-                <span
-                  className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-medium ${(LOVE_TARGET_META[item.loveTarget] || LOVE_TARGET_META.other).chipClass}`}
-                >
-                  <span>{(LOVE_TARGET_META[item.loveTarget] || LOVE_TARGET_META.other).emoji}</span>
-                  <span>{(LOVE_TARGET_META[item.loveTarget] || LOVE_TARGET_META.other).label}</span>
-                </span>
-                <span className="inline-flex items-center gap-1 text-xs text-[#8C7A6E]">
-                  <Calendar className="h-3.5 w-3.5" />
-                  {item.date}
-                </span>
-                {canEdit && !isEditingText && (
-                  <button
-                    onClick={() => setIsEditingText(true)}
-                    className="ml-auto inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs text-[#8C7A6E] transition hover:bg-[#EFE3D1]/60 hover:text-[#3A2E28]"
-                  >
-                    <Edit3 className="h-3 w-3" /> 编辑文字
-                  </button>
-                )}
-              </div>
+              {(item.date || (canEdit && !isEditingText)) && (
+                <div className="mb-3 flex flex-wrap items-center gap-2">
+                  {item.date && (
+                    <span className="inline-flex items-center gap-1 text-xs text-[#8C7A6E]">
+                      <Calendar className="h-3.5 w-3.5" />
+                      {item.date}
+                    </span>
+                  )}
+                  {canEdit && !isEditingText && (
+                    <button
+                      onClick={() => setIsEditingText(true)}
+                      className="ml-auto inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs text-[#8C7A6E] transition hover:bg-[#EFE3D1]/60 hover:text-[#3A2E28]"
+                    >
+                      <Edit3 className="h-3 w-3" /> 编辑文字
+                    </button>
+                  )}
+                </div>
+              )}
 
               {isEditingText ? (
                 <div className="space-y-3">

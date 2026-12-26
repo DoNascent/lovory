@@ -11,11 +11,9 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import {
-  LOVE_TARGET_META,
   LoveTarget,
   RoomItem,
   StickerStyle,
-  SURFACE_ZONE_META,
   SurfaceZone,
 } from '../types/room';
 import {
@@ -91,12 +89,10 @@ export const StickerStudioModal: React.FC<StickerStudioModalProps> = ({
   const [progressRatio, setProgressRatio] = useState(0);
   const [result, setResult] = useState<StickerizeResult | null>(null);
 
-  // Metadata fields
+  // Metadata fields (object inherits room's loveTarget automatically; date defaults to empty; placement happens visually in 3D room)
   const [title, setTitle] = useState('');
-  const [loveTarget, setLoveTarget] = useState<LoveTarget>(defaultLoveTarget);
-  const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [date, setDate] = useState('');
   const [story, setStory] = useState('');
-  const [zone, setZone] = useState<SurfaceZone>('desk');
 
   // Gate placing: block accidental submission while AI cutout is still running or fell back to un-cut photo.
   const cutoutRequired = autoCutout && style !== 'polaroid';
@@ -115,7 +111,6 @@ export const StickerStudioModal: React.FC<StickerStudioModalProps> = ({
 
   useEffect(() => {
     if (open) {
-      setLoveTarget(defaultLoveTarget);
       setUploadError('');
       setIsDragging(false);
       dragDepthRef.current = 0;
@@ -129,6 +124,7 @@ export const StickerStudioModal: React.FC<StickerStudioModalProps> = ({
     resultCacheRef.current.clear();
     setResult(null);
     setTitle('');
+    setDate('');
     setStory('');
     setProgressText('');
     setProgressRatio(0);
@@ -223,8 +219,6 @@ export const StickerStudioModal: React.FC<StickerStudioModalProps> = ({
     if (!title) {
       setTitle(nextTitle);
     }
-    const targetZone = style === 'polaroid' ? 'back-wall' : zone;
-    setZone(targetZone);
     void runPipeline(file, style, autoCutout, warmth, borderSize, nextTitle);
   };
 
@@ -247,7 +241,7 @@ export const StickerStudioModal: React.FC<StickerStudioModalProps> = ({
     };
     window.addEventListener('paste', onPaste);
     return () => window.removeEventListener('paste', onPaste);
-  }, [open, isDesktop, style, autoCutout, warmth, borderSize, title, date, zone]);
+  }, [open, isDesktop, style, autoCutout, warmth, borderSize, title, date]);
 
   const handleDragEnter = (e: React.DragEvent) => {
     e.preventDefault();
@@ -313,18 +307,19 @@ export const StickerStudioModal: React.FC<StickerStudioModalProps> = ({
     try {
       const blob = await dataUrlToBlob(result.dataUrl);
       const { objectKey } = await uploadBlobToOss(blob, 'sticker');
+      const initialZone: SurfaceZone = style === 'polaroid' ? 'back-wall' : 'desk';
       const created = await createRoomItem(roomId, {
         title: title.trim() || '我的珍藏物件',
-        loveTarget,
-        date,
+        loveTarget: defaultLoveTarget,
+        date: date.trim(),
         story: story.trim(),
         imageKey: objectKey,
         aspectRatio: result.aspectRatio,
         stickerStyle: style,
-        zone,
-        position: defaultPosForZone(zone),
+        zone: initialZone,
+        position: defaultPosForZone(initialZone),
         scale: style === 'polaroid' ? 0.9 : 0.85,
-        rotation: zone === 'back-wall' || zone === 'left-wall' ? (Math.random() - 0.5) * 0.1 : 0.2,
+        rotation: initialZone === 'back-wall' ? (Math.random() - 0.5) * 0.1 : 0.2,
         tapeColor: TAPE_COLORS[Math.floor(Math.random() * TAPE_COLORS.length)],
       });
       onItemCreated(created);
@@ -483,7 +478,6 @@ export const StickerStudioModal: React.FC<StickerStudioModalProps> = ({
                       type="button"
                       onClick={() => {
                         setStyle(opt.id);
-                        if (opt.id === 'polaroid') setZone('back-wall');
                         if (sourceFile) {
                           void runPipeline(
                             sourceFile,
@@ -595,8 +589,8 @@ export const StickerStudioModal: React.FC<StickerStudioModalProps> = ({
                 </div>
               </div>
 
-              {/* Right Column: Memory Details & Placement Zone */}
-              <div className="flex flex-col gap-3">
+              {/* Right Column: Clean Memory Details (inherits room category; visual click-to-place after submit!) */}
+              <div className="flex flex-col gap-3.5">
                 <div>
                   <label className="mb-1 flex items-center gap-1.5 text-xs font-medium text-[#6C584C]">
                     <span>物件名称</span>
@@ -613,65 +607,29 @@ export const StickerStudioModal: React.FC<StickerStudioModalProps> = ({
                 </div>
 
                 <div>
-                  <label className="mb-1 flex items-center gap-1.5 text-xs font-medium text-[#6C584C]">
-                    <span>物件分类</span>
-                    <span className="rounded bg-rose-50 px-1.5 py-0.5 text-[10px] font-semibold text-rose-600">
-                      必填
-                    </span>
-                  </label>
-                  <div className="flex flex-wrap gap-1.5">
-                    {(Object.keys(LOVE_TARGET_META) as LoveTarget[]).map((t) => (
-                      <button
-                        key={t}
-                        type="button"
-                        onClick={() => setLoveTarget(t)}
-                        className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs transition ${
-                          loveTarget === t
-                            ? `${LOVE_TARGET_META[t].chipClass} font-semibold shadow-sm`
-                            : 'border-[#E7D8C5] bg-white/70 text-[#7E6C60] hover:bg-white'
-                        }`}
-                      >
-                        <span>{LOVE_TARGET_META[t].emoji}</span>
-                        <span>{LOVE_TARGET_META[t].label}</span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-2.5">
-                  <div>
-                    <label className="mb-1 flex items-center gap-1.5 text-xs font-medium text-[#6C584C]">
+                  <div className="mb-1 flex items-center justify-between gap-2">
+                    <label className="flex items-center gap-1.5 text-xs font-medium text-[#6C584C]">
                       <span>纪念日期</span>
                       <span className="rounded bg-stone-100 px-1.5 py-0.5 text-[10px] font-medium text-stone-500">
-                        选填
+                        选填 · 留空则不显示
                       </span>
                     </label>
-                    <input
-                      type="date"
-                      value={date}
-                      onChange={(e) => setDate(e.target.value)}
-                      className="w-full rounded-xl border border-[#E2CEB3] bg-white px-3 py-2 text-xs text-[#3A2E28] outline-none focus:border-[#D97B66]"
-                    />
+                    {date && (
+                      <button
+                        type="button"
+                        onClick={() => setDate('')}
+                        className="text-[11px] text-[#8C7A6E] hover:text-[#3A2E28]"
+                      >
+                        清空日期
+                      </button>
+                    )}
                   </div>
-                  <div>
-                    <label className="mb-1 flex items-center gap-1.5 text-xs font-medium text-[#6C584C]">
-                      <span>摆放位置</span>
-                      <span className="rounded bg-rose-50 px-1.5 py-0.5 text-[10px] font-semibold text-rose-600">
-                        必填
-                      </span>
-                    </label>
-                    <select
-                      value={zone}
-                      onChange={(e) => setZone(e.target.value as SurfaceZone)}
-                      className="w-full rounded-xl border border-[#E2CEB3] bg-white px-2.5 py-2 text-xs text-[#3A2E28] outline-none focus:border-[#D97B66]"
-                    >
-                      {(Object.keys(SURFACE_ZONE_META) as SurfaceZone[]).map((z) => (
-                        <option key={z} value={z}>
-                          {SURFACE_ZONE_META[z].label}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
+                  <input
+                    type="date"
+                    value={date}
+                    onChange={(e) => setDate(e.target.value)}
+                    className="w-full rounded-xl border border-[#E2CEB3] bg-white px-3 py-2 text-xs text-[#3A2E28] outline-none focus:border-[#D97B66]"
+                  />
                 </div>
 
                 <div className="flex-1">
@@ -682,12 +640,16 @@ export const StickerStudioModal: React.FC<StickerStudioModalProps> = ({
                     </span>
                   </label>
                   <textarea
-                    rows={4}
+                    rows={5}
                     value={story}
                     onChange={(e) => setStory(e.target.value)}
                     placeholder="记录下得到它的那一天、让你心动的小细节，或者想对TA说的一句话..."
                     className="w-full resize-none rounded-xl border border-[#E2CEB3] bg-white p-3 text-sm leading-relaxed text-[#3A2E28] outline-none focus:border-[#D97B66]"
                   />
+                </div>
+
+                <div className="rounded-xl border border-[#EADBC8] bg-[#FAF4EB]/70 px-3 py-2 text-[11px] leading-relaxed text-[#7E6C60]">
+                  点击「放入房间」后，直接在 3D 房间里点选墙面、书桌、展架或地面即可放下它。
                 </div>
 
                 {uploadError && (
@@ -704,8 +666,8 @@ export const StickerStudioModal: React.FC<StickerStudioModalProps> = ({
                 {cutoutBlocked
                   ? '自动抠图还没有成功，暂时不能放入：可点上方「重试抠图」，或关闭「本地 AI 自动抠图」改用原图贴纸。'
                   : isProcessing
-                    ? '照片正在处理中，完成后才能放入房间…'
-                    : '自动归档进你的个人爱物库，其他房间随时复用'}
+                    ? '后台正在处理照片，可先填写右侧名称和故事…'
+                    : '放入后可在 3D 房间里点击墙面、桌面或地面自由摆放'}
               </span>
               <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
                 <button

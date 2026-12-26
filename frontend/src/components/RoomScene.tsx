@@ -16,6 +16,7 @@ import {
   RoomItem,
   SurfaceZone,
   ThemeConfig,
+  TimeOfDay,
 } from '../types/room';
 import {
   DEFAULT_ROOM_FURNITURE,
@@ -33,6 +34,8 @@ interface RoomSceneProps {
   cameraMode: CameraMode;
   lampOn: boolean;
   vinylPlaying: boolean;
+  /** 白天 / 夜晚氛围 */
+  timeOfDay: TimeOfDay;
   isFinaleWarm?: boolean;
   selectedItemId: string | null;
   selectedFurnitureId: string | null;
@@ -52,10 +55,12 @@ function applyThemeAndTintToObject(
   theme: ThemeConfig,
   lampOn: boolean,
   customColor?: string,
+  isNight = false,
 ) {
   const wallColor = new THREE.Color(theme.wallColor);
   const trimColor = new THREE.Color(theme.wallAccentColor);
-  const skyColor = new THREE.Color(theme.windowSkyColor);
+  const skyColor = new THREE.Color(isNight ? theme.night.windowSkyColor : theme.windowSkyColor);
+  const windowGlowColor = new THREE.Color(isNight ? theme.night.windowGlowColor : theme.windowSkyColor);
   const lampColor = new THREE.Color(theme.lampColor);
   const blushColor = new THREE.Color(theme.pillowColor);
   const rugColor = new THREE.Color(theme.rugColor);
@@ -87,14 +92,20 @@ function applyThemeAndTintToObject(
         std.color.copy(rugColor);
       } else if (name.startsWith('Window_Sky')) {
         std.color.copy(skyColor);
-        std.emissive.copy(skyColor);
-        std.emissiveIntensity = theme.isDark ? 0.55 : 1.05;
+        std.emissive.copy(windowGlowColor);
+        std.emissiveIntensity = isNight ? 0.92 : theme.isDark ? 0.55 : 1.05;
       } else if (name.startsWith('Lamp_Glow')) {
         std.emissive.copy(lampColor);
-        std.emissiveIntensity = lampOn ? (theme.isDark ? 2.5 : 1.25) : 0.05;
+        std.emissiveIntensity = lampOn
+          ? isNight
+            ? 3.1
+            : theme.isDark
+              ? 2.5
+              : 1.25
+          : 0.05;
       } else if (name.startsWith('Fairy_Glow')) {
         std.emissive.copy(lampColor);
-        std.emissiveIntensity = theme.isDark ? 3.8 : 1.6;
+        std.emissiveIntensity = isNight ? 4.3 : theme.isDark ? 3.8 : 1.6;
       } else if (std.userData.origColor) {
         std.color.copy(std.userData.origColor as THREE.Color);
       }
@@ -369,12 +380,13 @@ const WaterRippleEffect: React.FC<{ triggerAt: number }> = ({ triggerAt }) => {
 
 const RoomShellModel: React.FC<{
   theme: ThemeConfig;
+  isNight: boolean;
   cameraMode: CameraMode;
   isEditMode: boolean;
   editTab: 'furniture' | 'stickers';
   onSurfacePlace?: (zone: SurfaceZone, localPos: [number, number, number]) => void;
   onFloorWalkTarget?: (x: number, z: number) => void;
-}> = ({ theme, cameraMode, isEditMode, editTab, onSurfacePlace, onFloorWalkTarget }) => {
+}> = ({ theme, isNight, cameraMode, isEditMode, editTab, onSurfacePlace, onFloorWalkTarget }) => {
   const shellUrl = useMemo(() => getModelUrl('room_shell.glb'), []);
   const { scene } = useGLTF(shellUrl);
   const cloned = useMemo(() => cloneWithIsolatedMaterials(scene), [scene]);
@@ -384,8 +396,24 @@ const RoomShellModel: React.FC<{
   }, [cloned]);
 
   useEffect(() => {
-    applyThemeAndTintToObject(cloned, theme, true);
-  }, [cloned, theme]);
+    applyThemeAndTintToObject(cloned, theme, true, undefined, isNight);
+  }, [cloned, theme, isNight]);
+
+  // 定位窗玻璃在房间里的位置：夜晚在窗外点一片会闪的星光
+  const windowCenter = useMemo<[number, number, number] | null>(() => {
+    cloned.updateMatrixWorld(true);
+    let found: THREE.Object3D | null = null;
+    cloned.traverse((obj) => {
+      if (!found && (obj as THREE.Mesh).isMesh && (obj.name || '').startsWith('Window_Sky')) {
+        found = obj;
+      }
+    });
+    if (!found) return null;
+    const box = new THREE.Box3().setFromObject(found);
+    if (box.isEmpty()) return null;
+    const c = box.getCenter(new THREE.Vector3());
+    return [c.x, c.y, c.z];
+  }, [cloned]);
 
   const handleShellClick = (e: ThreeEvent<MouseEvent>) => {
     if (e.delta > 5) return;
@@ -419,7 +447,32 @@ const RoomShellModel: React.FC<{
     }
   };
 
-  return <primitive object={cloned} onClick={handleShellClick} />;
+  return (
+    <>
+      <primitive object={cloned} onClick={handleShellClick} />
+      {/* 夜晚：窗外的星点与清冷月色光晕 */}
+      {isNight && windowCenter && (
+        <>
+          <Sparkles
+            position={windowCenter}
+            count={44}
+            scale={[1.7, 1.35, 0.6]}
+            size={2.6}
+            speed={0.17}
+            opacity={0.95}
+            color="#D7E4FF"
+          />
+          <pointLight
+            position={[windowCenter[0] * 0.82, Math.max(1.35, windowCenter[1]), windowCenter[2] * 0.82]}
+            color={theme.night.windowGlowColor}
+            intensity={0.9}
+            distance={5.6}
+            decay={1.8}
+          />
+        </>
+      )}
+    </>
+  );
 };
 
 const ModularFurniturePiece: React.FC<{
@@ -428,6 +481,7 @@ const ModularFurniturePiece: React.FC<{
   cameraMode: CameraMode;
   lampOn: boolean;
   vinylPlaying: boolean;
+  isNight?: boolean;
   isSelected: boolean;
   isEditMode: boolean;
   editTab: 'furniture' | 'stickers';
@@ -441,6 +495,7 @@ const ModularFurniturePiece: React.FC<{
   cameraMode,
   lampOn,
   vinylPlaying,
+  isNight = false,
   isSelected,
   isEditMode,
   editTab,
@@ -463,8 +518,8 @@ const ModularFurniturePiece: React.FC<{
   }, [cloned]);
 
   useEffect(() => {
-    applyThemeAndTintToObject(cloned, theme, lampOn, instance.color);
-  }, [cloned, theme, lampOn, instance.color]);
+    applyThemeAndTintToObject(cloned, theme, lampOn, instance.color, isNight);
+  }, [cloned, theme, lampOn, instance.color, isNight]);
 
   // Subtle spinning animation on vinyl platter mesh when playing
   const vinylDiscRef = useRef<THREE.Object3D | null>(null);
@@ -528,6 +583,10 @@ const ModularFurniturePiece: React.FC<{
         } else if (instance.catalogId === 'furn_rug') {
           e.stopPropagation();
           onSurfacePlace('floor', [(p.x - 0.35) / 1.15, 0, (p.z - 0.55) / 1.1]);
+        } else {
+          // Clicking any other floor furniture in sticker placement mode places smoothly on the floor/surface nearby
+          e.stopPropagation();
+          onSurfacePlace('floor', [(p.x - 0.35) / 1.15, 0, (p.z - 0.55) / 1.1]);
         }
       }
       return;
@@ -577,8 +636,8 @@ const ModularFurniturePiece: React.FC<{
         <pointLight
           position={[-0.12, 1.24, -0.60]}
           color={theme.lampColor}
-          intensity={lampOn ? theme.lampIntensity : 0}
-          distance={5.2}
+          intensity={lampOn ? theme.lampIntensity * (isNight ? 1.25 : 1) : 0}
+          distance={isNight ? 6.0 : 5.2}
           decay={1.8}
         />
       )}
@@ -594,7 +653,7 @@ const ModularFurniturePiece: React.FC<{
         <pointLight
           position={[0, 0.55, 0.3]}
           color={theme.lampColor}
-          intensity={theme.isDark ? 1.4 : 0.45}
+          intensity={theme.isDark || isNight ? 1.4 : 0.45}
           distance={3.2}
           decay={2}
         />
@@ -964,12 +1023,130 @@ const RoomStructureReadyBeacon: React.FC<{ roomId: string; onReady: (roomId: str
   return null;
 };
 
+// ==============================================================================
+// DAY / NIGHT ATMOSPHERE LIGHTS (smoothly lerped between 白天 & 夜晚 palettes)
+// ==============================================================================
+const AtmosphereLights: React.FC<{
+  theme: ThemeConfig;
+  timeOfDay: TimeOfDay;
+  isFinaleWarm: boolean;
+  shadowSize: number;
+}> = ({ theme, timeOfDay, isFinaleWarm, shadowSize }) => {
+  const ambientRef = useRef<THREE.AmbientLight>(null);
+  const hemiRef = useRef<THREE.HemisphereLight>(null);
+  const sunRef = useRef<THREE.DirectionalLight>(null);
+  const fillRef = useRef<THREE.PointLight>(null);
+  const gl = useThree((s) => s.gl);
+  const mixRef = useRef(timeOfDay === 'night' ? 1 : 0);
+
+  const palette = useMemo(() => {
+    const day = {
+      ambI: theme.ambientIntensity * (isFinaleWarm ? 0.88 : 0.72),
+      ambC: new THREE.Color(isFinaleWarm ? '#FFE4C0' : theme.ambientColor),
+      sunI: theme.sunIntensity * (isFinaleWarm ? 1.32 : 1.15),
+      sunC: new THREE.Color(isFinaleWarm ? '#FFD29B' : theme.sunColor),
+      sunPos: new THREE.Vector3(6.2, 8.8, 5.0),
+      fillI: isFinaleWarm ? 1.75 : theme.isDark ? 0.65 : 1.35,
+      fillC: new THREE.Color(isFinaleWarm ? '#FFD69E' : theme.windowSkyColor),
+      exposure: isFinaleWarm ? 1.15 : theme.isDark ? 1.02 : 1.08,
+      hemiI: 0.55,
+      hemiSky: new THREE.Color(theme.ambientColor),
+      hemiGround: new THREE.Color(theme.floorColor),
+    };
+    const night = {
+      ambI: Math.max(0.4, theme.ambientIntensity * 0.46),
+      ambC: new THREE.Color(theme.night.ambientColor),
+      sunI: 0.32,
+      sunC: new THREE.Color(theme.night.sunColor),
+      sunPos: new THREE.Vector3(-4.8, 7.4, -4.6),
+      fillI: 0.95,
+      fillC: new THREE.Color(theme.night.windowGlowColor),
+      exposure: Math.max(0.82, (theme.isDark ? 1.02 : 1.08) - 0.14),
+      hemiI: 0.3,
+      hemiSky: new THREE.Color(theme.night.ambientColor),
+      hemiGround: new THREE.Color('#1C1A2C'),
+    };
+    return { day, night };
+  }, [theme, isFinaleWarm]);
+
+  const tmpPos = useMemo(() => new THREE.Vector3(), []);
+
+  useFrame((_, delta) => {
+    const rawTarget = timeOfDay === 'night' ? 1 : 0;
+    mixRef.current = THREE.MathUtils.damp(mixRef.current, rawTarget, 2.2, Math.min(delta, 0.1));
+    // 结局暖光里保留大部分白天的暖意，只稍微压暗
+    const k = isFinaleWarm ? mixRef.current * 0.25 : mixRef.current;
+    const { day, night } = palette;
+
+    const amb = ambientRef.current;
+    if (amb) {
+      amb.intensity = THREE.MathUtils.lerp(day.ambI, night.ambI, k);
+      amb.color.copy(day.ambC).lerp(night.ambC, k);
+    }
+    const hemi = hemiRef.current;
+    if (hemi) {
+      hemi.intensity = THREE.MathUtils.lerp(day.hemiI, night.hemiI, k);
+      hemi.color.copy(day.hemiSky).lerp(night.hemiSky, k);
+      hemi.groundColor.copy(day.hemiGround).lerp(night.hemiGround, k);
+    }
+    const sun = sunRef.current;
+    if (sun) {
+      sun.intensity = THREE.MathUtils.lerp(day.sunI, night.sunI, k);
+      sun.color.copy(day.sunC).lerp(night.sunC, k);
+      tmpPos.copy(day.sunPos).lerp(night.sunPos, k);
+      sun.position.copy(tmpPos);
+    }
+    const fill = fillRef.current;
+    if (fill) {
+      fill.intensity = THREE.MathUtils.lerp(day.fillI, night.fillI, k);
+      fill.color.copy(day.fillC).lerp(night.fillC, k);
+    }
+    if (gl) {
+      gl.toneMappingExposure = THREE.MathUtils.lerp(day.exposure, night.exposure, k);
+    }
+  });
+
+  return (
+    <>
+      <ambientLight ref={ambientRef} intensity={palette.day.ambI} color={theme.ambientColor} />
+      <hemisphereLight ref={hemiRef} args={[theme.ambientColor, theme.floorColor, 0.55]} />
+
+      <directionalLight
+        ref={sunRef}
+        position={[6.2, 8.8, 5.0]}
+        intensity={palette.day.sunI}
+        color={theme.sunColor}
+        castShadow
+        shadow-mapSize-width={shadowSize}
+        shadow-mapSize-height={shadowSize}
+        shadow-camera-near={1}
+        shadow-camera-far={24}
+        shadow-camera-left={-4.6}
+        shadow-camera-right={4.6}
+        shadow-camera-top={4.6}
+        shadow-camera-bottom={-4.6}
+        shadow-bias={-0.0004}
+      />
+
+      <pointLight
+        ref={fillRef}
+        position={[1.25, 2.0, -1.75]}
+        color={theme.windowSkyColor}
+        intensity={palette.day.fillI}
+        distance={6.8}
+        decay={1.8}
+      />
+    </>
+  );
+};
+
 export const RoomScene: React.FC<RoomSceneProps> = ({
   room,
   theme,
   cameraMode,
   lampOn,
   vinylPlaying,
+  timeOfDay,
   isFinaleWarm = false,
   selectedItemId,
   selectedFurnitureId,
@@ -1054,12 +1231,20 @@ export const RoomScene: React.FC<RoomSceneProps> = ({
     }, 900);
   }, []);
 
+  const isNight = timeOfDay === 'night';
+
   return (
     <div
       className="relative h-full w-full select-none"
       style={{ background: theme.bgGradient }}
     >
-      <SceneLoadingCurtain isDark={theme.isDark} structureReady={structureReady} />
+      {/* 夜晚背景：与白天渐变交叉淡入淡出 */}
+      <div
+        className="pointer-events-none absolute inset-0 transition-opacity duration-[1400ms] ease-out"
+        style={{ background: theme.night.bgGradient, opacity: isNight ? 1 : 0 }}
+      />
+
+      <SceneLoadingCurtain isDark={theme.isDark || isNight} structureReady={structureReady} />
 
       <Canvas
         id="lovory-room-canvas"
@@ -1083,34 +1268,11 @@ export const RoomScene: React.FC<RoomSceneProps> = ({
               : 1.08,
         }}
       >
-        <ambientLight
-          intensity={theme.ambientIntensity * (isFinaleWarm ? 0.88 : 0.72)}
-          color={isFinaleWarm ? '#FFE4C0' : theme.ambientColor}
-        />
-        <hemisphereLight args={[theme.ambientColor, theme.floorColor, 0.55]} />
-
-        <directionalLight
-          position={[6.2, 8.8, 5.0]}
-          intensity={theme.sunIntensity * (isFinaleWarm ? 1.32 : 1.15)}
-          color={isFinaleWarm ? '#FFD29B' : theme.sunColor}
-          castShadow
-          shadow-mapSize-width={shadowSize}
-          shadow-mapSize-height={shadowSize}
-          shadow-camera-near={1}
-          shadow-camera-far={24}
-          shadow-camera-left={-4.6}
-          shadow-camera-right={4.6}
-          shadow-camera-top={4.6}
-          shadow-camera-bottom={-4.6}
-          shadow-bias={-0.0004}
-        />
-
-        <pointLight
-          position={[1.25, 2.0, -1.75]}
-          color={isFinaleWarm ? '#FFD69E' : theme.windowSkyColor}
-          intensity={isFinaleWarm ? 1.75 : theme.isDark ? 0.65 : 1.35}
-          distance={6.8}
-          decay={1.8}
+        <AtmosphereLights
+          theme={theme}
+          timeOfDay={timeOfDay}
+          isFinaleWarm={isFinaleWarm}
+          shadowSize={shadowSize}
         />
 
         <group position={[0, -1.05, 0]}>
@@ -1118,6 +1280,7 @@ export const RoomScene: React.FC<RoomSceneProps> = ({
           <Suspense fallback={null}>
             <RoomShellModel
               theme={theme}
+              isNight={isNight}
               cameraMode={cameraMode}
               isEditMode={isEditMode}
               editTab={editTab}
@@ -1133,6 +1296,7 @@ export const RoomScene: React.FC<RoomSceneProps> = ({
                 cameraMode={cameraMode}
                 lampOn={lampOn}
                 vinylPlaying={vinylPlaying}
+                isNight={isNight}
                 isSelected={furn.id === selectedFurnitureId}
                 isEditMode={isEditMode}
                 editTab={editTab}
@@ -1192,13 +1356,13 @@ export const RoomScene: React.FC<RoomSceneProps> = ({
             ))}
 
           <Sparkles
-            count={isFinaleWarm ? 72 : 36}
+            count={isFinaleWarm ? 72 : isNight ? 52 : 36}
             scale={[4.2, 2.8, 4.2]}
             position={[0.2, 1.5, 0.2]}
-            size={isFinaleWarm ? 3.2 : 2.2}
-            speed={isFinaleWarm ? 0.34 : 0.22}
-            opacity={isFinaleWarm ? 0.85 : theme.isDark ? 0.65 : 0.45}
-            color={isFinaleWarm ? '#FFE099' : theme.particleColor}
+            size={isFinaleWarm ? 3.2 : isNight ? 2.7 : 2.2}
+            speed={isFinaleWarm ? 0.34 : isNight ? 0.16 : 0.22}
+            opacity={isFinaleWarm ? 0.85 : isNight ? 0.62 : theme.isDark ? 0.65 : 0.45}
+            color={isFinaleWarm ? '#FFE099' : isNight ? theme.night.particleColor : theme.particleColor}
           />
         </group>
 
@@ -1210,6 +1374,16 @@ export const RoomScene: React.FC<RoomSceneProps> = ({
           walkTargetRef={walkTargetRef}
         />
       </Canvas>
+
+      {/* 夜晚暗角：让中心的暖灯和窗光更聚焦 */}
+      <div
+        className="pointer-events-none absolute inset-0 z-[5] transition-opacity duration-[1400ms] ease-out"
+        style={{
+          background:
+            'radial-gradient(ellipse at 50% 46%, rgba(6,6,20,0) 42%, rgba(6,6,20,0.52) 100%)',
+          opacity: isNight ? 1 : 0,
+        }}
+      />
 
       {/* Mobile-only translucent walking joystick in First-Person mode */}
       {cameraMode === 'first-person' && isMobile && !isEditMode && (

@@ -4,6 +4,7 @@ import {
   Camera,
   Check,
   Compass,
+  Disc3,
   Eye,
   Footprints,
   Globe,
@@ -13,11 +14,13 @@ import {
   Layers,
   Lock,
   Mic,
+  Moon,
   Palette,
   Share2,
   SlidersHorizontal,
   Sofa,
   Sparkles,
+  Sun,
   User,
   X,
 } from 'lucide-react';
@@ -35,6 +38,7 @@ import {
   RoomSummary,
   RoomThemeId,
   SurfaceZone,
+  TimeOfDay,
   UserAsset,
 } from './types/room';
 import { ROOM_THEMES, THEME_LIST } from './data/themes';
@@ -43,7 +47,6 @@ import { DEFAULT_ROOM_FURNITURE, FURNITURE_BY_ID } from './data/furnitureCatalog
 import {
   createRoom,
   createRoomItem,
-  deleteMyAsset,
   deleteRoom,
   deleteRoomItem,
   fetchMe,
@@ -61,6 +64,15 @@ import {
   uploadBlobToOss,
 } from './utils/api';
 import { captureRoomCoverBlob, downloadRoomPostcard } from './utils/postcard';
+import {
+  BUILTIN_TRACKS,
+  CUSTOM_TRACK_ID,
+  MAX_SONG_BYTES,
+  VinylSynthEngine,
+  getBuiltinTrack,
+  resolveSongMime,
+} from './utils/roomMusic';
+import type { CustomSongInfo } from './components/VinylPanel';
 import type { FurnitureInteractionType } from './components/RoomScene';
 import { MeadowHomeScene, MeadowMood } from './components/MeadowHomeScene';
 import { LandingOverlay } from './components/LandingOverlay';
@@ -100,8 +112,34 @@ const RoomSettingsModal = React.lazy(() =>
 const ShareRoomModal = React.lazy(() =>
   import('./components/ShareRoomModal').then((m) => ({ default: m.ShareRoomModal })),
 );
+const VinylPanel = React.lazy(() =>
+  import('./components/VinylPanel').then((m) => ({ default: m.VinylPanel })),
+);
 
 const LIKED_ROOMS_KEY = 'lovory_liked_rooms_v1';
+const TIME_OF_DAY_KEY = 'lovory_timeofday_v1';
+
+function loadTimeOfDayMap(): Record<string, TimeOfDay> {
+  try {
+    const raw = localStorage.getItem(TIME_OF_DAY_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === 'object') return parsed as Record<string, TimeOfDay>;
+  } catch {
+    // ignore storage errors
+  }
+  return {};
+}
+
+function saveTimeOfDayFor(roomId: string, mode: TimeOfDay): void {
+  try {
+    const map = loadTimeOfDayMap();
+    map[roomId] = mode;
+    localStorage.setItem(TIME_OF_DAY_KEY, JSON.stringify(map));
+  } catch {
+    // ignore storage errors
+  }
+}
 
 function loadLikedRoomIds(): Set<string> {
   try {
@@ -156,6 +194,18 @@ export default function App() {
   const [cameraMode, setCameraMode] = useState<CameraMode>('global');
   const [lampOn, setLampOn] = useState(true);
   const [vinylPlaying, setVinylPlaying] = useState(false);
+
+  // Vinyl record player: which track is on, plus the owner's own uploaded song
+  const [vinylPanelOpen, setVinylPanelOpen] = useState(false);
+  const [musicTrackId, setMusicTrackId] = useState<string>(BUILTIN_TRACKS[0].id);
+  const [customSong, setCustomSong] = useState<CustomSongInfo | null>(null);
+  const [songUploading, setSongUploading] = useState(false);
+  const synthRef = useRef<VinylSynthEngine | null>(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const localSongUrlRef = useRef<string | null>(null);
+
+  // Day / night atmosphere (per-room remembered, like the Godot demo's 昼/夜 toggle)
+  const [timeOfDay, setTimeOfDay] = useState<TimeOfDay>('day');
 
   // Visitor Keepsake Collection Progress (strictly user-uploaded room.items, NEVER preset furniture!)
   const [collectedItemIds, setCollectedItemIds] = useState<Set<string>>(() => new Set());
@@ -267,6 +317,8 @@ export default function App() {
       if (nextView !== 'room') {
         readyRoomIdRef.current = null;
         setReadyRoomId(null);
+        setVinylPlaying(false);
+        setVinylPanelOpen(false);
         const url = new URL(window.location.href);
         if (url.searchParams.has('room') || url.searchParams.has('share')) {
           url.searchParams.delete('room');
@@ -293,6 +345,7 @@ export default function App() {
         else if (authOpen) setAuthOpen(false);
         else if (editingRoom) setEditingRoom(null);
         else if (viewingItem) handleCloseMemoryCard();
+        else if (vinylPanelOpen) setVinylPanelOpen(false);
         else if (itemsDrawerOpen || themeDrawerOpen) {
           setItemsDrawerOpen(false);
           setThemeDrawerOpen(false);
@@ -322,6 +375,17 @@ export default function App() {
           notify(next ? '已打开书桌暖光台灯 💡' : '已关上书桌台灯');
           return next;
         });
+      } else if (e.key.toLowerCase() === 'n' && !isEditMode) {
+        setTimeOfDay((prev) => {
+          const next: TimeOfDay = prev === 'night' ? 'day' : 'night';
+          saveTimeOfDayFor(activeRoom.id, next);
+          notify(
+            next === 'night'
+              ? '入夜了，窗外的星子亮起来，台灯更暖了 ✦'
+              : '天亮了，阳光又爬回书桌上了 ☀️',
+          );
+          return next;
+        });
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -337,11 +401,79 @@ export default function App() {
     confirmDialog,
     itemsDrawerOpen,
     themeDrawerOpen,
+    vinylPanelOpen,
     isEditMode,
     cameraMode,
+    activeRoom.id,
     flushPendingSaves,
     navigateTo,
   ]);
+
+  // === VINYL SOUNDTRACK ENGINE ===
+  // Drives either the generative built-in track or the user's own song, depending on state.
+  useEffect(() => {
+    if (!synthRef.current) synthRef.current = new VinylSynthEngine();
+    const synth = synthRef.current;
+    const audio = audioRef.current;
+    const isCustom = musicTrackId === CUSTOM_TRACK_ID && Boolean(customSong?.url);
+
+    if (!vinylPlaying || view !== 'room') {
+      synth.stop();
+      if (audio) audio.pause();
+      return;
+    }
+
+    if (isCustom && customSong) {
+      synth.stop();
+      let el = audioRef.current;
+      if (!el) {
+        el = new Audio();
+        el.loop = true;
+        el.volume = 0.55;
+        el.preload = 'auto';
+        audioRef.current = el;
+      }
+      if (el.src !== customSong.url) el.src = customSong.url;
+      el.loop = true;
+      el.volume = 0.55;
+      el.play()
+        .then(() => {
+          if (import.meta.env.DEV) console.debug('[Lovory Vinyl] custom song playing:', customSong.name);
+        })
+        .catch(() => {
+          notify('这首歌暂时播放不了，换一首试试？');
+          setVinylPlaying(false);
+        });
+    } else {
+      if (audioRef.current) audioRef.current.pause();
+      const ok = synth.start(musicTrackId);
+      if (!ok) {
+        notify('唱片机这次没唱出来，再点一下试试');
+        setVinylPlaying(false);
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [vinylPlaying, musicTrackId, customSong, view]);
+
+  // Stop sound & release the temporary local song URL when leaving the app
+  useEffect(() => {
+    return () => {
+      synthRef.current?.stop();
+      audioRef.current?.pause();
+      if (localSongUrlRef.current) {
+        URL.revokeObjectURL(localSongUrlRef.current);
+        localSongUrlRef.current = null;
+      }
+    };
+  }, []);
+
+  // Leaving the room / switching room stops the record
+  useEffect(() => {
+    if (view !== 'room') {
+      setVinylPlaying(false);
+      setVinylPanelOpen(false);
+    }
+  }, [view]);
 
   const notify = (msg: string) => {
     setToastMsg(msg);
@@ -390,6 +522,21 @@ export default function App() {
         setCameraMode('global');
         setLampOn(true);
         setVinylPlaying(false);
+        setVinylPanelOpen(false);
+        // Reset the record player for the newly opened room (prefer owner's uploaded song if present)
+        setMusicTrackId(full.musicUrl ? CUSTOM_TRACK_ID : BUILTIN_TRACKS[0].id);
+        setSongUploading(false);
+        if (localSongUrlRef.current) {
+          URL.revokeObjectURL(localSongUrlRef.current);
+          localSongUrlRef.current = null;
+        }
+        setCustomSong(
+          full.musicUrl ? { name: '屋主选的歌', url: full.musicUrl, isLocal: false } : null,
+        );
+        // Restore remembered day/night mood, or derive from theme (midnight theme starts at night)
+        const dayNightForRoom = loadTimeOfDayMap()[full.id];
+        const roomThemeCfg = ROOM_THEMES[full.themeId] || ROOM_THEMES['cream-wood'];
+        setTimeOfDay(dayNightForRoom || (roomThemeCfg.isDark ? 'night' : 'day'));
         setCollectedItemIds(new Set());
         setFinaleOpen(false);
         setFinaleTriggered(false);
@@ -632,13 +779,129 @@ export default function App() {
         return next;
       });
     } else if (type === 'vinyl') {
+      // Clicking the vinyl cabinet opens the record player panel and drops the needle
+      setVinylPanelOpen(true);
       setVinylPlaying((prev) => {
         const next = !prev;
-        notify(next ? '黑胶唱片缓缓转动起来了 🎵' : '已暂停黑胶唱片');
+        notify(next ? '唱针落下，黑胶唱片缓缓转起来了 🎵' : '已暂停黑胶唱片');
         return next;
       });
     } else if (type === 'bowl') {
       notify('清澈的水面泛起温柔的涟漪 💧');
+    }
+  };
+
+  // === VINYL RECORD PLAYER & DAY/NIGHT ===
+  const handleToggleTimeOfDay = () => {
+    setTimeOfDay((prev) => {
+      const next: TimeOfDay = prev === 'night' ? 'day' : 'night';
+      saveTimeOfDayFor(activeRoom.id, next);
+      notify(
+        next === 'night'
+          ? '入夜了，窗外的星子亮起来，台灯更暖了 ✦'
+          : '天亮了，阳光又爬回书桌上了 ☀️',
+      );
+      return next;
+    });
+  };
+
+  const handleToggleVinylPlay = () => {
+    setVinylPlaying((prev) => {
+      const next = !prev;
+      notify(next ? '唱针落下，唱片缓缓转起来了 🎵' : '已暂停黑胶唱片');
+      return next;
+    });
+  };
+
+  const handleSelectTrack = (id: string) => {
+    if (id === CUSTOM_TRACK_ID && !customSong) return;
+    setMusicTrackId(id);
+    setVinylPlaying(true);
+    if (id === CUSTOM_TRACK_ID && customSong) {
+      notify(`正在播放：${customSong.name} 🎵`);
+    } else {
+      const t = getBuiltinTrack(id);
+      if (t) notify(`唱片换到了「${t.title}」${t.emoji}`);
+    }
+  };
+
+  const stepTrack = (dir: 1 | -1) => {
+    const list = [...BUILTIN_TRACKS.map((t) => t.id), ...(customSong ? [CUSTOM_TRACK_ID] : [])];
+    const idx = list.indexOf(musicTrackId);
+    const nextId = list[(idx + dir + list.length) % list.length];
+    handleSelectTrack(nextId);
+  };
+
+  const handlePickCustomSong = async (file: File) => {
+    const mime = resolveSongMime(file);
+    if (!mime) {
+      notify('这个格式放不了，换 mp3 / m4a / wav / ogg 试试');
+      return;
+    }
+    if (file.size > MAX_SONG_BYTES) {
+      notify('这首歌超过 10MB 了，压缩一下再选吧');
+      return;
+    }
+    if (localSongUrlRef.current) {
+      URL.revokeObjectURL(localSongUrlRef.current);
+      localSongUrlRef.current = null;
+    }
+    const localUrl = URL.createObjectURL(file);
+    localSongUrlRef.current = localUrl;
+    const displayName = file.name.replace(/\.[^.]+$/, '').slice(0, 40) || '我的歌';
+    // 立刻在本机播放，先听到自己的歌
+    setCustomSong({ name: displayName, url: localUrl, isLocal: true });
+    setMusicTrackId(CUSTOM_TRACK_ID);
+    setVinylPlaying(true);
+
+    if (!canEdit) {
+      notify('已换上你的歌，只在这台设备上播放 🎵');
+      return;
+    }
+    // 屋主：上传到云端并记在房间上，来参观的人都能听到
+    setSongUploading(true);
+    const roomIdAtPick = activeRoom.id;
+    try {
+      const blob = new Blob([file], { type: mime });
+      const { objectKey } = await uploadBlobToOss(blob, 'song');
+      const updated = await updateRoom(roomIdAtPick, { musicKey: objectKey });
+      setActiveRoom((cur) =>
+        cur.id === roomIdAtPick ? { ...cur, musicKey: updated.musicKey, musicUrl: updated.musicUrl } : cur,
+      );
+      setCustomSong((cur) =>
+        cur && cur.url === localUrl ? { name: cur.name, url: localUrl, isLocal: false } : cur,
+      );
+      notify('这首歌已经存进云端，来参观的人都能听到 🎵');
+    } catch (err) {
+      console.warn('[Lovory Vinyl] song upload skipped:', err);
+      notify('网络不太好，歌暂时没存上云端；这台设备上先放着听');
+    } finally {
+      setSongUploading(false);
+    }
+  };
+
+  const handleRemoveCustomSong = async () => {
+    if (songUploading) return;
+    const wasActive = musicTrackId === CUSTOM_TRACK_ID;
+    if (canEdit && activeRoom.musicKey) {
+      try {
+        const updated = await updateRoom(activeRoom.id, { musicKey: '' });
+        setActiveRoom((cur) =>
+          cur.id === updated.id ? { ...cur, musicKey: undefined, musicUrl: undefined } : cur,
+        );
+      } catch {
+        notify('歌没删掉，等会儿再试试');
+        return;
+      }
+    }
+    if (localSongUrlRef.current) {
+      URL.revokeObjectURL(localSongUrlRef.current);
+      localSongUrlRef.current = null;
+    }
+    setCustomSong(null);
+    if (wasActive) {
+      setMusicTrackId(BUILTIN_TRACKS[0].id);
+      notify('换回唱片机自带的曲子了 🎵');
     }
   };
 
@@ -743,20 +1006,9 @@ export default function App() {
           await openRoomById(fallbackId, false);
         }
       }
-      notify('房间已拆除，爱物仍保留在你的个人爱物库里');
+      notify('房间已删除');
     } catch (err) {
       notify((err as Error).message || '删除房间失败，请稍后重试');
-      throw err;
-    }
-  };
-
-  const handleDeleteAsset = async (assetId: string) => {
-    try {
-      await deleteMyAsset(assetId);
-      setMyAssets((prev) => prev.filter((a) => a.id !== assetId));
-      notify('已从个人爱物库移除');
-    } catch (err) {
-      notify((err as Error).message || '删除素材失败，请稍后重试');
       throw err;
     }
   };
@@ -840,15 +1092,16 @@ export default function App() {
     notify('已恢复默认精装家具布局');
   };
 
-  // === STICKERS & PERSONAL ASSET LIBRARY REUSE ===
+  // === STICKERS & LIGHTWEIGHT CROSS-ROOM REUSE ===
   const handleItemCreated = (item: RoomItem) => {
     setActiveRoom((prev) => ({ ...prev, items: [...prev.items, item] }));
     setFinaleTriggered(false);
+    setCameraMode('global');
     setSelectedItemId(item.id);
     setEditTab('stickers');
     setIsEditMode(true);
     void refreshCloudLists(user);
-    notify('已保存并自动归档进你的个人爱物库！');
+    notify('已放入房间！直接点击墙面、书桌、展架或地面摆放位置');
   };
 
   const handleReuseAsset = async (asset: UserAsset) => {
@@ -858,8 +1111,8 @@ export default function App() {
       const jitter = (Math.random() - 0.5) * 0.4;
       const created = await createRoomItem(activeRoom.id, {
         title: asset.title,
-        loveTarget: asset.loveTarget,
-        date: new Date().toISOString().slice(0, 10),
+        loveTarget: activeRoom.loveTarget,
+        date: '',
         story: '',
         imageKey: asset.imageKey,
         aspectRatio: asset.aspectRatio,
@@ -873,9 +1126,9 @@ export default function App() {
       setFinaleTriggered(false);
       setSelectedItemId(created.id);
       void refreshCloudLists(user);
-      notify(`已 0 秒从爱物库复用「${asset.title}」摆进当前房间！`);
+      notify(`已将「${asset.title}」放入房间，点场景任意处即可摆放`);
     } catch (err) {
-      notify((err as Error).message || '复用失败');
+      notify((err as Error).message || '放入失败');
     }
   };
 
@@ -1137,7 +1390,6 @@ export default function App() {
             <MyHouseView
               user={user}
               myRooms={myRooms}
-              myAssets={myAssets}
               meadowMood={meadowMood}
               hasExternalModal={Boolean(shareModalRoom || confirmDialog || editingRoom || authOpen)}
               onOpenRoom={(id) => void openRoomById(id, true)}
@@ -1156,7 +1408,6 @@ export default function App() {
               onUpdateNickname={handleUpdateNickname}
               onTogglePublic={handleTogglePublic}
               onDeleteRoom={handleDeleteRoom}
-              onDeleteAsset={handleDeleteAsset}
               onShareRoom={handleShareFromMyHouse}
               onGoLobby={() => navigateTo('lobby')}
               onGoLanding={() => navigateTo('landing')}
@@ -1197,6 +1448,7 @@ export default function App() {
               cameraMode={cameraMode}
               lampOn={lampOn}
               vinylPlaying={vinylPlaying}
+              timeOfDay={timeOfDay}
               isFinaleWarm={finaleTriggered}
               selectedItemId={selectedItemId}
               selectedFurnitureId={selectedFurnitureId}
@@ -1390,6 +1642,43 @@ export default function App() {
                     </button>
                   )}
 
+                  {!isEditMode && (
+                    <button
+                      onClick={handleToggleTimeOfDay}
+                      className={`inline-flex items-center gap-1 rounded-2xl border px-2.5 py-2 text-xs font-semibold shadow-soft backdrop-blur-md transition sm:gap-1.5 sm:px-3 sm:py-2.5 ${
+                        timeOfDay === 'night'
+                          ? 'border-[#6E6DB4] bg-[#2C2844] text-[#F0E9FF]'
+                          : hudGlass
+                      }`}
+                      title={
+                        timeOfDay === 'night'
+                          ? '切回白天 (N)'
+                          : '切换到夜晚 · 开灯看星子 (N)'
+                      }
+                    >
+                      {timeOfDay === 'night' ? (
+                        <Moon className="h-4 w-4 text-[#C9C4FF]" />
+                      ) : (
+                        <Sun className="h-4 w-4 text-[#E39B55]" />
+                      )}
+                      <span className="hidden sm:inline">{timeOfDay === 'night' ? '夜晚' : '白天'}</span>
+                    </button>
+                  )}
+
+                  {!isEditMode && (
+                    <button
+                      onClick={() => setVinylPanelOpen((o) => !o)}
+                      className={`inline-flex items-center gap-1 rounded-2xl border px-2.5 py-2 text-xs font-semibold shadow-soft backdrop-blur-md transition sm:gap-1.5 sm:px-3 sm:py-2.5 ${hudGlass}`}
+                      title={vinylPlaying ? '黑胶唱片正在转 · 点开换歌 / 调音量' : '打开黑胶唱片机 · 换一首自己的歌'}
+                    >
+                      <Disc3
+                        className="h-4 w-4 text-[#D97B66]"
+                        style={vinylPlaying ? { animation: 'spin 3.2s linear infinite' } : undefined}
+                      />
+                      <span className="hidden lg:inline">唱片机</span>
+                    </button>
+                  )}
+
                   {(activeRoom.isPublic || Boolean(activeShareToken)) && (
                     <button
                       onClick={() => void handleLikeRoom(activeRoom.id)}
@@ -1424,7 +1713,7 @@ export default function App() {
 
                   <button
                     onClick={handleSnapshotPostcard}
-                    className={`inline-flex items-center gap-1.5 rounded-2xl border px-2.5 py-2 text-xs font-semibold shadow-soft backdrop-blur-md transition sm:px-3 sm:py-2.5 ${hudGlass}`}
+                    className={`hidden items-center gap-1.5 rounded-2xl border px-2.5 py-2 text-xs font-semibold shadow-soft backdrop-blur-md transition sm:inline-flex sm:px-3 sm:py-2.5 ${hudGlass}`}
                     title="拍一张 3D 房间纪念明信片"
                   >
                     <ImageDown className="h-4 w-4 text-[#D97B66]" />
@@ -1510,39 +1799,34 @@ export default function App() {
                           </div>
                         ) : (
                           <div className="mt-1 space-y-1">
-                            {activeRoom.items.map((item) => {
-                              const meta = LOVE_TARGET_META[item.loveTarget] || LOVE_TARGET_META.partner;
-                              return (
-                                <button
-                                  key={item.id}
-                                  onClick={() => {
-                                    setItemsDrawerOpen(false);
-                                    handleOpenMemoryCard(item);
-                                  }}
-                                  className="flex w-full items-center gap-2.5 rounded-xl px-2 py-1.5 text-left transition hover:bg-black/5"
-                                >
-                                  <img
-                                    src={item.imageUrl}
-                                    alt={item.title}
-                                    crossOrigin={OSS_IMG_CORS}
-                                    className="h-10 w-10 shrink-0 rounded-lg bg-white/70 object-contain p-0.5"
-                                  />
-                                  <div className="min-w-0 flex-1">
-                                    <div className="truncate text-xs font-semibold">{item.title}</div>
+                            {activeRoom.items.map((item) => (
+                              <button
+                                key={item.id}
+                                onClick={() => {
+                                  setItemsDrawerOpen(false);
+                                  handleOpenMemoryCard(item);
+                                }}
+                                className="flex w-full items-center gap-2.5 rounded-xl px-2 py-1.5 text-left transition hover:bg-black/5"
+                              >
+                                <img
+                                  src={item.imageUrl}
+                                  alt={item.title}
+                                  crossOrigin={OSS_IMG_CORS}
+                                  className="h-10 w-10 shrink-0 rounded-lg bg-white/70 object-contain p-0.5"
+                                />
+                                <div className="min-w-0 flex-1">
+                                  <div className="truncate text-xs font-semibold">{item.title}</div>
+                                  {(item.date || item.audioUrl) && (
                                     <div className={`flex items-center gap-1.5 text-[10px] ${hudSubtleText}`}>
-                                      <span>
-                                        {meta.emoji} {meta.label}
-                                      </span>
-                                      <span>·</span>
-                                      <span>{item.date}</span>
+                                      {item.date && <span>{item.date}</span>}
                                       {item.audioUrl && (
                                         <Mic className="h-2.5 w-2.5 text-[#D97B66]" />
                                       )}
                                     </div>
-                                  </div>
-                                </button>
-                              );
-                            })}
+                                  )}
+                                </div>
+                              </button>
+                            ))}
                           </div>
                         )}
                       </motion.div>
@@ -1715,7 +1999,7 @@ export default function App() {
 
               {/* First-Person Walkthrough Hint */}
               <AnimatePresence>
-                {!isEditMode && cameraMode === 'first-person' && (
+                {!isEditMode && cameraMode === 'first-person' && !vinylPanelOpen && (
                   <motion.div
                     initial={{ opacity: 0, y: 8 }}
                     animate={{ opacity: 1, y: 0 }}
@@ -1735,6 +2019,47 @@ export default function App() {
                   </motion.div>
                 )}
               </AnimatePresence>
+
+              {/* Click-to-Place Guidance Banner when placing or adjusting a sticker in 3D room */}
+              <AnimatePresence>
+                {isEditMode && canEdit && editTab === 'stickers' && selectedItem && (
+                  <motion.div
+                    initial={{ opacity: 0, y: -10 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -10 }}
+                    className="pointer-events-none fixed inset-x-0 top-[4.8rem] z-20 flex justify-center px-4 sm:top-20"
+                  >
+                    <div className="inline-flex items-center gap-2 rounded-full border border-white/25 bg-[#2A201B]/80 px-4 py-2 text-xs font-medium text-[#FFF8EE] shadow-paper backdrop-blur-md">
+                      <Sparkles className="h-3.5 w-3.5 shrink-0 text-[#F4A088]" />
+                      <span>
+                        直接点击房间里的墙面、书桌、展架或地面放下「{selectedItem.title}」，下方可微调大小与角度
+                      </span>
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+
+              {/* Vinyl Record Player Panel (点黑胶柜 / 右上唱片机按钮打开) */}
+              {!isEditMode && vinylPanelOpen && (
+                <Suspense fallback={null}>
+                  <VinylPanel
+                    open={vinylPanelOpen}
+                    onClose={() => setVinylPanelOpen(false)}
+                    playing={vinylPlaying}
+                    isOwner={canEdit}
+                    trackId={musicTrackId}
+                    customSong={customSong}
+                    uploading={songUploading}
+                    isDark={theme.isDark || timeOfDay === 'night'}
+                    onTogglePlay={handleToggleVinylPlay}
+                    onPrev={() => stepTrack(-1)}
+                    onNext={() => stepTrack(1)}
+                    onSelectTrack={handleSelectTrack}
+                    onPickCustomFile={(file) => void handlePickCustomSong(file)}
+                    onRemoveCustomSong={() => void handleRemoveCustomSong()}
+                  />
+                </Suspense>
+              )}
             </>
           )}
         </>

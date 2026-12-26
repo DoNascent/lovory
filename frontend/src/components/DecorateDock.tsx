@@ -359,7 +359,7 @@ export const DecorateDock: React.FC<DecorateDockProps> = ({
 
               {myAssets.length === 0 ? (
                 <span className={`px-2 text-[11px] ${hudSubtleText}`}>
-                  上传过的贴纸会自动归档进你的个人爱物库，所有房间 0 秒复用
+                  上传过的贴纸会留在这里，需要时也能直接放进其他房间
                 </span>
               ) : (
                 myAssets.map((asset) => (
@@ -367,7 +367,7 @@ export const DecorateDock: React.FC<DecorateDockProps> = ({
                     key={asset.id}
                     onClick={() => onReuseAsset(asset)}
                     className="flex h-14 shrink-0 items-center gap-2 rounded-2xl border border-black/10 bg-white/80 px-2.5 text-left text-[#3A2E28] shadow-sm transition hover:border-[#D97B66] hover:bg-white"
-                    title={`一键把「${asset.title}」摆进当前房间（无需重传）`}
+                    title={`把曾上传过的「${asset.title}」摆进当前房间`}
                   >
                     <img
                       src={asset.imageUrl}
@@ -524,7 +524,7 @@ export const DecorateDock: React.FC<DecorateDockProps> = ({
 
                 <div className="flex items-center justify-between text-[11px]">
                   <span className={hudSubtleText}>
-                    也可直接点墙面、书桌或展架瞬移 · 移出房间不会删除爱物库原图
+                    直接点击墙面、书桌、展架或地面即可瞬移摆放
                   </span>
                   <button
                     onClick={() => onDeleteItem(selectedItem.id)}
@@ -536,7 +536,7 @@ export const DecorateDock: React.FC<DecorateDockProps> = ({
               </div>
             ) : (
               <p className={`text-[11px] ${hudSubtleText}`}>
-                💡 点选房间里的任意贴纸可调位置大小，或从上方「个人爱物库」一键添置到此房间。
+                💡 点击房间里的任意贴纸可移动、缩放和旋转；也可以直接把上方曾上传的贴纸放进这间房。
               </p>
             )}
           </div>

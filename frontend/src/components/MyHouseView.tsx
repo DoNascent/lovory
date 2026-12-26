@@ -12,7 +12,6 @@ import {
   Settings,
   Share2,
   SlidersHorizontal,
-  Sparkles,
   Trash2,
   X,
 } from 'lucide-react';
@@ -22,7 +21,6 @@ import {
   LoveTarget,
   RoomSummary,
   RoomThemeId,
-  UserAsset,
 } from '../types/room';
 import { ROOM_THEMES, THEME_LIST } from '../data/themes';
 import { OSS_IMG_CORS } from '../utils/api';
@@ -33,7 +31,6 @@ import { SettingsModal } from './SettingsModal';
 interface MyHouseViewProps {
   user: AuthUser | null;
   myRooms: RoomSummary[];
-  myAssets: UserAsset[];
   meadowMood: MeadowMood;
   hasExternalModal?: boolean;
   onOpenRoom: (id: string) => void;
@@ -48,7 +45,6 @@ interface MyHouseViewProps {
   onUpdateNickname: (nickname: string) => Promise<void>;
   onTogglePublic: (room: RoomSummary) => Promise<void>;
   onDeleteRoom: (id: string) => Promise<void>;
-  onDeleteAsset: (assetId: string) => Promise<void>;
   onShareRoom: (room: RoomSummary) => void;
   onGoLobby: () => void;
   onGoLanding: () => void;
@@ -60,7 +56,6 @@ interface MyHouseViewProps {
 export const MyHouseView: React.FC<MyHouseViewProps> = ({
   user,
   myRooms,
-  myAssets,
   meadowMood,
   hasExternalModal = false,
   onOpenRoom,
@@ -69,7 +64,6 @@ export const MyHouseView: React.FC<MyHouseViewProps> = ({
   onUpdateNickname,
   onTogglePublic,
   onDeleteRoom,
-  onDeleteAsset,
   onShareRoom,
   onGoLobby,
   onGoLanding,
@@ -222,7 +216,7 @@ export const MyHouseView: React.FC<MyHouseViewProps> = ({
                   我的房子
                 </h1>
                 <p className="mt-1.5 text-xs leading-relaxed text-white/90 drop-shadow-[0_1px_8px_rgba(0,0,0,0.4)] sm:text-[13px]">
-                  在这里创建和管理你的房间，也能查看上传过的贴纸素材
+                  在这里创建和管理你的 3D 房间
                 </p>
               </div>
 
@@ -561,76 +555,6 @@ export const MyHouseView: React.FC<MyHouseViewProps> = ({
                   </span>
                 </button>
               </div>
-            </section>
-
-            {/* Personal Reusable Sticker Library */}
-            <section className="mt-12">
-              <div className="mb-4">
-                <h2 className="flex items-center gap-2 font-serif text-xl font-bold text-white drop-shadow-[0_2px_10px_rgba(0,0,0,0.3)]">
-                  <Sparkles className="h-4.5 w-4.5 text-[#F29F80]" />
-                  <span>我的贴纸素材库 ({myAssets.length})</span>
-                </h2>
-                <p className="mt-1 text-xs text-white/85 drop-shadow-[0_1px_6px_rgba(0,0,0,0.35)]">
-                  在任意房间上传抠图后的贴纸都会保存在这里，去其他房间也能直接复用
-                </p>
-              </div>
-
-              {myAssets.length === 0 ? (
-                <div className="rounded-3xl border border-white/25 bg-black/25 px-5 py-10 text-center text-xs text-white/85 backdrop-blur-xl">
-                  还没有上传过贴纸素材，进入任意房间点击底部「拍物件做贴纸」即可添加
-                </div>
-              ) : (
-                <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 md:grid-cols-6">
-                  {myAssets.map((asset) => {
-                    const meta = LOVE_TARGET_META[asset.loveTarget] || LOVE_TARGET_META.partner;
-                    const cardGlassClass =
-    meadowMood === 'night'
-      ? 'border-white/20 bg-[#10182B]/60 text-white'
-      : meadowMood === 'golden'
-        ? 'border-white/25 bg-[#1F1713]/50 text-white'
-        : 'border-white/30 bg-[#142228]/45 text-white';
-
-  return (
-                      <div
-                        key={asset.id}
-                        className={`group relative flex flex-col items-center rounded-2xl border p-3 text-center shadow-sm backdrop-blur-xl transition hover:border-white/40 ${cardGlassClass}`}
-                      >
-                        <button
-                          onClick={() =>
-                            onRequestConfirm({
-                              title: `确定删除素材「${asset.title}」吗？`,
-                              description:
-                                '删除后将从素材库移除，已经摆放在房间里的贴纸不受影响。',
-                              confirmLabel: '确认删除',
-                              tone: 'danger',
-                              onConfirm: () => onDeleteAsset(asset.id),
-                            })
-                          }
-                          className="absolute right-2 top-2 rounded-full bg-rose-500/25 p-1.5 text-rose-200 opacity-90 transition hover:bg-rose-600 hover:text-white sm:opacity-0 sm:group-hover:opacity-100"
-                          title="删除素材"
-                          aria-label={`删除素材 ${asset.title}`}
-                        >
-                          <Trash2 className="h-3 w-3" />
-                        </button>
-                        <div className="flex h-20 w-full items-center justify-center rounded-xl bg-white/10 p-1.5">
-                          <img
-                            src={asset.imageUrl}
-                            alt={asset.title}
-                            crossOrigin={OSS_IMG_CORS}
-                            className="max-h-16 max-w-full object-contain drop-shadow-sm"
-                          />
-                        </div>
-                        <div className="mt-2 w-full truncate text-xs font-semibold text-white">
-                          {asset.title}
-                        </div>
-                        <div className="mt-0.5 text-[10px] text-white/70">
-                          {meta.emoji} {meta.label}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
             </section>
           </>
         )}

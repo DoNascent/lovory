@@ -192,8 +192,8 @@ async function runCutoutOffThread(
         if (total > 0) {
           const p = Math.min(1, current / total);
           const label = key.includes('fetch')
-            ? `正在从${sourceLabel}加载抠图模型 (${Math.round(p * 100)}%)...`
-            : `正在智能识别主体并自动抠图 (${Math.round(p * 100)}%)...`;
+            ? `首次需下载 AI 模型（约 10～20 秒，之后缓存免等）· ${Math.round(p * 100)}%`
+            : `正在智能抠图（预计 3～8 秒）...`;
           onProgress?.(label, 0.14 + p * 0.68);
         }
       },
@@ -265,7 +265,7 @@ async function runSmartCutout(
     console.warn('[Lovory] WebGPU cutout unavailable/failed, falling back to background CPU worker:', gpuErr);
     // Reset worker so ONNX cleanly initializes CPU WASM provider
     resetCutoutWorker();
-    onProgress?.('正在切换后台 CPU 模式继续抠图（页面不卡顿）...', 0.22);
+    onProgress?.('正在切换后台 CPU 模式抠图（预计 3～8 秒，页面不卡顿）...', 0.22);
     return await runCutoutOffThread(blob, publicPath, sourceLabel, false, onProgress);
   }
 }
@@ -303,7 +303,7 @@ export async function processPhotoToSticker(
     workingBlob = resizedBlob;
 
     if (autoCutout && style !== 'polaroid') {
-      onProgress?.('正在启动后台 AI 抠图引擎...', 0.14);
+      onProgress?.('正在启动后台 AI 抠图（首次约 10～20 秒，后续 2～6 秒）...', 0.14);
       const ossPublicPath = `${window.location.origin}/api/assets/bg-removal-v170/`;
       const cdnFallbackPath = 'https://staticimgly.com/@imgly/background-removal-data/1.7.0/dist/';
       try {
