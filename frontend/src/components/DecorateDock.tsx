@@ -25,6 +25,7 @@ import {
   FURNITURE_CATALOG,
   FURNITURE_COLOR_PALETTE,
 } from '../data/furnitureCatalog';
+import { OSS_IMG_CORS } from '../utils/api';
 
 interface DecorateDockProps {
   editTab: 'furniture' | 'stickers';
@@ -371,7 +372,7 @@ export const DecorateDock: React.FC<DecorateDockProps> = ({
                     <img
                       src={asset.imageUrl}
                       alt={asset.title}
-                      crossOrigin="anonymous"
+                      crossOrigin={OSS_IMG_CORS}
                       className="h-10 w-10 object-contain"
                     />
                     <div className="max-w-[78px]">

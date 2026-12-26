@@ -14,7 +14,7 @@ import {
   Loader2,
 } from 'lucide-react';
 import { LOVE_TARGET_META, RoomItem, SURFACE_ZONE_META } from '../types/room';
-import { uploadBlobToOss } from '../utils/api';
+import { OSS_IMG_CORS, uploadBlobToOss } from '../utils/api';
 import { ConfirmDialogState } from './ConfirmModal';
 
 interface MemoryCardModalProps {
@@ -208,7 +208,7 @@ export const MemoryCardModal: React.FC<MemoryCardModalProps> = ({
               <img
                 src={item.imageUrl}
                 alt={item.title}
-                crossOrigin="anonymous"
+                crossOrigin={OSS_IMG_CORS}
                 className="max-h-44 max-w-full object-contain drop-shadow-[0_12px_18px_rgba(74,52,38,0.22)]"
               />
               <span className="absolute bottom-3 left-4 rounded-full bg-white/85 px-2.5 py-1 text-[11px] font-medium text-[#7E6C60] shadow-sm">

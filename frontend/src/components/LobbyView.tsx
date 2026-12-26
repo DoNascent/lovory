@@ -18,6 +18,7 @@ import {
   RoomSummary,
 } from '../types/room';
 import { ROOM_THEMES } from '../data/themes';
+import { OSS_IMG_CORS } from '../utils/api';
 import { MeadowMood } from './MeadowHomeScene';
 
 interface LobbyViewProps {
@@ -70,7 +71,7 @@ const RoomPreviewMedia: React.FC<{ room: RoomSummary }> = ({ room }) => {
           src={room.coverUrl}
           alt={`${room.name} 3D 房间实景预览`}
           loading="lazy"
-          crossOrigin="anonymous"
+          crossOrigin={OSS_IMG_CORS}
           onError={() => setImgFailed(true)}
           className="h-full w-full object-cover transition duration-500 group-hover:scale-[1.04]"
         />
@@ -94,7 +95,7 @@ const RoomPreviewMedia: React.FC<{ room: RoomSummary }> = ({ room }) => {
                   src={src}
                   alt=""
                   loading="lazy"
-                  crossOrigin="anonymous"
+                  crossOrigin={OSS_IMG_CORS}
                   onError={() => setFailedPreviews((prev) => ({ ...prev, [src]: true }))}
                   className="h-full w-full object-contain"
                 />
@@ -177,8 +178,6 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
   const [query, setQuery] = useState('');
   const [sortBy, setSortBy] = useState<'popular' | 'latest'>('popular');
 
-  const isNight = meadowMood === 'night';
-
   const filteredRooms = useMemo(() => {
     const q = query.trim().toLowerCase();
     const list = rooms.filter((r) => {
@@ -201,6 +200,13 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
       : meadowMood === 'golden'
         ? 'bg-gradient-to-b from-[#2A1914]/45 via-[#261813]/35 to-[#1E1410]/50'
         : 'bg-gradient-to-b from-[#172C38]/40 via-[#192B24]/30 to-[#122019]/45';
+
+  const cardGlassClass =
+    meadowMood === 'night'
+      ? 'border-white/20 bg-[#10182B]/60 text-white'
+      : meadowMood === 'golden'
+        ? 'border-white/25 bg-[#1F1713]/50 text-white'
+        : 'border-white/30 bg-[#142228]/45 text-white';
 
   return (
     <motion.div
@@ -369,11 +375,7 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
                   initial={{ opacity: 0, y: 18 }}
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ delay: Math.min(idx * 0.045, 0.25) }}
-                  className={`group flex flex-col overflow-hidden rounded-[24px] border shadow-[0_18px_42px_-16px_rgba(12,18,24,0.45)] backdrop-blur-xl transition duration-300 hover:-translate-y-1.5 hover:shadow-[0_26px_50px_-14px_rgba(12,18,24,0.55)] ${
-                    isNight
-                      ? 'border-white/20 bg-[#151F36]/75 text-[#F4F7FF]'
-                      : 'border-white/50 bg-[#FFFDF9]/85 text-[#3A2E28]'
-                  }`}
+                  className={`group flex flex-col overflow-hidden rounded-[24px] border shadow-[0_18px_42px_-16px_rgba(12,18,24,0.45)] backdrop-blur-xl transition duration-300 hover:-translate-y-1.5 hover:border-white/40 hover:shadow-[0_26px_50px_-14px_rgba(12,18,24,0.55)] ${cardGlassClass}`}
                 >
                   {/* Full-bleed Real 3D Room Snapshot */}
                   <div onClick={() => onOpenRoom(room.id)} className="cursor-pointer">
@@ -385,41 +387,25 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
                     <div>
                       <h3
                         onClick={() => onOpenRoom(room.id)}
-                        className={`cursor-pointer font-serif text-lg font-bold transition group-hover:text-[#D97B66] ${
-                          isNight ? 'text-white' : 'text-[#3A2E28]'
-                        }`}
+                        className="cursor-pointer font-serif text-lg font-bold text-white transition group-hover:text-[#F6B098]"
                       >
                         {room.name}
                       </h3>
-                      <p
-                        className={`mt-1 line-clamp-2 text-xs leading-5 ${
-                          isNight ? 'text-[#B8C6E4]' : 'text-[#6A5A50]'
-                        }`}
-                      >
+                      <p className="mt-1 line-clamp-2 text-xs leading-5 text-white/75">
                         {room.subtitle || '推开门，看看这间屋子里珍藏的温柔时刻。'}
                       </p>
                     </div>
 
-                    <div
-                      className={`mt-3.5 flex items-center justify-between border-t pt-2.5 ${
-                        isNight ? 'border-white/15' : 'border-black/10'
-                      }`}
-                    >
-                      <span
-                        className={`truncate text-[11px] font-medium ${
-                          isNight ? 'text-[#9BAAD0]' : 'text-[#827065]'
-                        }`}
-                      >
+                    <div className="mt-3.5 flex items-center justify-between border-t border-white/15 pt-2.5">
+                      <span className="truncate text-[11px] font-medium text-white/70">
                         屋主 · {room.ownerNickname}
                       </span>
                       <button
                         onClick={() => onLikeRoom(room.id)}
                         className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold transition ${
                           hasLiked
-                            ? 'bg-rose-500/20 text-rose-500'
-                            : isNight
-                              ? 'bg-white/10 text-[#D4E0FA] hover:bg-rose-500/20 hover:text-rose-300'
-                              : 'bg-black/5 text-[#5D4C42] hover:bg-rose-50 hover:text-rose-500'
+                            ? 'bg-rose-500/25 text-rose-200'
+                            : 'bg-white/15 text-white/90 hover:bg-rose-500/25 hover:text-rose-200'
                         }`}
                       >
                         <Heart className={`h-3.5 w-3.5 ${hasLiked ? 'fill-current' : ''}`} />

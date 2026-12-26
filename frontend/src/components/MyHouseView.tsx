@@ -25,6 +25,7 @@ import {
   UserAsset,
 } from '../types/room';
 import { ROOM_THEMES, THEME_LIST } from '../data/themes';
+import { OSS_IMG_CORS } from '../utils/api';
 import { MeadowMood } from './MeadowHomeScene';
 import { ConfirmDialogState } from './ConfirmModal';
 import { SettingsModal } from './SettingsModal';
@@ -87,8 +88,6 @@ export const MyHouseView: React.FC<MyHouseViewProps> = ({
   const [formError, setFormError] = useState('');
   const [failedCovers, setFailedCovers] = useState<Record<string, string>>({});
 
-  const isNight = meadowMood === 'night';
-
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || hasExternalModal || settingsOpen) return;
@@ -99,7 +98,14 @@ export const MyHouseView: React.FC<MyHouseViewProps> = ({
       onGoLanding();
     };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    const cardGlassClass =
+    meadowMood === 'night'
+      ? 'border-white/20 bg-[#10182B]/60 text-white'
+      : meadowMood === 'golden'
+        ? 'border-white/25 bg-[#1F1713]/50 text-white'
+        : 'border-white/30 bg-[#142228]/45 text-white';
+
+  return () => window.removeEventListener('keydown', onKey);
   }, [onGoLanding, settingsOpen, creating, hasExternalModal]);
 
   const handleCreate = async (e?: React.FormEvent) => {
@@ -135,6 +141,13 @@ export const MyHouseView: React.FC<MyHouseViewProps> = ({
       : meadowMood === 'golden'
         ? 'bg-gradient-to-b from-[#2A1914]/45 via-[#261813]/35 to-[#1E1410]/50'
         : 'bg-gradient-to-b from-[#172C38]/40 via-[#192B24]/30 to-[#122019]/45';
+
+  const cardGlassClass =
+    meadowMood === 'night'
+      ? 'border-white/20 bg-[#10182B]/60 text-white'
+      : meadowMood === 'golden'
+        ? 'border-white/25 bg-[#1F1713]/50 text-white'
+        : 'border-white/30 bg-[#142228]/45 text-white';
 
   return (
     <motion.div
@@ -380,14 +393,17 @@ export const MyHouseView: React.FC<MyHouseViewProps> = ({
                 {myRooms.map((room, index) => {
                   const targetMeta = LOVE_TARGET_META[room.loveTarget] || LOVE_TARGET_META.partner;
                   const theme = ROOM_THEMES[room.themeId] || ROOM_THEMES['cream-wood'];
-                  return (
+                  const cardGlassClass =
+    meadowMood === 'night'
+      ? 'border-white/20 bg-[#10182B]/60 text-white'
+      : meadowMood === 'golden'
+        ? 'border-white/25 bg-[#1F1713]/50 text-white'
+        : 'border-white/30 bg-[#142228]/45 text-white';
+
+  return (
                     <article
                       key={room.id}
-                      className={`group flex flex-col overflow-hidden rounded-[24px] border shadow-[0_18px_42px_-16px_rgba(12,18,24,0.45)] backdrop-blur-xl transition duration-300 hover:-translate-y-1 ${
-                        isNight
-                          ? 'border-white/20 bg-[#151F36]/75 text-[#F4F7FF]'
-                          : 'border-white/50 bg-[#FFFDF9]/85 text-[#3A2E28]'
-                      }`}
+                      className={`group flex flex-col overflow-hidden rounded-[24px] border shadow-[0_18px_42px_-16px_rgba(12,18,24,0.45)] backdrop-blur-xl transition duration-300 hover:-translate-y-1 hover:border-white/40 ${cardGlassClass}`}
                     >
                       {/* Full-bleed 3D room preview */}
                       <div
@@ -400,7 +416,7 @@ export const MyHouseView: React.FC<MyHouseViewProps> = ({
                             src={room.coverUrl}
                             alt={`${room.name} 预览图`}
                             loading="lazy"
-                            crossOrigin="anonymous"
+                            crossOrigin={OSS_IMG_CORS}
                             onError={() =>
                               setFailedCovers((prev) => ({ ...prev, [room.id]: room.coverUrl || '' }))
                             }
@@ -452,37 +468,25 @@ export const MyHouseView: React.FC<MyHouseViewProps> = ({
                         <div>
                           <h3
                             onClick={() => onOpenRoom(room.id)}
-                            className={`cursor-pointer font-serif text-lg font-bold transition group-hover:text-[#D97B66] ${
-                              isNight ? 'text-white' : 'text-[#3A2E28]'
-                            }`}
+                            className="cursor-pointer font-serif text-lg font-bold text-white transition group-hover:text-[#F6B098]"
                           >
                             {room.name}
                           </h3>
                           {room.subtitle && (
-                            <p
-                              className={`mt-1 line-clamp-2 text-xs leading-5 ${
-                                isNight ? 'text-[#B8C6E4]' : 'text-[#6A5A50]'
-                              }`}
-                            >
+                            <p className="mt-1 line-clamp-2 text-xs leading-5 text-white/75">
                               {room.subtitle}
                             </p>
                           )}
                         </div>
 
-                        <div
-                          className={`mt-3.5 flex flex-wrap items-center justify-between gap-y-2 border-t pt-3 ${
-                            isNight ? 'border-white/15' : 'border-black/10'
-                          }`}
-                        >
+                        <div className="mt-3.5 flex flex-wrap items-center justify-between gap-y-2 border-t border-white/15 pt-3">
                           <div className="flex items-center gap-1.5">
                             <button
                               onClick={() => void onTogglePublic(room)}
                               className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-medium transition ${
                                 room.isPublic
-                                  ? 'bg-emerald-500/15 text-emerald-600'
-                                  : isNight
-                                    ? 'bg-white/10 text-[#B8C6E4]'
-                                    : 'bg-black/5 text-[#6C584C]'
+                                  ? 'bg-emerald-400/20 text-emerald-200 hover:bg-emerald-400/30'
+                                  : 'bg-white/15 text-white/80 hover:bg-white/25'
                               }`}
                               title="切换公开/私密"
                             >
@@ -499,25 +503,17 @@ export const MyHouseView: React.FC<MyHouseViewProps> = ({
 
                             <button
                               onClick={() => onShareRoom(room)}
-                              className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-medium transition ${
-                                isNight
-                                  ? 'bg-white/10 text-[#D4E0FA] hover:bg-white/20'
-                                  : 'bg-black/5 text-[#5D4C42] hover:bg-black/10'
-                              }`}
+                              className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-white/15 px-2.5 py-1 text-[11px] font-medium text-white/95 transition hover:bg-white/25"
                               title="生成分享链接、二维码与通关奖励"
                             >
-                              <Share2 className="h-3 w-3 text-[#D97B66]" /> 分享
+                              <Share2 className="h-3 w-3 text-[#F4A088]" /> 分享
                             </button>
                           </div>
 
                           <div className="flex items-center gap-1">
                             <button
                               onClick={() => onEditRoom(room)}
-                              className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-medium transition ${
-                                isNight
-                                  ? 'bg-white/10 text-[#D4E0FA] hover:bg-white/20'
-                                  : 'bg-black/5 text-[#5D4C42] hover:bg-black/10'
-                              }`}
+                              className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-white/15 px-2.5 py-1 text-[11px] font-medium text-white/95 transition hover:bg-white/25"
                               title="编辑房间信息"
                             >
                               <SlidersHorizontal className="h-3 w-3" /> 房间设置
@@ -535,7 +531,7 @@ export const MyHouseView: React.FC<MyHouseViewProps> = ({
                                     onConfirm: () => onDeleteRoom(room.id),
                                   })
                                 }
-                                className="rounded-lg p-1.5 text-rose-500 transition hover:bg-rose-500/15 hover:text-rose-600"
+                                className="rounded-lg p-1.5 text-rose-300 transition hover:bg-rose-500/25 hover:text-rose-200"
                                 title="删除房间"
                                 aria-label={`删除房间 ${room.name}`}
                               >
@@ -587,14 +583,17 @@ export const MyHouseView: React.FC<MyHouseViewProps> = ({
                 <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 md:grid-cols-6">
                   {myAssets.map((asset) => {
                     const meta = LOVE_TARGET_META[asset.loveTarget] || LOVE_TARGET_META.partner;
-                    return (
+                    const cardGlassClass =
+    meadowMood === 'night'
+      ? 'border-white/20 bg-[#10182B]/60 text-white'
+      : meadowMood === 'golden'
+        ? 'border-white/25 bg-[#1F1713]/50 text-white'
+        : 'border-white/30 bg-[#142228]/45 text-white';
+
+  return (
                       <div
                         key={asset.id}
-                        className={`group relative flex flex-col items-center rounded-2xl border p-3 text-center shadow-sm backdrop-blur-xl ${
-                          isNight
-                            ? 'border-white/20 bg-[#151F36]/75 text-[#F4F7FF]'
-                            : 'border-white/50 bg-[#FFFDF9]/85 text-[#3A2E28]'
-                        }`}
+                        className={`group relative flex flex-col items-center rounded-2xl border p-3 text-center shadow-sm backdrop-blur-xl transition hover:border-white/40 ${cardGlassClass}`}
                       >
                         <button
                           onClick={() =>
@@ -607,28 +606,24 @@ export const MyHouseView: React.FC<MyHouseViewProps> = ({
                               onConfirm: () => onDeleteAsset(asset.id),
                             })
                           }
-                          className="absolute right-2 top-2 rounded-full bg-rose-500/15 p-1.5 text-rose-500 opacity-90 transition hover:bg-rose-600 hover:text-white sm:opacity-0 sm:group-hover:opacity-100"
+                          className="absolute right-2 top-2 rounded-full bg-rose-500/25 p-1.5 text-rose-200 opacity-90 transition hover:bg-rose-600 hover:text-white sm:opacity-0 sm:group-hover:opacity-100"
                           title="删除素材"
                           aria-label={`删除素材 ${asset.title}`}
                         >
                           <Trash2 className="h-3 w-3" />
                         </button>
-                        <div className="flex h-20 w-full items-center justify-center">
+                        <div className="flex h-20 w-full items-center justify-center rounded-xl bg-white/10 p-1.5">
                           <img
                             src={asset.imageUrl}
                             alt={asset.title}
-                            crossOrigin="anonymous"
-                            className="max-h-20 max-w-full object-contain drop-shadow-sm"
+                            crossOrigin={OSS_IMG_CORS}
+                            className="max-h-16 max-w-full object-contain drop-shadow-sm"
                           />
                         </div>
-                        <div className="mt-2 w-full truncate text-xs font-semibold">
+                        <div className="mt-2 w-full truncate text-xs font-semibold text-white">
                           {asset.title}
                         </div>
-                        <div
-                          className={`mt-0.5 text-[10px] ${
-                            isNight ? 'text-[#9BAAD0]' : 'text-[#827065]'
-                          }`}
-                        >
+                        <div className="mt-0.5 text-[10px] text-white/70">
                           {meta.emoji} {meta.label}
                         </div>
                       </div>

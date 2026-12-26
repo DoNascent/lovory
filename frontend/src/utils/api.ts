@@ -23,6 +23,18 @@ import {
   DEMO_STICKER_TICKET,
 } from './demoStickers';
 
+/**
+ * Production (aw.rcc320.com) allows CORS on Aliyun OSS, so setting crossOrigin="anonymous"
+ * prevents Canvas tainting & CORS cache collisions. On localhost dev (where OSS CORS only
+ * whitelists aw.rcc320.com), omitting crossOrigin lets <img> load OSS URLs cleanly.
+ */
+export const OSS_IMG_CORS: 'anonymous' | undefined =
+  typeof window !== 'undefined' &&
+  window.location.hostname !== 'localhost' &&
+  window.location.hostname !== '127.0.0.1'
+    ? 'anonymous'
+    : undefined;
+
 const TOKEN_KEY = 'lovory_auth_token_v1';
 
 const DEMO_ASSET_MAP: Record<string, string> = {

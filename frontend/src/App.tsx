@@ -53,6 +53,7 @@ import {
   fetchRoomById,
   likeRoom,
   loginAsGuest,
+  OSS_IMG_CORS,
   setAuthToken,
   updateMyNickname,
   updateRoom,
@@ -175,8 +176,16 @@ export default function App() {
   const finaleTimerRef = useRef<number | null>(null);
   const coverUploadingRef = useRef(false);
   const activeRoomIdRef = useRef(activeRoom.id);
+  const readyRoomIdRef = useRef<string | null>(null);
+  const [readyRoomId, setReadyRoomId] = useState<string | null>(null);
+  const refreshedCoversRef = useRef<Set<string>>(new Set());
   const isEditModeRef = useRef(isEditMode);
   const roomActionsRef = useRef<HTMLDivElement | null>(null);
+
+  const handleRoomReady = useCallback((roomId: string) => {
+    readyRoomIdRef.current = roomId;
+    setReadyRoomId(roomId);
+  }, []);
 
   useEffect(() => {
     activeRoomIdRef.current = activeRoom.id;
@@ -256,6 +265,8 @@ export default function App() {
       setThemeDrawerOpen(false);
       setItemsDrawerOpen(false);
       if (nextView !== 'room') {
+        readyRoomIdRef.current = null;
+        setReadyRoomId(null);
         const url = new URL(window.location.href);
         if (url.searchParams.has('room') || url.searchParams.has('share')) {
           url.searchParams.delete('room');
@@ -369,6 +380,8 @@ export default function App() {
       }
       try {
         const full = await fetchRoomById(roomId, shareToken);
+        readyRoomIdRef.current = null;
+        setReadyRoomId(null);
         setActiveRoom(full);
         setActiveShareToken(shareToken || null);
         setSelectedItemId(null);
@@ -635,17 +648,20 @@ export default function App() {
   };
 
   // Silently captures the live 3D room WebGL view (640x400 WebP ~30KB) and syncs it to OSS as real room cover
+  // Strictly gated behind readyRoomIdRef so we NEVER capture before room shell + furniture + keepsakes finish rendering!
   const syncRoomCoverNow = useCallback(
     async (roomId: string) => {
       if (coverUploadingRef.current) return;
       if (activeRoomIdRef.current !== roomId) return;
+      if (readyRoomIdRef.current !== roomId) return;
       coverUploadingRef.current = true;
       try {
         const blob = await captureRoomCoverBlob();
-        if (!blob || activeRoomIdRef.current !== roomId) return;
+        if (!blob || activeRoomIdRef.current !== roomId || readyRoomIdRef.current !== roomId) return;
         const { objectKey } = await uploadBlobToOss(blob, 'cover');
         if (activeRoomIdRef.current !== roomId) return;
         const updated = await updateRoom(roomId, { coverKey: objectKey });
+        refreshedCoversRef.current.add(roomId);
         setActiveRoom((cur) => (cur.id === roomId ? { ...cur, coverKey: updated.coverKey, coverUrl: updated.coverUrl } : cur));
         setMyRooms((prev) =>
           prev.map((r) => (r.id === roomId ? { ...r, coverUrl: updated.coverUrl } : r)),
@@ -672,15 +688,17 @@ export default function App() {
     [syncRoomCoverNow],
   );
 
-  // Auto-generate initial real 3D cover the first time an owner opens a room that has no cover yet
+  // Auto-capture real 3D cover ONLY after the 3D room shell + furniture + keepsakes have fully rendered.
+  // Also refreshes once per session on owner visit so any previously incomplete cover heals automatically.
   useEffect(() => {
     if (view !== 'room' || !canEdit || isEditMode || cameraMode !== 'global') return;
-    if (activeRoom.coverUrl) return;
+    if (readyRoomId !== activeRoom.id) return;
+    if (activeRoom.coverUrl && refreshedCoversRef.current.has(activeRoom.id)) return;
     const t = window.setTimeout(() => {
       void syncRoomCoverNow(activeRoom.id);
-    }, 2800);
+    }, 350);
     return () => window.clearTimeout(t);
-  }, [view, canEdit, isEditMode, cameraMode, activeRoom.id, activeRoom.coverUrl, syncRoomCoverNow]);
+  }, [view, canEdit, isEditMode, cameraMode, readyRoomId, activeRoom.id, activeRoom.coverUrl, syncRoomCoverNow]);
 
   const handleCreateRoom = async (payload: {
     name: string;
@@ -690,6 +708,8 @@ export default function App() {
     isPublic: boolean;
   }) => {
     const created = await createRoom(payload);
+    readyRoomIdRef.current = null;
+    setReadyRoomId(null);
     setActiveRoom(created);
     setSelectedItemId(null);
     setSelectedFurnitureId(null);
@@ -1212,6 +1232,7 @@ export default function App() {
                 }
               }}
               onSurfacePlace={handleSurfacePlace}
+              onRoomReady={handleRoomReady}
             />
           </Suspense>
 
@@ -1503,7 +1524,7 @@ export default function App() {
                                   <img
                                     src={item.imageUrl}
                                     alt={item.title}
-                                    crossOrigin="anonymous"
+                                    crossOrigin={OSS_IMG_CORS}
                                     className="h-10 w-10 shrink-0 rounded-lg bg-white/70 object-contain p-0.5"
                                   />
                                   <div className="min-w-0 flex-1">

@@ -44,6 +44,7 @@ interface RoomSceneProps {
   onFurnitureInteract?: (type: FurnitureInteractionType) => void;
   onDoorplateClick?: () => void;
   onSurfacePlace?: (zone: SurfaceZone, localPos: [number, number, number]) => void;
+  onRoomReady?: (roomId: string) => void;
 }
 
 function applyThemeAndTintToObject(
@@ -917,34 +918,50 @@ const MobileWalkJoystick: React.FC<{
   );
 };
 
-const SceneLoadingCurtain: React.FC<{ isDark: boolean }> = ({ isDark }) => {
+const SceneLoadingCurtain: React.FC<{ isDark: boolean; structureReady: boolean }> = ({
+  isDark,
+  structureReady,
+}) => {
   const { active, progress } = useProgress();
-  if (!active && progress >= 100) return null;
+  const stillLoading = !structureReady || active;
+  if (!stillLoading) return null;
 
   return (
     <div
-      className={`pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center transition-opacity duration-500 ${
-        active ? 'opacity-100' : 'opacity-0'
-      }`}
+      className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center transition-opacity duration-300"
       style={{
-        background: isDark ? 'rgba(26, 20, 30, 0.85)' : 'rgba(248, 240, 229, 0.86)',
+        background: isDark ? 'rgba(26, 20, 30, 0.88)' : 'rgba(248, 240, 229, 0.90)',
         backdropFilter: 'blur(8px)',
       }}
     >
       <div className="flex flex-col items-center gap-3">
         <div className="h-10 w-10 animate-spin rounded-full border-2 border-[#D97B66]/25 border-t-[#D97B66]" />
         <p className={`font-serif text-sm font-semibold ${isDark ? 'text-[#F8EFE6]' : 'text-[#3A2E28]'}`}>
-          正在推开爱物集屋的门… {Math.round(progress)}%
+          正在布置 3D 小屋… {structureReady ? 100 : Math.min(99, Math.max(8, Math.round(progress)))}%
         </p>
         <div className="h-1.5 w-44 overflow-hidden rounded-full bg-[#D97B66]/20">
           <div
             className="h-full rounded-full bg-[#D97B66] transition-all duration-200"
-            style={{ width: `${Math.max(10, Math.round(progress))}%` }}
+            style={{ width: `${structureReady ? 100 : Math.max(12, Math.round(progress))}%` }}
           />
         </div>
       </div>
     </div>
   );
+};
+
+/**
+ * Mounted inside the exact <Suspense> boundary alongside RoomShellModel and all ModularFurniturePieces.
+ * Its useEffect ONLY executes once the entire room shell + every piece of furniture have resolved and mounted!
+ */
+const RoomStructureReadyBeacon: React.FC<{ roomId: string; onReady: (roomId: string) => void }> = ({
+  roomId,
+  onReady,
+}) => {
+  useEffect(() => {
+    onReady(roomId);
+  }, [roomId, onReady]);
+  return null;
 };
 
 export const RoomScene: React.FC<RoomSceneProps> = ({
@@ -964,11 +981,52 @@ export const RoomScene: React.FC<RoomSceneProps> = ({
   onFurnitureInteract,
   onDoorplateClick,
   onSurfacePlace,
+  onRoomReady,
 }) => {
   const furnitureList = room.furniture ?? DEFAULT_ROOM_FURNITURE;
   const joystickRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
   const walkTargetRef = useRef<THREE.Vector2 | null>(null);
   const [walkMarker, setWalkMarker] = useState<[number, number] | null>(null);
+  const [readyStructureRoomId, setReadyStructureRoomId] = useState<string | null>(null);
+  const [visibleItemsRoomId, setVisibleItemsRoomId] = useState<string | null>(null);
+
+  const structureReady = readyStructureRoomId === room.id;
+  const itemsVisible = visibleItemsRoomId === room.id;
+
+  const handleStructureReady = useCallback((id: string) => {
+    setReadyStructureRoomId(id);
+  }, []);
+
+  // Staged reveal:
+  // 1) Room shell + all furniture + doorplate finish loading first
+  // 2) Only THEN mount user-uploaded keepsakes (never spoil floating items before the room appears!)
+  useEffect(() => {
+    if (!structureReady) return;
+    const revealTimer = window.setTimeout(() => {
+      setVisibleItemsRoomId(room.id);
+    }, 120);
+    return () => window.clearTimeout(revealTimer);
+  }, [structureReady, room.id]);
+
+  // Notify parent (for accurate 3D cover capture) ONLY after room shell + furniture + keepsakes have rendered!
+  useEffect(() => {
+    if (!structureReady || !itemsVisible || !onRoomReady) return;
+    let raf1 = 0;
+    let raf2 = 0;
+    let settleTimer = 0;
+    raf1 = window.requestAnimationFrame(() => {
+      raf2 = window.requestAnimationFrame(() => {
+        settleTimer = window.setTimeout(() => {
+          onRoomReady(room.id);
+        }, 550);
+      });
+    });
+    return () => {
+      window.cancelAnimationFrame(raf1);
+      window.cancelAnimationFrame(raf2);
+      if (settleTimer) window.clearTimeout(settleTimer);
+    };
+  }, [structureReady, itemsVisible, room.id, onRoomReady]);
 
   const { isMobile, isPortrait } = useMemo(() => {
     if (typeof window === 'undefined') return { isMobile: false, isPortrait: false };
@@ -1001,7 +1059,7 @@ export const RoomScene: React.FC<RoomSceneProps> = ({
       className="relative h-full w-full select-none"
       style={{ background: theme.bgGradient }}
     >
-      <SceneLoadingCurtain isDark={theme.isDark} />
+      <SceneLoadingCurtain isDark={theme.isDark} structureReady={structureReady} />
 
       <Canvas
         id="lovory-room-canvas"
@@ -1096,18 +1154,20 @@ export const RoomScene: React.FC<RoomSceneProps> = ({
               far={4.2}
               color={theme.isDark ? '#0A070C' : '#5A3E2B'}
             />
+
+            {/* Generic 3D Wall Doorplate inside Suspense so it NEVER floats without its wall */}
+            <RoomDoorplate3D
+              name={room.name}
+              styleId={room.doorplateStyle || 'wood'}
+              canEdit={Boolean(room.isOwner)}
+              onClick={room.isOwner ? onDoorplateClick : undefined}
+            />
+
+            <RoomStructureReadyBeacon key={room.id} roomId={room.id} onReady={handleStructureReady} />
           </Suspense>
 
           {/* First-Person 4-Wall & Ceiling Enclosure (Zero void clipping when turning around!) */}
           {cameraMode === 'first-person' && <FirstPersonEnclosure theme={theme} />}
-
-          {/* Generic 3D Wall Doorplate synced with room name & style */}
-          <RoomDoorplate3D
-            name={room.name}
-            styleId={room.doorplateStyle || 'wood'}
-            canEdit={Boolean(room.isOwner)}
-            onClick={room.isOwner ? onDoorplateClick : undefined}
-          />
 
           {/* Subtle footstep ring when clicking floor to walk in First-Person mode */}
           {cameraMode === 'first-person' && walkMarker && (
@@ -1117,17 +1177,19 @@ export const RoomScene: React.FC<RoomSceneProps> = ({
             </mesh>
           )}
 
-          {/* User Uploaded Non-Destructive 2D Stickers & Acrylic Standees */}
-          {room.items.map((item) => (
-            <Sticker3D
-              key={item.id}
-              item={item}
-              furniture={furnitureList}
-              isSelected={item.id === selectedItemId && editTab === 'stickers'}
-              isEditMode={isEditMode}
-              onSelect={onSelectItem}
-            />
-          ))}
+          {/* User Uploaded Keepsakes: strictly mounted AFTER room shell + furniture are ready so visitors NEVER see floating answers first! */}
+          {structureReady &&
+            itemsVisible &&
+            room.items.map((item) => (
+              <Sticker3D
+                key={item.id}
+                item={item}
+                furniture={furnitureList}
+                isSelected={item.id === selectedItemId && editTab === 'stickers'}
+                isEditMode={isEditMode}
+                onSelect={onSelectItem}
+              />
+            ))}
 
           <Sparkles
             count={isFinaleWarm ? 72 : 36}
