@@ -103,9 +103,9 @@ cd "$RemoteRoot/releases"
 ls -1dt rel-* | tail -n +4 | xargs -r rm -rf
 "@
 
-  # Normalize to LF before piping to remote bash
-  $RemoteScriptLF = $RemoteScript -replace "`r`n", "`n"
-  $RemoteScriptLF | ssh -o ClearAllForwardings=yes $SshHost "bash -s"
+  # Normalize to LF before piping to remote bash (avoid Windows CRLF breaking last-line args)
+  $RemoteScriptLF = ($RemoteScript -replace "`r`n", "`n") -replace "`r", ""
+  $RemoteScriptLF | ssh -o ClearAllForwardings=yes $SshHost "tr -d '\r' | bash -s"
   if ($LASTEXITCODE -ne 0) { throw "Remote deploy script failed" }
 
   Write-Host "==> [6/6] 验证线上端口 127.0.0.1:$Port 健康检查..." -ForegroundColor Cyan
