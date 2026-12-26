@@ -338,7 +338,7 @@ export const DecorateDock: React.FC<DecorateDockProps> = ({
               </div>
             ) : (
               <p className={`text-[11px] ${hudSubtleText}`}>
-                💡 点击房间里任意一件家具（床、书桌、黑胶柜、绿植等）即可自由移动和旋转，或点上方家具目录添置新件。
+                💡 点击房间里任意一件家具后，按住上方的「按住拖动」按钮即可自由移动，也可在上方家具目录添置新件。
               </p>
             )}
           </div>
@@ -524,7 +524,7 @@ export const DecorateDock: React.FC<DecorateDockProps> = ({
 
                 <div className="flex items-center justify-between text-[11px]">
                   <span className={hudSubtleText}>
-                    直接点击墙面、书桌、展架或地面即可瞬移摆放
+                    按住物体上方「按住拖动」按钮可拖到墙面、桌面或地面
                   </span>
                   <button
                     onClick={() => onDeleteItem(selectedItem.id)}
@@ -536,7 +536,7 @@ export const DecorateDock: React.FC<DecorateDockProps> = ({
               </div>
             ) : (
               <p className={`text-[11px] ${hudSubtleText}`}>
-                💡 点击房间里的任意贴纸可移动、缩放和旋转；也可以直接把上方曾上传的贴纸放进这间房。
+                💡 点选房间里的任意贴纸后，按住上方的「按住拖动」按钮即可自由拖动到墙面、桌面或地面。
               </p>
             )}
           </div>

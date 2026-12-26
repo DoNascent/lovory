@@ -1101,7 +1101,7 @@ export default function App() {
     setEditTab('stickers');
     setIsEditMode(true);
     void refreshCloudLists(user);
-    notify('已放入房间！直接点击墙面、书桌、展架或地面摆放位置');
+    notify('已放入房间！按住物体上方的「按住拖动」按钮即可自由移动');
   };
 
   const handleReuseAsset = async (asset: UserAsset) => {
@@ -1484,6 +1484,8 @@ export default function App() {
                 }
               }}
               onSurfacePlace={handleSurfacePlace}
+              onDragFurniture={(id, position) => handleUpdateFurniture(id, { position })}
+              onDragEnd={flushPendingSaves}
               onRoomReady={handleRoomReady}
             />
           </Suspense>
@@ -2020,23 +2022,27 @@ export default function App() {
                 )}
               </AnimatePresence>
 
-              {/* Click-to-Place Guidance Banner when placing or adjusting a sticker in 3D room */}
+              {/* Press-and-Hold Drag Guidance Banner when furniture or sticker is selected in Edit Mode */}
               <AnimatePresence>
-                {isEditMode && canEdit && editTab === 'stickers' && selectedItem && (
-                  <motion.div
-                    initial={{ opacity: 0, y: -10 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: -10 }}
-                    className="pointer-events-none fixed inset-x-0 top-[4.8rem] z-20 flex justify-center px-4 sm:top-20"
-                  >
-                    <div className="inline-flex items-center gap-2 rounded-full border border-white/25 bg-[#2A201B]/80 px-4 py-2 text-xs font-medium text-[#FFF8EE] shadow-paper backdrop-blur-md">
-                      <Sparkles className="h-3.5 w-3.5 shrink-0 text-[#F4A088]" />
-                      <span>
-                        直接点击房间里的墙面、书桌、展架或地面放下「{selectedItem.title}」，下方可微调大小与角度
-                      </span>
-                    </div>
-                  </motion.div>
-                )}
+                {isEditMode &&
+                  canEdit &&
+                  !toastMsg &&
+                  ((editTab === 'stickers' && selectedItem) ||
+                    (editTab === 'furniture' && selectedFurniture)) && (
+                    <motion.div
+                      initial={{ opacity: 0, y: -10 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: -10 }}
+                      className="pointer-events-none fixed inset-x-0 top-[4.8rem] z-20 flex justify-center px-4 sm:top-20"
+                    >
+                      <div className="inline-flex items-center gap-2 rounded-full border border-white/25 bg-[#2A201B]/80 px-4 py-2 text-xs font-medium text-[#FFF8EE] shadow-paper backdrop-blur-md">
+                        <Sparkles className="h-3.5 w-3.5 shrink-0 text-[#F4A088]" />
+                        <span>
+                          按住物体上方的「按住拖动」按钮即可自由移动，下方可微调旋转与大小
+                        </span>
+                      </div>
+                    </motion.div>
+                  )}
               </AnimatePresence>
 
               {/* Vinyl Record Player Panel (点黑胶柜 / 右上唱片机按钮打开) */}

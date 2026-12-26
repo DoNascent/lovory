@@ -96,12 +96,162 @@ function findAlphaBounds(ctx: CanvasRenderingContext2D, w: number, h: number) {
   };
 }
 
+function drawRoundRect(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number,
+) {
+  const radius = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + radius, y);
+  ctx.lineTo(x + w - radius, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + radius);
+  ctx.lineTo(x + w, y + h - radius);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - radius, y + h);
+  ctx.lineTo(x + radius, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - radius);
+  ctx.lineTo(x, y + radius);
+  ctx.quadraticCurveTo(x, y, x + radius, y);
+  ctx.closePath();
+}
+
+/**
+ * Cleans faint semi-transparent background dust left by AI segmentation on web/studio
+ * white-background images (alpha = 2..40), preventing the sticker outline from amplifying
+ * invisible noise specks into white circular bubble/lace artifacts.
+ */
+function cleanCutoutAlpha(ctx: CanvasRenderingContext2D, w: number, h: number): void {
+  const imgData = ctx.getImageData(0, 0, w, h);
+  const data = imgData.data;
+  const total = w * h;
+
+  // Step 1: Suppress faint background noise (<72) and smoothly anti-alias true edges (72..190)
+  const fg = new Uint8Array(total);
+  for (let i = 0; i < total; i++) {
+    const a = data[i * 4 + 3];
+    if (a < 72) {
+      data[i * 4 + 3] = 0;
+    } else if (a < 190) {
+      const remapped = Math.round(((a - 72) / (190 - 72)) * 255);
+      data[i * 4 + 3] = remapped;
+      if (remapped >= 128) fg[i] = 1;
+    } else {
+      data[i * 4 + 3] = 255;
+      fg[i] = 1;
+    }
+  }
+
+  // Step 2: Connected-component island filter (removes isolated stray specks/blotches)
+  const labels = new Int32Array(total);
+  const compSizes: number[] = [0]; // 1-indexed component sizes
+  const queue = new Int32Array(total);
+  let nextLabel = 0;
+  let maxArea = 0;
+
+  for (let i = 0; i < total; i++) {
+    if (fg[i] === 0 || labels[i] !== 0) continue;
+    nextLabel += 1;
+    let head = 0;
+    let tail = 0;
+    queue[tail++] = i;
+    labels[i] = nextLabel;
+
+    while (head < tail) {
+      const cur = queue[head++];
+      const x = cur % w;
+      const y = (cur - x) / w;
+
+      if (x > 0) {
+        const n = cur - 1;
+        if (fg[n] && labels[n] === 0) {
+          labels[n] = nextLabel;
+          queue[tail++] = n;
+        }
+      }
+      if (x + 1 < w) {
+        const n = cur + 1;
+        if (fg[n] && labels[n] === 0) {
+          labels[n] = nextLabel;
+          queue[tail++] = n;
+        }
+      }
+      if (y > 0) {
+        const n = cur - w;
+        if (fg[n] && labels[n] === 0) {
+          labels[n] = nextLabel;
+          queue[tail++] = n;
+        }
+      }
+      if (y + 1 < h) {
+        const n = cur + w;
+        if (fg[n] && labels[n] === 0) {
+          labels[n] = nextLabel;
+          queue[tail++] = n;
+        }
+      }
+    }
+
+    compSizes.push(tail);
+    if (tail > maxArea) maxArea = tail;
+  }
+
+  // Keep main subject and any meaningful detached parts (>= 1.2% of main area), erase stray specks
+  if (maxArea > 0) {
+    const minKeepArea = Math.max(48, Math.round(maxArea * 0.012));
+    const keepMask = new Uint8Array(total);
+    for (let i = 0; i < total; i++) {
+      const lbl = labels[i];
+      if (lbl > 0 && compSizes[lbl] >= minKeepArea) {
+        keepMask[i] = 1;
+      }
+    }
+
+    // Dilate keepMask by 2px so soft anti-aliased edge pixels touching kept subjects stay smooth
+    const dilated = new Uint8Array(total);
+    for (let y = 0; y < h; y++) {
+      const yMin = Math.max(0, y - 2);
+      const yMax = Math.min(h - 1, y + 2);
+      for (let x = 0; x < w; x++) {
+        if (!keepMask[y * w + x]) continue;
+        const xMin = Math.max(0, x - 2);
+        const xMax = Math.min(w - 1, x + 2);
+        for (let ny = yMin; ny <= yMax; ny++) {
+          const row = ny * w;
+          for (let nx = xMin; nx <= xMax; nx++) {
+            dilated[row + nx] = 1;
+          }
+        }
+      }
+    }
+
+    for (let i = 0; i < total; i++) {
+      if (!dilated[i]) {
+        data[i * 4 + 3] = 0;
+      }
+    }
+  }
+
+  ctx.putImageData(imgData, 0, 0);
+}
+
 function createSilhouetteCanvas(source: HTMLCanvasElement, color: string): HTMLCanvasElement {
   const c = document.createElement('canvas');
   c.width = source.width;
   c.height = source.height;
   const ctx = c.getContext('2d')!;
   ctx.drawImage(source, 0, 0);
+
+  // Hard-threshold alpha before stamping border color so semi-transparent dust NEVER creates circular ring artifacts
+  const imgData = ctx.getImageData(0, 0, c.width, c.height);
+  const data = imgData.data;
+  for (let i = 3; i < data.length; i += 4) {
+    data[i] = data[i] >= 135 ? 255 : 0;
+  }
+  ctx.putImageData(imgData, 0, 0);
+
   ctx.globalCompositeOperation = 'source-in';
   ctx.fillStyle = color;
   ctx.fillRect(0, 0, c.width, c.height);
@@ -338,6 +488,10 @@ export async function processPhotoToSticker(
   const rawCtx = rawCanvas.getContext('2d')!;
   rawCtx.drawImage(img, 0, 0);
 
+  if (cutoutApplied) {
+    cleanCutoutAlpha(rawCtx, img.width, img.height);
+  }
+
   const bounds = cutoutApplied
     ? findAlphaBounds(rawCtx, img.width, img.height)
     : { x: 0, y: 0, width: img.width, height: img.height };
@@ -374,15 +528,13 @@ export async function processPhotoToSticker(
     ctx.shadowBlur = 20;
     ctx.shadowOffsetY = 8;
     ctx.fillStyle = '#FFFDF9';
-    ctx.beginPath();
-    ctx.roundRect(shadowPad, shadowPad, cardW, cardH, 12);
+    drawRoundRect(ctx, shadowPad, shadowPad, cardW, cardH, 12);
     ctx.fill();
     ctx.restore();
 
     ctx.strokeStyle = 'rgba(180, 156, 134, 0.25)';
     ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.roundRect(shadowPad, shadowPad, cardW, cardH, 12);
+    drawRoundRect(ctx, shadowPad, shadowPad, cardW, cardH, 12);
     ctx.stroke();
 
     applyWarmHarmony(ctx, subjectCanvas, shadowPad + framePad, shadowPad + framePad, warmth);

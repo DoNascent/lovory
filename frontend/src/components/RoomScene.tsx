@@ -2,11 +2,13 @@ import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } fr
 import { Canvas, ThreeEvent, useFrame, useThree } from '@react-three/fiber';
 import {
   ContactShadows,
+  Html,
   OrbitControls,
   Sparkles,
   useGLTF,
   useProgress,
 } from '@react-three/drei';
+import { Move } from 'lucide-react';
 import * as THREE from 'three';
 import {
   CameraMode,
@@ -24,7 +26,7 @@ import {
   FURNITURE_BY_ID,
   getModelUrl,
 } from '../data/furnitureCatalog';
-import { Sticker3D } from './Sticker3D';
+import { computeItemWorldTransform, Sticker3D } from './Sticker3D';
 
 export type FurnitureInteractionType = 'lamp' | 'vinyl' | 'bowl';
 
@@ -47,6 +49,8 @@ interface RoomSceneProps {
   onFurnitureInteract?: (type: FurnitureInteractionType) => void;
   onDoorplateClick?: () => void;
   onSurfacePlace?: (zone: SurfaceZone, localPos: [number, number, number]) => void;
+  onDragFurniture?: (id: string, position: [number, number, number]) => void;
+  onDragEnd?: () => void;
   onRoomReady?: (roomId: string) => void;
 }
 
@@ -615,6 +619,7 @@ const ModularFurniturePiece: React.FC<{
 
   return (
     <group
+      userData={{ furnitureId: instance.id, catalogId: instance.catalogId }}
       position={instance.position}
       rotation={[0, instance.rotation, 0]}
       scale={instance.scale}
@@ -680,9 +685,10 @@ const RoomCameraRig: React.FC<{
   cameraMode: CameraMode;
   isPortrait: boolean;
   autoRotate: boolean;
+  dragLocked?: boolean;
   joystickRef: React.MutableRefObject<{ x: number; y: number }>;
   walkTargetRef: React.MutableRefObject<THREE.Vector2 | null>;
-}> = ({ cameraMode, isPortrait, autoRotate, joystickRef, walkTargetRef }) => {
+}> = ({ cameraMode, isPortrait, autoRotate, dragLocked = false, joystickRef, walkTargetRef }) => {
   const { camera, gl } = useThree();
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const orbitRef = useRef<any>(null);
@@ -897,7 +903,7 @@ const RoomCameraRig: React.FC<{
     <OrbitControls
       ref={orbitRef}
       makeDefault
-      enabled={cameraMode === 'global'}
+      enabled={cameraMode === 'global' && !dragLocked}
       enableDamping
       dampingFactor={0.07}
       enablePan={false}
@@ -1140,6 +1146,192 @@ const AtmosphereLights: React.FC<{
   );
 };
 
+type ActiveDragTarget =
+  | { kind: 'furniture'; id: string }
+  | { kind: 'sticker'; id: string };
+
+const FLOOR_DRAG_PLANE = new THREE.Plane(new THREE.Vector3(0, 1, 0), 1.05); // world y = -1.05
+const BACK_WALL_DRAG_PLANE = new THREE.Plane(new THREE.Vector3(0, 0, 1), 2.28); // world z = -2.28
+const LEFT_WALL_DRAG_PLANE = new THREE.Plane(new THREE.Vector3(1, 0, 0), 2.14); // world x = -2.14
+
+function getFurnitureHandleOffsetY(catalogId: string): number {
+  switch (catalogId) {
+    case 'furn_rug':
+    case 'furn_pet_bowl':
+      return 0.45;
+    case 'furn_pouf':
+      return 0.65;
+    case 'furn_bed':
+      return 1.05;
+    case 'furn_shelf':
+    case 'furn_corkboard':
+      return 0.55;
+    default:
+      return 1.25;
+  }
+}
+
+/**
+ * Raycasts pointer movement smoothly while the user holds the 3D "按住拖动" pill handle,
+ * sliding furniture along the floor/wall or snapping stickers across walls, desk, shelf & floor.
+ */
+const DragRaycastController: React.FC<{
+  dragTarget: ActiveDragTarget | null;
+  furnitureList: FurnitureInstance[];
+  interactiveGroupRef: React.RefObject<THREE.Group | null>;
+  onDragFurniture?: (id: string, position: [number, number, number]) => void;
+  onSurfacePlace?: (zone: SurfaceZone, localPos: [number, number, number]) => void;
+  onEndDrag: () => void;
+}> = ({
+  dragTarget,
+  furnitureList,
+  interactiveGroupRef,
+  onDragFurniture,
+  onSurfacePlace,
+  onEndDrag,
+}) => {
+  const { camera, gl } = useThree();
+  const furnitureRef = useRef(furnitureList);
+  furnitureRef.current = furnitureList;
+  const onDragFurnRef = useRef(onDragFurniture);
+  onDragFurnRef.current = onDragFurniture;
+  const onSurfaceRef = useRef(onSurfacePlace);
+  onSurfaceRef.current = onSurfacePlace;
+  const onEndRef = useRef(onEndDrag);
+  onEndRef.current = onEndDrag;
+
+  useEffect(() => {
+    if (!dragTarget) return;
+    const raycaster = new THREE.Raycaster();
+    const ndc = new THREE.Vector2();
+    const hitPoint = new THREE.Vector3();
+
+    const updateFromClient = (clientX: number, clientY: number) => {
+      const rect = gl.domElement.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      ndc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+      ndc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(ndc, camera);
+
+      if (dragTarget.kind === 'furniture') {
+        const furn = furnitureRef.current.find((f) => f.id === dragTarget.id);
+        if (!furn || !onDragFurnRef.current) return;
+        const cat = FURNITURE_BY_ID[furn.catalogId];
+        if (cat?.category === 'wall') {
+          const isLeftWall = furn.catalogId === 'furn_shelf' || Math.abs(furn.position[0] + 2.14) < 0.25;
+          if (isLeftWall) {
+            if (raycaster.ray.intersectPlane(LEFT_WALL_DRAG_PLANE, hitPoint)) {
+              onDragFurnRef.current(furn.id, [
+                furn.position[0],
+                THREE.MathUtils.clamp(hitPoint.y + 1.05, 1.1, 2.55),
+                THREE.MathUtils.clamp(hitPoint.z, -1.65, 1.65),
+              ]);
+            }
+          } else if (raycaster.ray.intersectPlane(BACK_WALL_DRAG_PLANE, hitPoint)) {
+            onDragFurnRef.current(furn.id, [
+              THREE.MathUtils.clamp(hitPoint.x, -1.9, 1.9),
+              THREE.MathUtils.clamp(hitPoint.y + 1.05, 1.1, 2.55),
+              furn.position[2],
+            ]);
+          }
+        } else if (raycaster.ray.intersectPlane(FLOOR_DRAG_PLANE, hitPoint)) {
+          onDragFurnRef.current(furn.id, [
+            THREE.MathUtils.clamp(hitPoint.x, -2.1, 2.1),
+            0,
+            THREE.MathUtils.clamp(hitPoint.z, -2.0, 2.0),
+          ]);
+        }
+        return;
+      }
+
+      // Sticker dragging: raycast directly against room walls, floor, desk, shelf, corkboard, rug
+      if (dragTarget.kind === 'sticker' && interactiveGroupRef.current && onSurfaceRef.current) {
+        const hits = raycaster.intersectObjects(interactiveGroupRef.current.children, true);
+        for (const h of hits) {
+          if (!h.object.visible) continue;
+          const p = h.point;
+          const localY = p.y + 1.05;
+          const hitName = h.object.name || '';
+
+          // Walk up ancestor chain to check if hit belongs to a modular furniture piece
+          let cur: THREE.Object3D | null = h.object;
+          let hitCatalogId = '';
+          let hitFurnId = '';
+          while (cur && cur !== interactiveGroupRef.current) {
+            if (cur.userData?.catalogId) {
+              hitCatalogId = String(cur.userData.catalogId);
+              hitFurnId = String(cur.userData.furnitureId || '');
+              break;
+            }
+            cur = cur.parent;
+          }
+
+          if (hitCatalogId === 'furn_desk') {
+            const desk = furnitureRef.current.find((f) => f.id === hitFurnId || f.catalogId === 'furn_desk');
+            if (desk) {
+              const dx = p.x - desk.position[0];
+              const dz = p.z - desk.position[2];
+              const cosR = Math.cos(desk.rotation);
+              const sinR = Math.sin(desk.rotation);
+              const s = desk.scale || 1;
+              const localX = (dx * cosR - dz * sinR) / s;
+              const localZ = (dx * sinR + dz * cosR) / s;
+              onSurfaceRef.current('desk', [localX / 0.34, 0, localZ / 0.72]);
+              return;
+            }
+          }
+          if (hitCatalogId === 'furn_shelf') {
+            const shelf = furnitureRef.current.find((f) => f.id === hitFurnId || f.catalogId === 'furn_shelf');
+            if (shelf) {
+              const dx = p.x - shelf.position[0];
+              const dz = p.z - shelf.position[2];
+              const cosR = Math.cos(shelf.rotation);
+              const sinR = Math.sin(shelf.rotation);
+              const s = shelf.scale || 1;
+              const localZ = (dx * sinR + dz * cosR) / s;
+              onSurfaceRef.current('shelf', [localZ / 0.65, 0, 0]);
+              return;
+            }
+          }
+          if (hitCatalogId === 'furn_corkboard' || hitName.startsWith('Wall_Back')) {
+            onSurfaceRef.current('back-wall', [p.x, localY, 0]);
+            return;
+          }
+          if (hitName.startsWith('Wall_Left') || hitName.startsWith('Left_Wainscot')) {
+            onSurfaceRef.current('left-wall', [p.z, localY, 0]);
+            return;
+          }
+          if (hitCatalogId === 'furn_rug' || hitName.startsWith('Floor_Plank') || hitCatalogId) {
+            onSurfaceRef.current('floor', [(p.x - 0.35) / 1.15, 0, (p.z - 0.55) / 1.1]);
+            return;
+          }
+        }
+      }
+    };
+
+    const onPointerMove = (e: PointerEvent) => {
+      e.preventDefault();
+      updateFromClient(e.clientX, e.clientY);
+    };
+    const onPointerUp = () => {
+      onEndRef.current();
+    };
+
+    document.body.style.cursor = 'grabbing';
+    window.addEventListener('pointermove', onPointerMove, { passive: false });
+    window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('pointercancel', onPointerUp);
+    return () => {
+      document.body.style.cursor = 'auto';
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('pointercancel', onPointerUp);
+    };
+  }, [dragTarget, camera, gl, interactiveGroupRef]);
+
+  return null;
+};
+
 export const RoomScene: React.FC<RoomSceneProps> = ({
   room,
   theme,
@@ -1158,14 +1350,54 @@ export const RoomScene: React.FC<RoomSceneProps> = ({
   onFurnitureInteract,
   onDoorplateClick,
   onSurfacePlace,
+  onDragFurniture,
+  onDragEnd,
   onRoomReady,
 }) => {
   const furnitureList = room.furniture ?? DEFAULT_ROOM_FURNITURE;
   const joystickRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
   const walkTargetRef = useRef<THREE.Vector2 | null>(null);
+  const interactiveGroupRef = useRef<THREE.Group | null>(null);
   const [walkMarker, setWalkMarker] = useState<[number, number] | null>(null);
+  const [dragTarget, setDragTarget] = useState<ActiveDragTarget | null>(null);
   const [readyStructureRoomId, setReadyStructureRoomId] = useState<string | null>(null);
   const [visibleItemsRoomId, setVisibleItemsRoomId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!isEditMode) setDragTarget(null);
+  }, [isEditMode, editTab, room.id]);
+
+  const activeDragHandle = useMemo(() => {
+    if (!isEditMode || cameraMode !== 'global') return null;
+    if (editTab === 'furniture' && selectedFurnitureId) {
+      const furn = furnitureList.find((f) => f.id === selectedFurnitureId);
+      if (!furn) return null;
+      const offsetY = getFurnitureHandleOffsetY(furn.catalogId) * (furn.scale || 1);
+      return {
+        target: { kind: 'furniture' as const, id: furn.id },
+        position: [furn.position[0], furn.position[1] + offsetY, furn.position[2]] as [number, number, number],
+      };
+    }
+    if (editTab === 'stickers' && selectedItemId) {
+      const item = room.items.find((it) => it.id === selectedItemId);
+      if (!item) return null;
+      const baseHeight = item.zone === 'shelf' ? 0.68 : item.zone === 'floor' ? 1.05 : 0.86;
+      const h = baseHeight * item.scale;
+      const ratio = Math.max(0.35, Math.min(2.6, item.aspectRatio || 1));
+      const w = h * ratio;
+      const tf = computeItemWorldTransform(item.zone, item.position, item.rotation, w, h, furnitureList);
+      return {
+        target: { kind: 'sticker' as const, id: item.id },
+        position: [tf.position[0], tf.position[1] + h / 2 + 0.24, tf.position[2]] as [number, number, number],
+      };
+    }
+    return null;
+  }, [isEditMode, cameraMode, editTab, selectedFurnitureId, selectedItemId, furnitureList, room.items]);
+
+  const handleEndDrag = useCallback(() => {
+    setDragTarget(null);
+    onDragEnd?.();
+  }, [onDragEnd]);
 
   const structureReady = readyStructureRoomId === room.id;
   const itemsVisible = visibleItemsRoomId === room.id;
@@ -1278,34 +1510,36 @@ export const RoomScene: React.FC<RoomSceneProps> = ({
         <group position={[0, -1.05, 0]}>
           {/* Lightweight Modular Blender Architecture Shell + Furniture + ContactShadows inside shared Suspense so shadows NEVER bake blank! */}
           <Suspense fallback={null}>
-            <RoomShellModel
-              theme={theme}
-              isNight={isNight}
-              cameraMode={cameraMode}
-              isEditMode={isEditMode}
-              editTab={editTab}
-              onSurfacePlace={onSurfacePlace}
-              onFloorWalkTarget={handleFloorWalkTarget}
-            />
-
-            {furnitureList.map((furn) => (
-              <ModularFurniturePiece
-                key={furn.id}
-                instance={furn}
+            <group ref={interactiveGroupRef}>
+              <RoomShellModel
                 theme={theme}
-                cameraMode={cameraMode}
-                lampOn={lampOn}
-                vinylPlaying={vinylPlaying}
                 isNight={isNight}
-                isSelected={furn.id === selectedFurnitureId}
+                cameraMode={cameraMode}
                 isEditMode={isEditMode}
                 editTab={editTab}
-                onSelectFurniture={onSelectFurniture}
-                onFurnitureInteract={onFurnitureInteract}
                 onSurfacePlace={onSurfacePlace}
                 onFloorWalkTarget={handleFloorWalkTarget}
               />
-            ))}
+
+              {furnitureList.map((furn) => (
+                <ModularFurniturePiece
+                  key={furn.id}
+                  instance={furn}
+                  theme={theme}
+                  cameraMode={cameraMode}
+                  lampOn={lampOn}
+                  vinylPlaying={vinylPlaying}
+                  isNight={isNight}
+                  isSelected={furn.id === selectedFurnitureId}
+                  isEditMode={isEditMode}
+                  editTab={editTab}
+                  onSelectFurniture={onSelectFurniture}
+                  onFurnitureInteract={onFurnitureInteract}
+                  onSurfacePlace={onSurfacePlace}
+                  onFloorWalkTarget={handleFloorWalkTarget}
+                />
+              ))}
+            </group>
 
             <ContactShadows
               key={furnitureSig}
@@ -1355,6 +1589,34 @@ export const RoomScene: React.FC<RoomSceneProps> = ({
               />
             ))}
 
+          {/* Floating 3D "按住拖动" pill handle above the selected furniture or sticker */}
+          {activeDragHandle && (
+            <Html
+              position={activeDragHandle.position}
+              center
+              zIndexRange={[18, 0]}
+              style={{ pointerEvents: 'auto' }}
+            >
+              <button
+                type="button"
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  e.preventDefault();
+                  setDragTarget(activeDragHandle.target);
+                }}
+                style={{ touchAction: 'none' }}
+                className={`inline-flex select-none items-center gap-1.5 whitespace-nowrap rounded-full border px-3.5 py-2 text-xs font-bold shadow-[0_8px_24px_rgba(35,20,14,0.38)] transition ${
+                  dragTarget
+                    ? 'scale-105 cursor-grabbing border-white bg-[#C45944] text-white ring-4 ring-[#D97B66]/45'
+                    : 'cursor-grab border-white/85 bg-[#D97B66] text-white hover:scale-105 hover:bg-[#C96752]'
+                }`}
+              >
+                <Move className="h-3.5 w-3.5 shrink-0" />
+                <span>{dragTarget ? '拖动中…' : '按住拖动'}</span>
+              </button>
+            </Html>
+          )}
+
           <Sparkles
             count={isFinaleWarm ? 72 : isNight ? 52 : 36}
             scale={[4.2, 2.8, 4.2]}
@@ -1366,10 +1628,20 @@ export const RoomScene: React.FC<RoomSceneProps> = ({
           />
         </group>
 
+        <DragRaycastController
+          dragTarget={dragTarget}
+          furnitureList={furnitureList}
+          interactiveGroupRef={interactiveGroupRef}
+          onDragFurniture={onDragFurniture}
+          onSurfacePlace={onSurfacePlace}
+          onEndDrag={handleEndDrag}
+        />
+
         <RoomCameraRig
           cameraMode={cameraMode}
           isPortrait={isPortrait}
           autoRotate={autoRotate}
+          dragLocked={Boolean(dragTarget)}
           joystickRef={joystickRef}
           walkTargetRef={walkTargetRef}
         />
