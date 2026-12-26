@@ -66,6 +66,7 @@ interface RoomRow {
   share_enabled?: number;
   share_token?: string;
   completions_count?: number;
+  music_key?: string | null;
   created_at: number;
   updated_at: number;
   owner_nickname?: string;
@@ -286,15 +287,26 @@ function hasValidShareAccess(row: RoomRow, shareTokenParam: unknown): boolean {
   return crypto.timingSafeEqual(Buffer.from(candidate), Buffer.from(row.share_token));
 }
 
+/** Signs the room's uploaded vinyl song (if any). Only user uploads under uploads/ are valid. */
+async function signMusicUrlIfPresent(musicKey: string | null | undefined): Promise<string | undefined> {
+  if (!musicKey || !musicKey.startsWith('uploads/') || !isValidObjectKey(musicKey)) return undefined;
+  try {
+    return await signGetUrl(musicKey, 86400);
+  } catch {
+    return undefined;
+  }
+}
+
 async function hydrateRoom(row: RoomRow, viewerId?: string) {
   const isOwner = viewerId ? row.owner_id === viewerId : false;
   const items = queryAll<ItemRow>(
     'SELECT * FROM room_items WHERE room_id = ? ORDER BY created_at ASC',
     [row.id],
   );
-  const [hydratedItems, coverUrl] = await Promise.all([
+  const [hydratedItems, coverUrl, musicUrl] = await Promise.all([
     Promise.all(items.map((it) => hydrateItem(it, isOwner))),
     signCoverUrlIfPresent(row.cover_key),
+    signMusicUrlIfPresent(row.music_key),
   ]);
   return {
     id: row.id,
@@ -314,6 +326,8 @@ async function hydrateRoom(row: RoomRow, viewerId?: string) {
     shareEnabled: row.share_enabled !== 0,
     ...(isOwner ? { shareToken: row.share_token || '', coverKey: row.cover_key || undefined } : {}),
     coverUrl,
+    musicKey: row.music_key || undefined,
+    musicUrl,
     furniture: parseFurnitureJson(row.furniture_json),
     customGlbUrl: row.custom_glb_url || undefined,
     items: hydratedItems,
@@ -447,6 +461,15 @@ function isMediaKeyReferencedAnywhere(key: string): boolean {
     [key],
   );
   return (inCovers?.c ?? 0) > 0;
+}
+
+function isMusicKeyReferencedElsewhere(key: string, excludeRoomId: string): boolean {
+  if (isMediaKeyReferencedAnywhere(key)) return true;
+  const inMusic = queryOne<{ c: number }>(
+    'SELECT COUNT(*) as c FROM rooms WHERE music_key = ? AND id != ?',
+    [key, excludeRoomId],
+  );
+  return (inMusic?.c ?? 0) > 0;
 }
 
 async function bootstrap() {
@@ -761,7 +784,7 @@ async function bootstrap() {
     app.put(
       '/api/uploads/dev-proxy',
       requireAuth,
-      express.raw({ type: '*/*', limit: '6mb' }),
+      express.raw({ type: '*/*', limit: '16mb' }),
       async (req: AuthedRequest, res: Response) => {
         try {
           const objectKey = String(req.query.objectKey || '').trim();
@@ -1154,8 +1177,38 @@ async function bootstrap() {
       coverKey = candidate;
     }
 
+    let musicKey = existing.music_key || null;
+    if (req.body?.musicKey !== undefined) {
+      const rawMusic = req.body.musicKey;
+      if (rawMusic === null || rawMusic === '') {
+        if (
+          existing.music_key &&
+          existing.music_key.startsWith('uploads/') &&
+          !isMusicKeyReferencedElsewhere(existing.music_key, existing.id)
+        ) {
+          void deleteObjectBestEffort(existing.music_key);
+        }
+        musicKey = null;
+      } else if (typeof rawMusic === 'string') {
+        const candidate = rawMusic.trim();
+        if (!isValidObjectKey(candidate) || !candidate.startsWith('uploads/')) {
+          res.status(400).json({ error: '无效歌曲对象键' });
+          return;
+        }
+        if (
+          existing.music_key &&
+          existing.music_key !== candidate &&
+          existing.music_key.startsWith('uploads/') &&
+          !isMusicKeyReferencedElsewhere(existing.music_key, existing.id)
+        ) {
+          void deleteObjectBestEffort(existing.music_key);
+        }
+        musicKey = candidate;
+      }
+    }
+
     runExec(
-      `UPDATE rooms SET name = ?, subtitle = ?, love_target = ?, theme_id = ?, is_public = ?, doorplate_style = ?, closing_note = ?, reward_text = ?, share_enabled = ?, share_token = ?, cover_key = ?, furniture_json = ?, updated_at = ? WHERE id = ?`,
+      `UPDATE rooms SET name = ?, subtitle = ?, love_target = ?, theme_id = ?, is_public = ?, doorplate_style = ?, closing_note = ?, reward_text = ?, share_enabled = ?, share_token = ?, cover_key = ?, music_key = ?, furniture_json = ?, updated_at = ? WHERE id = ?`,
       [
         name,
         subtitle,
@@ -1168,6 +1221,7 @@ async function bootstrap() {
         shareEnabled,
         shareToken,
         coverKey,
+        musicKey,
         furnitureJson,
         Date.now(),
         existing.id,
@@ -1204,6 +1258,13 @@ async function bootstrap() {
 
     if (existing.cover_key && !isMediaKeyReferencedAnywhere(existing.cover_key)) {
       void deleteObjectBestEffort(existing.cover_key);
+    }
+    if (
+      existing.music_key &&
+      existing.music_key.startsWith('uploads/') &&
+      !isMusicKeyReferencedElsewhere(existing.music_key, existing.id)
+    ) {
+      void deleteObjectBestEffort(existing.music_key);
     }
 
     for (const it of items) {

@@ -100,7 +100,7 @@ export async function dataUrlToBlob(dataUrl: string): Promise<Blob> {
 
 export async function uploadBlobToOss(
   blob: Blob,
-  purpose: 'sticker' | 'audio' | 'avatar' | 'cover' = 'sticker',
+  purpose: 'sticker' | 'audio' | 'avatar' | 'cover' | 'song' = 'sticker',
 ): Promise<{ objectKey: string }> {
   const contentType = (blob.type || 'image/webp').split(';')[0].trim().toLowerCase();
   const presign = await apiFetch<{
@@ -286,6 +286,7 @@ export async function updateRoom(
       | 'rewardText'
       | 'shareEnabled'
       | 'coverKey'
+      | 'musicKey'
       | 'furniture'
     >
   >,

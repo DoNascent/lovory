@@ -29,6 +29,14 @@ export const ROOM_THEMES: Record<RoomThemeId, ThemeConfig> = {
     lampIntensity: 1.8,
     particleColor: '#FFE6B8',
     isDark: false,
+    night: {
+      bgGradient: 'radial-gradient(circle at 50% 32%, #3A3348 0%, #241F33 58%, #15121E 100%)',
+      windowSkyColor: '#141C3A',
+      windowGlowColor: '#5E74C8',
+      ambientColor: '#8C90C4',
+      sunColor: '#93A7E8',
+      particleColor: '#FFD9A0',
+    },
   },
   'starlight-oshi': {
     id: 'starlight-oshi',
@@ -58,6 +66,14 @@ export const ROOM_THEMES: Record<RoomThemeId, ThemeConfig> = {
     lampIntensity: 2.1,
     particleColor: '#FFF0C2',
     isDark: false,
+    night: {
+      bgGradient: 'radial-gradient(circle at 50% 32%, #241E40 0%, #191430 58%, #0D0A1C 100%)',
+      windowSkyColor: '#1A1A4A',
+      windowGlowColor: '#7D7AE0',
+      ambientColor: '#9A93D8',
+      sunColor: '#8FA2F0',
+      particleColor: '#FFE3F2',
+    },
   },
   'midnight-study': {
     id: 'midnight-study',
@@ -87,6 +103,14 @@ export const ROOM_THEMES: Record<RoomThemeId, ThemeConfig> = {
     lampIntensity: 3.4,
     particleColor: '#FFD699',
     isDark: true,
+    night: {
+      bgGradient: 'radial-gradient(circle at 50% 32%, #261F2E 0%, #19141F 60%, #0C0910 100%)',
+      windowSkyColor: '#101736',
+      windowGlowColor: '#6B7FD0',
+      ambientColor: '#7F7FB0',
+      sunColor: '#8EA4E9',
+      particleColor: '#FFD699',
+    },
   },
 };
 
