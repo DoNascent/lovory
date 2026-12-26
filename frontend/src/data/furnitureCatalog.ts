@@ -212,6 +212,79 @@ export const DEFAULT_ROOM_FURNITURE: FurnitureInstance[] = FURNITURE_CATALOG.fil
   scale: 1,
 }));
 
+export interface RoomLayoutTemplate {
+  id: 'classic' | 'living' | 'pet' | 'empty';
+  name: string;
+  desc: string;
+  isDanger?: boolean;
+  build: () => FurnitureInstance[];
+}
+
+function buildPresetFromIds(ids: string[]): FurnitureInstance[] {
+  const idSet = new Set(ids);
+  return FURNITURE_CATALOG.filter((c) => idSet.has(c.id)).map((c) => ({
+    id: `f-${c.id.replace('furn_', '')}-${Math.random().toString(36).slice(2, 5)}`,
+    catalogId: c.id,
+    position: [...c.defaultPosition] as [number, number, number],
+    rotation: c.defaultRotation,
+    scale: 1,
+  }));
+}
+
+export const ROOM_LAYOUT_TEMPLATES: RoomLayoutTemplate[] = [
+  {
+    id: 'classic',
+    name: '经典精装',
+    desc: '床、书桌、展架、黑胶柜与绿植',
+    build: () =>
+      DEFAULT_ROOM_FURNITURE.map((f) => ({
+        ...f,
+        position: [...f.position] as [number, number, number],
+      })),
+  },
+  {
+    id: 'living',
+    name: '温馨客厅',
+    desc: '双人沙发、矮茶几、懒人垫与黑胶柜',
+    build: () =>
+      buildPresetFromIds([
+        'furn_sofa',
+        'furn_coffee_table',
+        'furn_nightstand',
+        'furn_cabinet',
+        'furn_rug',
+        'furn_pouf',
+        'furn_plant',
+        'furn_corkboard',
+        'furn_shelf',
+      ]),
+  },
+  {
+    id: 'pet',
+    name: '萌宠小窝',
+    desc: '经典卧室 + 宠物窝与陶瓷清水碗',
+    build: () =>
+      buildPresetFromIds([
+        'furn_bed',
+        'furn_desk',
+        'furn_chair',
+        'furn_pet_bed',
+        'furn_pet_bowl',
+        'furn_rug',
+        'furn_plant',
+        'furn_corkboard',
+        'furn_shelf',
+      ]),
+  },
+  {
+    id: 'empty',
+    name: '清空全部家具',
+    desc: '恢复为空白房间，从零自由摆放',
+    isDanger: true,
+    build: () => [],
+  },
+];
+
 /**
  * In production (https://aw.rcc320.com), 3D GLB models redirect directly to
  * Aliyun Hangzhou OSS (0 server bandwidth!). In local Vite dev, serves instantaneously from /models/.

@@ -44,7 +44,11 @@ import {
 } from './types/room';
 import { ROOM_THEMES, THEME_LIST } from './data/themes';
 import { INITIAL_DEMO_ROOMS } from './data/demoRooms';
-import { DEFAULT_ROOM_FURNITURE, FURNITURE_BY_ID } from './data/furnitureCatalog';
+import {
+  DEFAULT_ROOM_FURNITURE,
+  FURNITURE_BY_ID,
+  RoomLayoutTemplate,
+} from './data/furnitureCatalog';
 import {
   createRoom,
   createRoomItem,
@@ -184,6 +188,7 @@ export default function App() {
 
   const [isEditMode, setIsEditMode] = useState(false);
   const [editTab, setEditTab] = useState<'furniture' | 'stickers'>('furniture');
+  const [inspectorOpen, setInspectorOpen] = useState(false);
 
   const [studioOpen, setStudioOpen] = useState(false);
   const [authOpen, setAuthOpen] = useState(false);
@@ -358,9 +363,12 @@ export default function App() {
         else if (itemsDrawerOpen || themeDrawerOpen) {
           setItemsDrawerOpen(false);
           setThemeDrawerOpen(false);
+        } else if (inspectorOpen) {
+          setInspectorOpen(false);
         } else if (isEditMode) {
           flushPendingSaves();
           setIsEditMode(false);
+          setInspectorOpen(false);
           setSelectedItemId(null);
           setSelectedFurnitureId(null);
         } else if (cameraMode === 'first-person') {
@@ -412,6 +420,7 @@ export default function App() {
     itemsDrawerOpen,
     themeDrawerOpen,
     vinylPanelOpen,
+    inspectorOpen,
     isEditMode,
     cameraMode,
     activeRoom.id,
@@ -1114,14 +1123,16 @@ export default function App() {
     if (selectedFurnitureId === id) setSelectedFurnitureId(null);
   };
 
-  const handleResetFurniture = () => {
-    const fresh = DEFAULT_ROOM_FURNITURE.map((f) => ({
-      ...f,
-      position: [...f.position] as [number, number, number],
-    }));
-    commitFurnitureChange(fresh);
+  const handleApplyTemplate = (template: RoomLayoutTemplate) => {
+    const next = template.build();
+    commitFurnitureChange(next);
     setSelectedFurnitureId(null);
-    notify('已恢复默认精装家具布局');
+    setInspectorOpen(false);
+    notify(
+      template.id === 'empty'
+        ? '已清空房间家具，可以从零自由摆放了'
+        : `已应用「${template.name}」家具模板`,
+    );
   };
 
   // === STICKERS & LIGHTWEIGHT CROSS-ROOM REUSE ===
@@ -1595,6 +1606,7 @@ export default function App() {
               onSurfacePlace={handleSurfacePlace}
               onDragFurniture={(id, position) => handleUpdateFurniture(id, { position })}
               onDragEnd={flushPendingSaves}
+              onOpenInspector={() => setInspectorOpen(true)}
               onRoomReady={handleRoomReady}
               onProjectCelebrateTarget={(pos) => {
                 setSparkleFlight(pos);
@@ -2052,21 +2064,36 @@ export default function App() {
                   {isEditMode && canEdit && (
                     <DecorateDock
                       editTab={editTab}
-                      onTabChange={(t) => setEditTab(t)}
-                      hudGlass={hudGlass}
+                      onTabChange={(t) => {
+                        setEditTab(t);
+                        setInspectorOpen(false);
+                      }}
+                      isDark={theme.isDark || timeOfDay === 'night'}
                       hudSubtleText={hudSubtleText}
+                      inspectorOpen={inspectorOpen}
+                      onOpenInspector={() => setInspectorOpen(true)}
+                      onCloseInspector={() => setInspectorOpen(false)}
                       selectedFurniture={selectedFurniture}
                       onAddFurniture={handleAddFurniture}
                       onUpdateFurniture={handleUpdateFurniture}
                       onRemoveFurniture={handleRemoveFurniture}
-                      onDeselectFurniture={() => setSelectedFurnitureId(null)}
-                      onResetFurniture={() =>
+                      onDeselectFurniture={() => {
+                        setSelectedFurnitureId(null);
+                        setInspectorOpen(false);
+                      }}
+                      onApplyTemplate={(tpl) =>
                         setConfirmDialog({
-                          title: '确定恢复默认家具布局吗？',
-                          description: '当前房间内摆放的家具位置与配色将被重置为初始默认布局。',
-                          confirmLabel: '确认重置',
-                          tone: 'warning',
-                          onConfirm: () => handleResetFurniture(),
+                          title:
+                            tpl.id === 'empty'
+                              ? '确定清空房间内全部家具吗？'
+                              : `确定套用「${tpl.name}」模板吗？`,
+                          description:
+                            tpl.id === 'empty'
+                              ? '当前摆放的所有家具会被收起（你上传的爱物贴纸不受影响）。'
+                              : `当前房间内的家具布局将被替换为「${tpl.name}」（${tpl.desc}），爱物贴纸不受影响。`,
+                          confirmLabel: tpl.id === 'empty' ? '确认清空' : '确认套用',
+                          tone: tpl.isDanger ? 'danger' : 'warning',
+                          onConfirm: () => handleApplyTemplate(tpl),
                         })
                       }
                       selectedItem={selectedItem}
@@ -2085,10 +2112,14 @@ export default function App() {
                           onConfirm: () => handleDeleteItem(id),
                         });
                       }}
-                      onDeselectItem={() => setSelectedItemId(null)}
+                      onDeselectItem={() => {
+                        setSelectedItemId(null);
+                        setInspectorOpen(false);
+                      }}
                       onDone={() => {
                         flushPendingSaves();
                         setIsEditMode(false);
+                        setInspectorOpen(false);
                         setSelectedItemId(null);
                         setSelectedFurnitureId(null);
                         if (canEdit && cameraMode === 'global') {
@@ -2195,7 +2226,7 @@ export default function App() {
                       <div className="inline-flex items-center gap-2 rounded-full border border-white/25 bg-[#2A201B]/80 px-4 py-2 text-xs font-medium text-[#FFF8EE] shadow-paper backdrop-blur-md">
                         <Sparkles className="h-3.5 w-3.5 shrink-0 text-[#F4A088]" />
                         <span>
-                          按住物体上方的「按住拖动」按钮即可自由移动，下方可微调旋转与大小
+                          按住上方「按住拖动」移动物体，点「设置」调换色、旋转与大小
                         </span>
                       </div>
                     </motion.div>

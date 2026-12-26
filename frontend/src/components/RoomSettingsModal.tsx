@@ -215,8 +215,8 @@ export const RoomSettingsModal: React.FC<RoomSettingsModalProps> = ({
                       onClick={() => setLoveTarget(t)}
                       className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs transition ${
                         loveTarget === t
-                          ? `${LOVE_TARGET_META[t].chipClass} font-bold shadow-sm`
-                          : 'border-[#E7D8C5] bg-white text-[#7E6C60] hover:bg-[#FAF4EB]'
+                          ? 'border-[#D97B66] bg-[#D97B66] font-bold text-white shadow-sm'
+                          : 'border-[#E7D8C5] bg-white text-[#6C584C] hover:border-[#D9B69E] hover:bg-[#FAF4EB]'
                       }`}
                     >
                       <span>{LOVE_TARGET_META[t].emoji}</span>

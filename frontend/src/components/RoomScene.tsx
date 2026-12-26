@@ -8,7 +8,7 @@ import {
   useGLTF,
   useProgress,
 } from '@react-three/drei';
-import { Move } from 'lucide-react';
+import { Move, Settings } from 'lucide-react';
 import * as THREE from 'three';
 import {
   CameraMode,
@@ -52,6 +52,7 @@ interface RoomSceneProps {
   onSurfacePlace?: (zone: SurfaceZone, localPos: [number, number, number]) => void;
   onDragFurniture?: (id: string, position: [number, number, number]) => void;
   onDragEnd?: () => void;
+  onOpenInspector?: () => void;
   onRoomReady?: (roomId: string) => void;
   onProjectCelebrateTarget?: (pos: { x: number; y: number; at: number }) => void;
 }
@@ -1392,6 +1393,7 @@ export const RoomScene: React.FC<RoomSceneProps> = ({
   onSurfacePlace,
   onDragFurniture,
   onDragEnd,
+  onOpenInspector,
   onRoomReady,
   onProjectCelebrateTarget,
 }) => {
@@ -1631,7 +1633,7 @@ export const RoomScene: React.FC<RoomSceneProps> = ({
               />
             ))}
 
-          {/* Floating 3D "按住拖动" pill handle above the selected furniture or sticker */}
+          {/* Floating 3D "按住拖动" + "设置" pill toolbar above the selected furniture or sticker */}
           {activeDragHandle && (
             <Html
               position={activeDragHandle.position}
@@ -1639,23 +1641,40 @@ export const RoomScene: React.FC<RoomSceneProps> = ({
               zIndexRange={[18, 0]}
               style={{ pointerEvents: 'auto' }}
             >
-              <button
-                type="button"
-                onPointerDown={(e) => {
-                  e.stopPropagation();
-                  e.preventDefault();
-                  setDragTarget(activeDragHandle.target);
-                }}
-                style={{ touchAction: 'none' }}
-                className={`inline-flex select-none items-center gap-1.5 whitespace-nowrap rounded-full border px-3.5 py-2 text-xs font-bold shadow-[0_8px_24px_rgba(35,20,14,0.38)] transition ${
-                  dragTarget
-                    ? 'scale-105 cursor-grabbing border-white bg-[#C45944] text-white ring-4 ring-[#D97B66]/45'
-                    : 'cursor-grab border-white/85 bg-[#D97B66] text-white hover:scale-105 hover:bg-[#C96752]'
-                }`}
-              >
-                <Move className="h-3.5 w-3.5 shrink-0" />
-                <span>{dragTarget ? '拖动中…' : '按住拖动'}</span>
-              </button>
+              <div className="inline-flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onPointerDown={(e) => {
+                    e.stopPropagation();
+                    e.preventDefault();
+                    setDragTarget(activeDragHandle.target);
+                  }}
+                  style={{ touchAction: 'none' }}
+                  className={`inline-flex select-none items-center gap-1.5 whitespace-nowrap rounded-full border px-3.5 py-2 text-xs font-bold shadow-[0_8px_24px_rgba(35,20,14,0.38)] transition ${
+                    dragTarget
+                      ? 'scale-105 cursor-grabbing border-white bg-[#C45944] text-white ring-4 ring-[#D97B66]/45'
+                      : 'cursor-grab border-white/85 bg-[#D97B66] text-white hover:scale-105 hover:bg-[#C96752]'
+                  }`}
+                >
+                  <Move className="h-3.5 w-3.5 shrink-0" />
+                  <span>{dragTarget ? '拖动中…' : '按住拖动'}</span>
+                </button>
+
+                {!dragTarget && onOpenInspector && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onOpenInspector();
+                    }}
+                    className="inline-flex select-none items-center gap-1 whitespace-nowrap rounded-full border border-[#E7D8C5] bg-[#FFFDF9]/90 px-3 py-2 text-xs font-bold text-[#3A2E28] shadow-[0_8px_20px_rgba(35,20,14,0.25)] backdrop-blur-md transition hover:scale-105 hover:bg-white"
+                    title="打开属性设置（换色、旋转、缩放、收起）"
+                  >
+                    <Settings className="h-3.5 w-3.5 shrink-0 text-[#D97B66]" />
+                    <span>设置</span>
+                  </button>
+                )}
+              </div>
             </Html>
           )}
 
