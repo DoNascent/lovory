@@ -6,11 +6,43 @@ import { FurnitureInstance, RoomItem, SurfaceZone } from '../types/room';
 interface Sticker3DProps {
   item: RoomItem;
   furniture?: FurnitureInstance[];
+  /** Compact 0..N-1 depth stack rank among items on the same wall to prevent Z-fighting */
+  wallLayerIndex?: number;
   isSelected: boolean;
   isEditMode: boolean;
   celebrateAt?: number;
   onSelect: (item: RoomItem) => void;
   onStartBodyDrag?: (id: string, clientX: number, clientY: number) => void;
+}
+
+const WALL_LAYER_STEP = 0.006;
+
+/**
+ * Computes a deterministic, compact 0..N-1 layer rank per wall ('back-wall' & 'left-wall').
+ * Uses persisted position[2] (auto-bumped on drag/add) with deterministic fallback by createdAt/index,
+ * guaranteeing no two stickers on the same wall ever occupy the exact same depth plane (zero Z-fighting).
+ */
+export function computeWallLayerMap(items: RoomItem[]): Map<string, number> {
+  const map = new Map<string, number>();
+  const walls: SurfaceZone[] = ['back-wall', 'left-wall'];
+  for (const wall of walls) {
+    const wallItems = items
+      .map((item, idx) => ({ item, idx }))
+      .filter(({ item }) => item.zone === wall);
+    wallItems.sort((a, b) => {
+      const za = Number.isFinite(a.item.position?.[2]) ? a.item.position[2] : 0;
+      const zb = Number.isFinite(b.item.position?.[2]) ? b.item.position[2] : 0;
+      if (za !== zb) return za - zb;
+      const ca = a.item.createdAt || 0;
+      const cb = b.item.createdAt || 0;
+      if (ca !== cb) return ca - cb;
+      return a.idx - b.idx;
+    });
+    wallItems.forEach(({ item }, rank) => {
+      map.set(item.id, rank);
+    });
+  }
+  return map;
 }
 
 /**
@@ -24,23 +56,33 @@ export function computeItemWorldTransform(
   width: number,
   height: number,
   furniture?: FurnitureInstance[],
+  wallLayerIndex = 0,
 ): {
   position: [number, number, number];
   rotation: [number, number, number];
   isWall: boolean;
 } {
   const [lx, ly, lz] = localPos;
+  const wallDepthOffset = Math.max(0, wallLayerIndex) * WALL_LAYER_STEP;
 
   switch (zone) {
     case 'back-wall':
       return {
-        position: [THREE.MathUtils.clamp(lx, -2.12, 2.10), THREE.MathUtils.clamp(ly, 0.45, 2.78), -2.31],
+        position: [
+          THREE.MathUtils.clamp(lx, -2.12, 2.10),
+          THREE.MathUtils.clamp(ly, 0.45, 2.78),
+          -2.31 + wallDepthOffset,
+        ],
         rotation: [0, 0, rotation],
         isWall: true,
       };
     case 'left-wall':
       return {
-        position: [-2.33, THREE.MathUtils.clamp(ly, 0.45, 2.78), THREE.MathUtils.clamp(lx, -2.10, 2.10)],
+        position: [
+          -2.33 + wallDepthOffset,
+          THREE.MathUtils.clamp(ly, 0.45, 2.78),
+          THREE.MathUtils.clamp(lx, -2.10, 2.10),
+        ],
         rotation: [0, Math.PI / 2, rotation],
         isWall: true,
       };
@@ -198,6 +240,7 @@ const DiscoverySparkleBurst: React.FC<{ triggerAt: number; radius: number }> = (
 export const Sticker3D: React.FC<Sticker3DProps> = ({
   item,
   furniture,
+  wallLayerIndex = 0,
   isSelected,
   isEditMode,
   celebrateAt = 0,
@@ -265,8 +308,9 @@ export const Sticker3D: React.FC<Sticker3DProps> = ({
         width,
         height,
         furniture,
+        wallLayerIndex,
       ),
-    [item.zone, item.position, item.rotation, width, height, furniture],
+    [item.zone, item.position, item.rotation, width, height, furniture, wallLayerIndex],
   );
 
   // Smooth tactile hover / selection float + Stage-2 discovery bounce when starlight lands!
@@ -326,7 +370,11 @@ export const Sticker3D: React.FC<Sticker3DProps> = ({
     >
       {/* Main 2D non-destructive sticker / standee plane */}
       {texture && (
-        <mesh castShadow receiveShadow>
+        <mesh
+          castShadow
+          receiveShadow
+          renderOrder={transform.isWall ? 10 + wallLayerIndex * 2 : 0}
+        >
           <planeGeometry args={[width, height]} />
           <meshStandardMaterial
             map={texture}
@@ -335,6 +383,9 @@ export const Sticker3D: React.FC<Sticker3DProps> = ({
             side={THREE.DoubleSide}
             roughness={isAcrylic ? 0.18 : 0.72}
             metalness={isAcrylic ? 0.08 : 0.0}
+            polygonOffset={transform.isWall}
+            polygonOffsetFactor={transform.isWall ? -1 - wallLayerIndex : 0}
+            polygonOffsetUnits={transform.isWall ? -1 - wallLayerIndex : 0}
           />
         </mesh>
       )}
@@ -356,15 +407,22 @@ export const Sticker3D: React.FC<Sticker3DProps> = ({
         </mesh>
       )}
 
-      {/* Cute translucent Washi Tape on top for wall-mounted stickers */}
+      {/* Cute translucent Washi Tape on top for wall-mounted stickers (ultra-thin so it never pokes through stacked layers) */}
       {transform.isWall && (
-        <mesh position={[0, height / 2 - 0.02, 0.012]} rotation={[0, 0, -0.04]}>
-          <boxGeometry args={[Math.min(0.28, width * 0.42), 0.068, 0.008]} />
+        <mesh
+          position={[0, height / 2 - 0.02, 0.002]}
+          rotation={[0, 0, -0.04]}
+          renderOrder={10 + wallLayerIndex * 2 + 1}
+        >
+          <boxGeometry args={[Math.min(0.28, width * 0.42), 0.068, 0.002]} />
           <meshStandardMaterial
             color={tapeColor}
             transparent
             opacity={0.82}
             roughness={0.85}
+            polygonOffset
+            polygonOffsetFactor={-2 - wallLayerIndex}
+            polygonOffsetUnits={-2 - wallLayerIndex}
           />
         </mesh>
       )}
@@ -416,7 +474,7 @@ export const Sticker3D: React.FC<Sticker3DProps> = ({
       {/* Soft glowing selection ring in Edit Mode */}
       {isSelected && isEditMode && (
         <mesh
-          position={[0, transform.isWall ? 0 : -height / 2 + 0.005, transform.isWall ? -0.01 : 0]}
+          position={[0, transform.isWall ? 0 : -height / 2 + 0.005, transform.isWall ? -0.0015 : 0]}
           rotation={transform.isWall ? [0, 0, 0] : [-Math.PI / 2, 0, 0]}
         >
           <ringGeometry

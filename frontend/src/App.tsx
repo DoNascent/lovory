@@ -1309,8 +1309,39 @@ export default function App() {
   };
 
   // === STICKERS & LIGHTWEIGHT CROSS-ROOM REUSE ===
+  // Automatically keeps newly added / dragged wall stickers cleanly on top of older ones (zero Z-fighting, zero manual layer UI)
+  const getAutoWallLayerZ = (
+    items: RoomItem[],
+    wallZone: 'back-wall' | 'left-wall',
+    itemId?: string,
+  ): number => {
+    let maxOther = 0;
+    let selfZ = 0;
+    for (const it of items) {
+      if (it.zone !== wallZone) continue;
+      const z = Number.isFinite(it.position?.[2]) ? it.position[2] : 0;
+      if (itemId && it.id === itemId) {
+        selfZ = z;
+      } else if (z > maxOther) {
+        maxOther = z;
+      }
+    }
+    if (itemId && selfZ > maxOther) return selfZ;
+    return maxOther + 1;
+  };
+
   const handleItemCreated = (item: RoomItem) => {
-    setActiveRoom((prev) => ({ ...prev, items: [...prev.items, item] }));
+    const isWall = item.zone === 'back-wall' || item.zone === 'left-wall';
+    const topZ = isWall
+      ? getAutoWallLayerZ(activeRoom.items, item.zone as 'back-wall' | 'left-wall', item.id)
+      : item.position[2];
+    const layeredItem: RoomItem = isWall
+      ? { ...item, position: [item.position[0], item.position[1], topZ] }
+      : item;
+    setActiveRoom((prev) => ({ ...prev, items: [...prev.items, layeredItem] }));
+    if (isWall && canEdit && topZ !== item.position[2]) {
+      void updateRoomItem(activeRoom.id, item.id, { position: layeredItem.position }).catch(() => {});
+    }
     setFinaleTriggered(false);
     setCameraMode('global');
     setSelectedFurnitureId(null);
@@ -1328,6 +1359,7 @@ export default function App() {
       const zone: SurfaceZone =
         asset.stickerStyle === 'polaroid' ? 'back-wall' : hasDesk ? 'desk' : 'floor';
       const jitter = (Math.random() - 0.5) * 0.4;
+      const wallZ = zone === 'back-wall' ? getAutoWallLayerZ(activeRoom.items, 'back-wall') : 0;
       const created = await createRoomItem(activeRoom.id, {
         title: asset.title,
         loveTarget: activeRoom.loveTarget,
@@ -1337,7 +1369,7 @@ export default function App() {
         aspectRatio: asset.aspectRatio,
         stickerStyle: asset.stickerStyle,
         zone,
-        position: zone === 'back-wall' ? [-0.9 + jitter, 1.95, 0] : [jitter, 0, jitter],
+        position: zone === 'back-wall' ? [-0.9 + jitter, 1.95, wallZ] : [jitter, 0, jitter],
         scale: 0.85,
         rotation: zone === 'back-wall' ? 0 : 0.2,
       });
@@ -1354,16 +1386,34 @@ export default function App() {
 
   const handleTransformSticker = (id: string, patch: Partial<RoomItem>) => {
     const targetRoomId = activeRoom.id;
+    let normalizedPatch = patch;
+    const currentItem = activeRoom.items.find((it) => it.id === id);
+    if (currentItem) {
+      const nextZone = patch.zone ?? currentItem.zone;
+      if (
+        (nextZone === 'back-wall' || nextZone === 'left-wall') &&
+        (patch.zone !== undefined || patch.position !== undefined)
+      ) {
+        const basePos = patch.position ?? currentItem.position;
+        const autoZ = getAutoWallLayerZ(activeRoom.items, nextZone, id);
+        if (basePos[2] !== autoZ) {
+          normalizedPatch = { ...patch, position: [basePos[0], basePos[1], autoZ] };
+        }
+      }
+    }
     setActiveRoom((prev) => ({
       ...prev,
-      items: prev.items.map((it) => (it.id === id ? { ...it, ...patch } : it)),
+      items: prev.items.map((it) => (it.id === id ? { ...it, ...normalizedPatch } : it)),
     }));
     if (!canEdit) return;
 
     const existing = pendingItemPatchesRef.current.get(id);
     pendingItemPatchesRef.current.set(id, {
       roomId: targetRoomId,
-      patch: existing && existing.roomId === targetRoomId ? { ...existing.patch, ...patch } : { ...patch },
+      patch:
+        existing && existing.roomId === targetRoomId
+          ? { ...existing.patch, ...normalizedPatch }
+          : { ...normalizedPatch },
     });
 
     const prevTimer = itemSaveTimersRef.current.get(id);

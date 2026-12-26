@@ -26,7 +26,7 @@ import {
   FURNITURE_BY_ID,
   getModelUrl,
 } from '../data/furnitureCatalog';
-import { computeItemWorldTransform, Sticker3D } from './Sticker3D';
+import { computeItemWorldTransform, computeWallLayerMap, Sticker3D } from './Sticker3D';
 
 export type FurnitureInteractionType = 'lamp' | 'vinyl' | 'bowl' | 'petbed' | 'fairy' | 'sleep' | 'window';
 export type FairyMode = 'warm' | 'breathe' | 'off';
@@ -1643,6 +1643,7 @@ export const RoomScene: React.FC<RoomSceneProps> = ({
   onProjectCelebrateTarget,
 }) => {
   const furnitureList = room.furniture ?? DEFAULT_ROOM_FURNITURE;
+  const wallLayerMap = useMemo(() => computeWallLayerMap(room.items), [room.items]);
   const joystickRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
   const walkTargetRef = useRef<THREE.Vector2 | null>(null);
   const interactiveGroupRef = useRef<THREE.Group | null>(null);
@@ -1675,7 +1676,15 @@ export const RoomScene: React.FC<RoomSceneProps> = ({
       const h = baseHeight * item.scale;
       const ratio = Math.max(0.35, Math.min(2.6, item.aspectRatio || 1));
       const w = h * ratio;
-      const tf = computeItemWorldTransform(item.zone, item.position, item.rotation, w, h, furnitureList);
+      const tf = computeItemWorldTransform(
+        item.zone,
+        item.position,
+        item.rotation,
+        w,
+        h,
+        furnitureList,
+        wallLayerMap.get(item.id) ?? 0,
+      );
       return {
         target: { kind: 'sticker' as const, id: item.id },
         catalogId: undefined,
@@ -1683,7 +1692,7 @@ export const RoomScene: React.FC<RoomSceneProps> = ({
       };
     }
     return null;
-  }, [isEditMode, cameraMode, selectedFurnitureId, selectedItemId, furnitureList, room.items]);
+  }, [isEditMode, cameraMode, selectedFurnitureId, selectedItemId, furnitureList, room.items, wallLayerMap]);
 
   const handleEndDrag = useCallback(() => {
     setDragTarget(null);
@@ -1999,6 +2008,7 @@ export const RoomScene: React.FC<RoomSceneProps> = ({
                 key={item.id}
                 item={item}
                 furniture={furnitureList}
+                wallLayerIndex={wallLayerMap.get(item.id) ?? 0}
                 isSelected={item.id === selectedItemId}
                 isEditMode={isEditMode}
                 celebrateAt={celebratingItem?.id === item.id ? celebratingItem.at : 0}
