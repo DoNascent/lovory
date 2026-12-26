@@ -33,6 +33,7 @@ import {
   FurnitureInstance,
   LOVE_TARGET_META,
   LoveTarget,
+  OnlineMusicTrack,
   RoomCompletionRecord,
   RoomData,
   RoomItem,
@@ -550,7 +551,16 @@ export default function App() {
           localSongUrlRef.current = null;
         }
         setCustomSong(
-          full.musicUrl ? { name: '屋主选的歌', url: full.musicUrl, isLocal: false } : null,
+          full.musicUrl
+            ? {
+                name: full.musicMeta?.title || '屋主选的歌',
+                artist: full.musicMeta?.artist,
+                coverUrl: full.musicMeta?.coverUrl,
+                url: full.musicUrl,
+                source: full.musicMeta?.source || 'upload',
+                isLocal: false,
+              }
+            : null,
         );
         // Restore remembered day/night mood, or derive from theme (midnight theme starts at night)
         const dayNightForRoom = loadTimeOfDayMap()[full.id];
@@ -883,7 +893,7 @@ export default function App() {
     localSongUrlRef.current = localUrl;
     const displayName = file.name.replace(/\.[^.]+$/, '').slice(0, 40) || '我的歌';
     // 立刻在本机播放，先听到自己的歌
-    setCustomSong({ name: displayName, url: localUrl, isLocal: true });
+    setCustomSong({ name: displayName, url: localUrl, source: 'upload', isLocal: true });
     setMusicTrackId(CUSTOM_TRACK_ID);
     setVinylPlaying(true);
 
@@ -897,12 +907,22 @@ export default function App() {
     try {
       const blob = new Blob([file], { type: mime });
       const { objectKey } = await uploadBlobToOss(blob, 'song');
-      const updated = await updateRoom(roomIdAtPick, { musicKey: objectKey });
+      const updated = await updateRoom(roomIdAtPick, {
+        musicKey: objectKey,
+        musicMeta: { source: 'upload', title: displayName },
+      });
       setActiveRoom((cur) =>
-        cur.id === roomIdAtPick ? { ...cur, musicKey: updated.musicKey, musicUrl: updated.musicUrl } : cur,
+        cur.id === roomIdAtPick
+          ? {
+              ...cur,
+              musicKey: updated.musicKey,
+              musicUrl: updated.musicUrl,
+              musicMeta: updated.musicMeta,
+            }
+          : cur,
       );
       setCustomSong((cur) =>
-        cur && cur.url === localUrl ? { name: cur.name, url: localUrl, isLocal: false } : cur,
+        cur && cur.url === localUrl ? { ...cur, isLocal: false } : cur,
       );
       notify('这首歌已经存进云端，来参观的人都能听到 🎵');
     } catch (err) {
@@ -913,14 +933,72 @@ export default function App() {
     }
   };
 
+  const handleSelectOnlineSong = async (track: OnlineMusicTrack) => {
+    if (localSongUrlRef.current) {
+      URL.revokeObjectURL(localSongUrlRef.current);
+      localSongUrlRef.current = null;
+    }
+    setCustomSong({
+      name: track.title,
+      artist: track.artist,
+      coverUrl: track.coverUrl || undefined,
+      url: track.previewUrl,
+      source: 'online',
+      isLocal: !canEdit,
+    });
+    setMusicTrackId(CUSTOM_TRACK_ID);
+    setVinylPlaying(true);
+
+    if (!canEdit) {
+      notify(`正在试听「${track.title}」（仅在当前设备播放）🎵`);
+      return;
+    }
+
+    const roomIdAtPick = activeRoom.id;
+    setSongUploading(true);
+    try {
+      const updated = await updateRoom(roomIdAtPick, {
+        musicKey: '',
+        musicMeta: {
+          source: 'online',
+          title: track.title,
+          artist: track.artist,
+          coverUrl: track.coverUrl || undefined,
+          previewUrl: track.previewUrl,
+        },
+      });
+      setActiveRoom((cur) =>
+        cur.id === roomIdAtPick
+          ? {
+              ...cur,
+              musicKey: updated.musicKey,
+              musicUrl: updated.musicUrl,
+              musicMeta: updated.musicMeta,
+            }
+          : cur,
+      );
+      setCustomSong((cur) =>
+        cur && cur.url === track.previewUrl ? { ...cur, isLocal: false } : cur,
+      );
+      notify(`已将「${track.title}」设为房间唱片，访客进屋也能听到 🎵`);
+    } catch (err) {
+      console.warn('[Lovory Vinyl] online song save skipped:', err);
+      notify(`正在试听「${track.title}」，保存云端失败请稍后重试`);
+    } finally {
+      setSongUploading(false);
+    }
+  };
+
   const handleRemoveCustomSong = async () => {
     if (songUploading) return;
     const wasActive = musicTrackId === CUSTOM_TRACK_ID;
-    if (canEdit && activeRoom.musicKey) {
+    if (canEdit && (activeRoom.musicKey || activeRoom.musicMeta)) {
       try {
-        const updated = await updateRoom(activeRoom.id, { musicKey: '' });
+        const updated = await updateRoom(activeRoom.id, { musicKey: '', musicMeta: null });
         setActiveRoom((cur) =>
-          cur.id === updated.id ? { ...cur, musicKey: undefined, musicUrl: undefined } : cur,
+          cur.id === updated.id
+            ? { ...cur, musicKey: undefined, musicUrl: undefined, musicMeta: undefined }
+            : cur,
         );
       } catch {
         notify('歌没删掉，等会儿再试试');
@@ -2249,6 +2327,7 @@ export default function App() {
                     onPrev={() => stepTrack(-1)}
                     onNext={() => stepTrack(1)}
                     onSelectTrack={handleSelectTrack}
+                    onSelectOnlineTrack={(track) => void handleSelectOnlineSong(track)}
                     onPickCustomFile={(file) => void handlePickCustomSong(file)}
                     onRemoveCustomSong={() => void handleRemoveCustomSong()}
                   />

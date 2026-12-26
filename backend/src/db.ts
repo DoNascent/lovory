@@ -193,6 +193,7 @@ export async function initDatabase(): Promise<Database> {
     'completions_count INTEGER NOT NULL DEFAULT 0',
   );
   ensureColumn(dbInstance, 'rooms', 'music_key', 'music_key TEXT');
+  ensureColumn(dbInstance, 'rooms', 'music_meta_json', 'music_meta_json TEXT');
 
   seedShowcaseRooms(dbInstance);
   seedAmaoShowcaseRoom(dbInstance);

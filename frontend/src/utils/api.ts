@@ -1,9 +1,11 @@
 import {
   AuthUser,
   FurnitureInstance,
+  OnlineMusicTrack,
   RoomCompletionRecord,
   RoomData,
   RoomItem,
+  RoomMusicMeta,
   RoomSummary,
   UserAsset,
 } from '../types/room';
@@ -302,13 +304,22 @@ export async function updateRoom(
       | 'musicKey'
       | 'furniture'
     >
-  >,
+  > & { musicMeta?: RoomMusicMeta | null },
 ): Promise<RoomData> {
   const res = await apiFetch<{ room: RoomData }>(`/api/rooms/${encodeURIComponent(id)}`, {
     method: 'PATCH',
     body: JSON.stringify(patch),
   });
   return hydrateRoomUrls(res.room);
+}
+
+export async function searchOnlineMusic(query: string): Promise<OnlineMusicTrack[]> {
+  const q = query.trim();
+  if (!q) return [];
+  const res = await apiFetch<{ tracks: OnlineMusicTrack[] }>(
+    `/api/music/search?q=${encodeURIComponent(q)}`,
+  );
+  return res.tracks || [];
 }
 
 export async function deleteRoom(id: string): Promise<void> {

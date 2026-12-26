@@ -106,6 +106,24 @@ export interface RoomCompletionRecord {
   createdAt: number;
 }
 
+export interface RoomMusicMeta {
+  source: 'upload' | 'online';
+  title: string;
+  artist?: string;
+  coverUrl?: string;
+  previewUrl?: string;
+}
+
+export interface OnlineMusicTrack {
+  id: string;
+  title: string;
+  artist: string;
+  album: string;
+  coverUrl: string;
+  previewUrl: string;
+  durationSec: number;
+}
+
 export interface RoomData {
   id: string;
   ownerId?: string;
@@ -126,9 +144,10 @@ export interface RoomData {
   shareToken?: string;
   coverKey?: string;
   coverUrl?: string;
-  /** 黑胶唱片机里屋主换上的自己的歌（OSS 对象键 / 签名播放地址） */
+  /** 黑胶唱片机里屋主换上的自己的歌（OSS 对象键 / 签名播放地址或在线试听） */
   musicKey?: string;
   musicUrl?: string;
+  musicMeta?: RoomMusicMeta;
   furniture?: FurnitureInstance[];
   customGlbUrl?: string;
   items: RoomItem[];

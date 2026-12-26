@@ -7,6 +7,7 @@ import {
   Music2,
   Pause,
   Play,
+  Search,
   SkipBack,
   SkipForward,
   Trash2,
@@ -19,11 +20,16 @@ import {
   SONG_ACCEPT,
   getBuiltinTrack,
 } from '../utils/roomMusic';
+import { searchOnlineMusic } from '../utils/api';
+import type { OnlineMusicTrack } from '../types/room';
 
 export interface CustomSongInfo {
   name: string;
+  artist?: string;
+  coverUrl?: string;
   url: string;
-  /** true = 只存在这台设备（浏览器本地文件），false = 屋主已存到云端 */
+  source: 'upload' | 'online';
+  /** true = 只存在这台设备（未存云端或访客自选），false = 屋主已存到云端 */
   isLocal: boolean;
 }
 
@@ -40,9 +46,14 @@ interface VinylPanelProps {
   onPrev: () => void;
   onNext: () => void;
   onSelectTrack: (id: string) => void;
+  onSelectOnlineTrack: (track: OnlineMusicTrack) => void;
   onPickCustomFile: (file: File) => void;
   onRemoveCustomSong: () => void;
 }
+
+type VinylTab = 'ambient' | 'search' | 'upload';
+
+const QUICK_QUERIES = ['周杰伦', '久石让', '林俊杰', '陈奕迅', '五月天'];
 
 export const VinylPanel: React.FC<VinylPanelProps> = ({
   open,
@@ -57,21 +68,39 @@ export const VinylPanel: React.FC<VinylPanelProps> = ({
   onPrev,
   onNext,
   onSelectTrack,
+  onSelectOnlineTrack,
   onPickCustomFile,
   onRemoveCustomSong,
 }) => {
   const fileRef = useRef<HTMLInputElement | null>(null);
   const [dragOver, setDragOver] = useState(false);
+  const [activeTab, setActiveTab] = useState<VinylTab>('ambient');
+  const [query, setQuery] = useState('');
+  const [searching, setSearching] = useState(false);
+  const [searchError, setSearchError] = useState('');
+  const [hasSearched, setHasSearched] = useState(false);
+  const [results, setResults] = useState<OnlineMusicTrack[]>([]);
+  const [coverBroken, setCoverBroken] = useState<Record<string, boolean>>({});
 
   const builtin = getBuiltinTrack(trackId);
   const isCustomActive = trackId === CUSTOM_TRACK_ID && Boolean(customSong);
+  const activeCoverUrl =
+    isCustomActive && customSong?.coverUrl && !coverBroken[customSong.coverUrl]
+      ? customSong.coverUrl
+      : '';
   const title = isCustomActive ? customSong!.name : builtin?.title || BUILTIN_TRACKS[0].title;
   const subtitle = isCustomActive
-    ? customSong!.isLocal
-      ? isOwner
-        ? '你自己的歌 · 仅在本机播放'
-        : '访客自选 · 只在这台设备上播放'
-      : '屋主换上的歌 · 每个来的人都能听到'
+    ? [
+        customSong!.artist || '',
+        customSong!.source === 'online' ? '30秒正版试听循环' : '',
+        customSong!.isLocal
+          ? isOwner
+            ? '仅本机播放'
+            : '访客试听 · 不改屋主房间'
+          : '屋主已存云端 · 访客可听',
+      ]
+        .filter(Boolean)
+        .join(' · ')
     : builtin?.subtitle || '';
   const accent = isCustomActive ? '#D97B66' : builtin?.accent || '#E0A46C';
   const emoji = isCustomActive ? '💿' : builtin?.emoji || '🎵';
@@ -82,10 +111,35 @@ export const VinylPanel: React.FC<VinylPanelProps> = ({
   const cardClass = isDark
     ? 'border-white/15 bg-[#221C2A]/95 text-[#F7EFE7]'
     : 'border-white/70 bg-[#FFFBF4]/95 text-[#3B2E27]';
+  const tabBarBg = isDark ? 'bg-white/10' : 'bg-[#3B2E27]/[0.06]';
+  const tabActiveBg = isDark
+    ? 'bg-white/20 text-white shadow-sm'
+    : 'bg-white text-[#3B2E27] shadow-sm';
+  const inputClass = isDark
+    ? 'border-white/15 bg-white/10 text-white placeholder:text-white/40 focus:border-[#E08A74]'
+    : 'border-[#E6D7C8] bg-white text-[#3B2E27] placeholder:text-[#A39286] focus:border-[#D97B66]';
 
   const handleFiles = (files: FileList | null) => {
     const file = files?.[0];
     if (file) onPickCustomFile(file);
+  };
+
+  const runSearch = async (rawKeyword?: string) => {
+    const keyword = (rawKeyword ?? query).trim();
+    if (!keyword) return;
+    if (rawKeyword !== undefined) setQuery(keyword);
+    setSearching(true);
+    setSearchError('');
+    setHasSearched(true);
+    try {
+      const list = await searchOnlineMusic(keyword);
+      setResults(list);
+    } catch (err) {
+      setResults([]);
+      setSearchError(err instanceof Error ? err.message : '搜歌失败，请稍后再试');
+    } finally {
+      setSearching(false);
+    }
   };
 
   return (
@@ -96,7 +150,7 @@ export const VinylPanel: React.FC<VinylPanelProps> = ({
           animate={{ opacity: 1, y: 0, scale: 1 }}
           exit={{ opacity: 0, y: 12, scale: 0.97 }}
           transition={{ type: 'spring', stiffness: 380, damping: 30 }}
-          className={`fixed inset-x-0 bottom-[5rem] z-30 mx-auto w-[min(92vw,372px)] rounded-3xl border p-3.5 shadow-paper backdrop-blur-xl sm:bottom-[5.4rem] sm:p-4 ${cardClass}`}
+          className={`fixed inset-x-0 bottom-[5rem] z-30 mx-auto max-h-[calc(100vh-8rem)] w-[min(92vw,386px)] overflow-y-auto rounded-3xl border p-3.5 shadow-paper backdrop-blur-xl sm:bottom-[5.4rem] sm:p-4 ${cardClass}`}
           role="dialog"
           aria-label="黑胶唱片机"
         >
@@ -126,25 +180,36 @@ export const VinylPanel: React.FC<VinylPanelProps> = ({
           {/* Now playing */}
           <div className="mt-3 flex items-center gap-3">
             <div
-              className="relative h-[74px] w-[74px] shrink-0 rounded-full shadow-[0_8px_18px_rgba(30,20,15,0.28)]"
+              className="relative h-[76px] w-[76px] shrink-0 rounded-full shadow-[0_8px_18px_rgba(30,20,15,0.28)]"
               style={{
                 background:
                   'repeating-radial-gradient(circle at 50% 50%, #1C1A1F 0px, #1C1A1F 2px, #2A2730 3px, #17151A 4px)',
-                animation: 'spin 3.2s linear infinite',
+                animation: 'spin 4.2s linear infinite',
                 animationPlayState: playing ? 'running' : 'paused',
               }}
               aria-hidden
             >
-              <span
-                className="absolute left-1/2 top-1/2 flex h-6 w-6 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full text-[11px] shadow-inner"
-                style={{ background: accent }}
-              >
-                {emoji}
-              </span>
-              <span className="absolute left-1/2 top-1/2 h-1.5 w-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#FFF7EC]" />
+              {activeCoverUrl ? (
+                <img
+                  src={activeCoverUrl}
+                  alt=""
+                  onError={() =>
+                    setCoverBroken((prev) => ({ ...prev, [activeCoverUrl]: true }))
+                  }
+                  className="absolute left-1/2 top-1/2 h-9 w-9 -translate-x-1/2 -translate-y-1/2 rounded-full object-cover ring-2 ring-black/45"
+                />
+              ) : (
+                <span
+                  className="absolute left-1/2 top-1/2 flex h-7 w-7 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full text-[12px] shadow-inner"
+                  style={{ background: accent }}
+                >
+                  {emoji}
+                </span>
+              )}
+              <span className="absolute left-1/2 top-1/2 h-2 w-2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#FFF7EC] ring-1 ring-black/40" />
               {/* 反光高光 */}
               <span
-                className="absolute inset-0 rounded-full"
+                className="pointer-events-none absolute inset-0 rounded-full"
                 style={{
                   background:
                     'linear-gradient(135deg, rgba(255,255,255,0.22) 0%, rgba(255,255,255,0) 38%, rgba(255,255,255,0) 62%, rgba(255,255,255,0.08) 100%)',
@@ -193,15 +258,40 @@ export const VinylPanel: React.FC<VinylPanelProps> = ({
             </button>
           </div>
 
-          {/* Built-in channels */}
-          <div className="mt-3">
-            <div className={`px-1 text-[10px] font-semibold ${subInk}`}>换个频道</div>
-            <div className="mt-1 space-y-1">
+          {/* Source Switch Tabs */}
+          <div className={`mt-3 grid grid-cols-3 gap-1 rounded-2xl p-1 ${tabBarBg}`}>
+            {(
+              [
+                { id: 'ambient', label: '内置氛围' },
+                { id: 'search', label: '在线搜歌' },
+                { id: 'upload', label: '上传本地' },
+              ] as { id: VinylTab; label: string }[]
+            ).map((tab) => {
+              const active = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setActiveTab(tab.id)}
+                  className={`rounded-xl py-1.5 text-[11px] font-semibold transition ${
+                    active ? tabActiveBg : `${subInk} ${rowIdle}`
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Tab 1: Built-in Ambient Channels (+ quick switch for active custom song) */}
+          {activeTab === 'ambient' && (
+            <div className="mt-2.5 space-y-1">
               {BUILTIN_TRACKS.map((t) => {
                 const active = trackId === t.id;
                 return (
                   <button
                     key={t.id}
+                    type="button"
                     onClick={() => onSelectTrack(t.id)}
                     className={`flex w-full items-center gap-2.5 rounded-xl px-2.5 py-1.5 text-left transition ${
                       active
@@ -237,110 +327,318 @@ export const VinylPanel: React.FC<VinylPanelProps> = ({
                   </button>
                 );
               })}
-            </div>
-          </div>
 
-          {/* Custom song */}
-          <div className="mt-3">
-            <div className={`px-1 text-[10px] font-semibold ${subInk}`}>换上自己的歌</div>
-            <input
-              ref={fileRef}
-              type="file"
-              accept={SONG_ACCEPT}
-              className="hidden"
-              onChange={(e) => {
-                handleFiles(e.target.files);
-                e.target.value = '';
-              }}
-            />
-            {customSong ? (
-              <div
-                className={`mt-1 flex items-center gap-2 rounded-xl px-2.5 py-2 ${
-                  isCustomActive
-                    ? isDark
-                      ? 'bg-white/15 ring-1 ring-white/25'
-                      : 'bg-[#D97B66]/15 ring-1 ring-[#D97B66]/35'
-                    : isDark
-                      ? 'bg-white/[0.06]'
-                      : 'bg-black/[0.035]'
-                }`}
-              >
-                <button
-                  onClick={() => onSelectTrack(CUSTOM_TRACK_ID)}
-                  className="flex min-w-0 flex-1 items-center gap-2 text-left"
-                  title="播放这首"
+              {customSong && (
+                <div
+                  className={`mt-1.5 flex items-center gap-2 rounded-xl px-2.5 py-1.5 ${
+                    isCustomActive
+                      ? isDark
+                        ? 'bg-white/15 ring-1 ring-white/25'
+                        : 'bg-[#D97B66]/15 ring-1 ring-[#D97B66]/35'
+                      : isDark
+                        ? 'bg-white/[0.06]'
+                        : 'bg-black/[0.035]'
+                  }`}
                 >
-                  <Music2 className="h-4 w-4 shrink-0" style={{ color: accent }} />
-                  <span className="min-w-0 flex-1">
-                    <span className={`block truncate text-xs font-semibold ${ink}`}>{customSong.name}</span>
-                    <span className={`block truncate text-[10px] ${subInk}`}>
-                      {customSong.isLocal ? '本机自选' : '屋主云端藏歌'}
+                  <button
+                    type="button"
+                    onClick={() => onSelectTrack(CUSTOM_TRACK_ID)}
+                    className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                    title="切换到这首歌"
+                  >
+                    {customSong.coverUrl && !coverBroken[customSong.coverUrl] ? (
+                      <img
+                        src={customSong.coverUrl}
+                        alt=""
+                        className="h-7 w-7 shrink-0 rounded-lg object-cover"
+                      />
+                    ) : (
+                      <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#D97B66]/15">
+                        <Music2 className="h-3.5 w-3.5" style={{ color: '#D97B66' }} />
+                      </span>
+                    )}
+                    <span className="min-w-0 flex-1">
+                      <span className={`block truncate text-xs font-semibold ${ink}`}>
+                        {customSong.name}
+                      </span>
+                      <span className={`block truncate text-[10px] ${subInk}`}>
+                        {customSong.artist
+                          ? `${customSong.artist} · ${customSong.source === 'online' ? '在线试听' : '自选歌'}`
+                          : customSong.isLocal
+                            ? '本机自选'
+                            : '房间藏歌'}
+                      </span>
                     </span>
-                  </span>
-                </button>
-                <button
-                  onClick={() => fileRef.current?.click()}
-                  disabled={uploading}
-                  className={`shrink-0 rounded-lg px-2 py-1 text-[10px] font-semibold transition disabled:opacity-50 ${rowIdle}`}
-                  title="换一首"
-                >
-                  换一首
-                </button>
-                <button
-                  onClick={onRemoveCustomSong}
-                  disabled={uploading}
-                  className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-lg transition disabled:opacity-50 ${rowIdle}`}
-                  title="移除这首歌"
-                  aria-label="移除这首歌"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </button>
-              </div>
-            ) : (
-              <button
-                onClick={() => fileRef.current?.click()}
-                onDragOver={(e) => {
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onRemoveCustomSong}
+                    disabled={uploading}
+                    className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-lg transition disabled:opacity-50 ${rowIdle}`}
+                    title="移除这首歌"
+                    aria-label="移除这首歌"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Tab 2: Online Music Search (Apple iTunes official 30s preview + album art) */}
+          {activeTab === 'search' && (
+            <div className="mt-2.5">
+              <form
+                onSubmit={(e) => {
                   e.preventDefault();
-                  setDragOver(true);
+                  void runSearch();
                 }}
-                onDragLeave={() => setDragOver(false)}
-                onDrop={(e) => {
-                  e.preventDefault();
-                  setDragOver(false);
-                  handleFiles(e.dataTransfer.files);
-                }}
-                disabled={uploading}
-                className={`mt-1 flex w-full items-center justify-center gap-2 rounded-xl border border-dashed px-3 py-2.5 text-xs font-semibold transition disabled:opacity-60 ${
-                  dragOver
-                    ? isDark
-                      ? 'border-white/50 bg-white/10'
-                      : 'border-[#D97B66] bg-[#D97B66]/10'
-                    : isDark
-                      ? 'border-white/20 hover:bg-white/[0.06]'
-                      : 'border-[#D9B8A6] hover:bg-black/[0.035]'
-                }`}
+                className="flex items-center gap-1.5"
               >
-                {uploading ? (
-                  <>
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                    <span>正在把你的歌存进云端…</span>
-                  </>
-                ) : (
-                  <>
-                    <Upload className="h-4 w-4" style={{ color: accent }} />
-                    <span>选一首自己的歌（mp3 / m4a / wav，≤10MB）</span>
-                  </>
-                )}
-              </button>
-            )}
-            <p className={`mt-1.5 px-1 text-[10px] leading-relaxed ${subInk}`}>
-              {isOwner
-                ? customSong && !customSong.isLocal
-                  ? '这首歌已经存在云端，来参观的人都能听到。'
-                  : '换上的歌会存在云端，所有来参观的人都能听到。'
-                : '访客换的歌只在自己这台设备上播放，不会改动屋主的房间。'}
-            </p>
-          </div>
+                <div className="relative flex-1">
+                  <Search
+                    className={`pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 ${subInk}`}
+                  />
+                  <input
+                    type="text"
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                    placeholder="搜歌名或歌手，如 晴天、周杰伦…"
+                    maxLength={60}
+                    className={`w-full rounded-xl border py-1.5 pl-8 pr-2.5 text-xs outline-none transition ${inputClass}`}
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={searching || !query.trim()}
+                  className="flex h-8 shrink-0 items-center justify-center gap-1 rounded-xl bg-[#D97B66] px-3 text-xs font-semibold text-white transition hover:brightness-105 disabled:opacity-50"
+                >
+                  {searching ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : '搜索'}
+                </button>
+              </form>
+
+              {/* Quick suggestions before first search */}
+              {!hasSearched && (
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {QUICK_QUERIES.map((kw) => (
+                    <button
+                      key={kw}
+                      type="button"
+                      onClick={() => void runSearch(kw)}
+                      className={`rounded-full px-2.5 py-1 text-[11px] font-medium transition ${
+                        isDark
+                          ? 'bg-white/10 text-white/80 hover:bg-white/20'
+                          : 'bg-[#3B2E27]/[0.06] text-[#6B5B50] hover:bg-[#D97B66]/15 hover:text-[#B8563E]'
+                      }`}
+                    >
+                      {kw}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {/* Search results */}
+              {searchError && (
+                <div className="mt-2 rounded-xl bg-rose-500/15 px-3 py-2 text-[11px] text-rose-400">
+                  {searchError}
+                </div>
+              )}
+
+              {hasSearched && !searching && !searchError && results.length === 0 && (
+                <div className={`mt-3 py-4 text-center text-xs ${subInk}`}>
+                  没找到可试听的歌曲，换个歌名或歌手试试
+                </div>
+              )}
+
+              {results.length > 0 && (
+                <div className="mt-2 max-h-[192px] space-y-1 overflow-y-auto pr-0.5">
+                  {results.map((track) => {
+                    const isThisPlaying =
+                      isCustomActive && customSong?.url === track.previewUrl;
+                    return (
+                      <button
+                        key={track.id}
+                        type="button"
+                        onClick={() => onSelectOnlineTrack(track)}
+                        disabled={uploading}
+                        className={`flex w-full items-center gap-2.5 rounded-xl px-2 py-1.5 text-left transition disabled:opacity-60 ${
+                          isThisPlaying
+                            ? isDark
+                              ? 'bg-white/15 ring-1 ring-white/25'
+                              : 'bg-[#D97B66]/15 ring-1 ring-[#D97B66]/35'
+                            : rowIdle
+                        }`}
+                      >
+                        {track.coverUrl && !coverBroken[track.coverUrl] ? (
+                          <img
+                            src={track.coverUrl}
+                            alt=""
+                            onError={() =>
+                              setCoverBroken((prev) => ({ ...prev, [track.coverUrl]: true }))
+                            }
+                            className="h-9 w-9 shrink-0 rounded-lg object-cover shadow-sm"
+                          />
+                        ) : (
+                          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#D97B66]/15">
+                            <Music2 className="h-4 w-4 text-[#D97B66]" />
+                          </span>
+                        )}
+                        <span className="min-w-0 flex-1">
+                          <span className={`block truncate text-xs font-semibold ${ink}`}>
+                            {track.title}
+                          </span>
+                          <span className={`block truncate text-[10px] ${subInk}`}>
+                            {track.artist}
+                            {track.album ? ` · ${track.album}` : ''}
+                          </span>
+                        </span>
+                        {isThisPlaying && playing ? (
+                          <span className="flex shrink-0 items-end gap-[2px] pr-1" aria-hidden>
+                            {[0, 1, 2].map((i) => (
+                              <span
+                                key={i}
+                                className="w-[2.5px] rounded-full"
+                                style={{
+                                  height: 12,
+                                  background: accent,
+                                  transformOrigin: 'bottom',
+                                  animation: `lovoryEq 0.9s ease-in-out ${i * 0.16}s infinite`,
+                                }}
+                              />
+                            ))}
+                          </span>
+                        ) : (
+                          <span
+                            className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full ${
+                              isDark ? 'bg-white/10' : 'bg-[#D97B66]/15 text-[#D97B66]'
+                            }`}
+                          >
+                            <Play className="ml-0.5 h-3 w-3" />
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              <p className={`mt-2 px-1 text-[10px] leading-relaxed ${subInk}`}>
+                在线曲库提供 30 秒正版试听循环（带专辑封面）。
+                {isOwner
+                  ? '选中后会存到房间，所有来参观的人都能听到；想放完整版可在「上传本地」里传音频。'
+                  : '访客点播只在当前设备播放，不会改动屋主的房间。'}
+              </p>
+            </div>
+          )}
+
+          {/* Tab 3: Upload local full song */}
+          {activeTab === 'upload' && (
+            <div className="mt-2.5">
+              <input
+                ref={fileRef}
+                type="file"
+                accept={SONG_ACCEPT}
+                className="hidden"
+                onChange={(e) => {
+                  handleFiles(e.target.files);
+                  e.target.value = '';
+                }}
+              />
+              {customSong && customSong.source === 'upload' ? (
+                <div
+                  className={`flex items-center gap-2 rounded-xl px-2.5 py-2 ${
+                    isCustomActive
+                      ? isDark
+                        ? 'bg-white/15 ring-1 ring-white/25'
+                        : 'bg-[#D97B66]/15 ring-1 ring-[#D97B66]/35'
+                      : isDark
+                        ? 'bg-white/[0.06]'
+                        : 'bg-black/[0.035]'
+                  }`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => onSelectTrack(CUSTOM_TRACK_ID)}
+                    className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                    title="播放这首"
+                  >
+                    <Music2 className="h-4 w-4 shrink-0" style={{ color: accent }} />
+                    <span className="min-w-0 flex-1">
+                      <span className={`block truncate text-xs font-semibold ${ink}`}>
+                        {customSong.name}
+                      </span>
+                      <span className={`block truncate text-[10px] ${subInk}`}>
+                        {customSong.isLocal ? '本机自选' : '屋主云端藏歌'}
+                      </span>
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => fileRef.current?.click()}
+                    disabled={uploading}
+                    className={`shrink-0 rounded-lg px-2 py-1 text-[10px] font-semibold transition disabled:opacity-50 ${rowIdle}`}
+                    title="换一首"
+                  >
+                    换一首
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onRemoveCustomSong}
+                    disabled={uploading}
+                    className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-lg transition disabled:opacity-50 ${rowIdle}`}
+                    title="移除这首歌"
+                    aria-label="移除这首歌"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => fileRef.current?.click()}
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    setDragOver(true);
+                  }}
+                  onDragLeave={() => setDragOver(false)}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    setDragOver(false);
+                    handleFiles(e.dataTransfer.files);
+                  }}
+                  disabled={uploading}
+                  className={`flex w-full items-center justify-center gap-2 rounded-xl border border-dashed px-3 py-3 text-xs font-semibold transition disabled:opacity-60 ${
+                    dragOver
+                      ? isDark
+                        ? 'border-white/50 bg-white/10'
+                        : 'border-[#D97B66] bg-[#D97B66]/10'
+                      : isDark
+                        ? 'border-white/20 hover:bg-white/[0.06]'
+                        : 'border-[#D9B8A6] hover:bg-black/[0.035]'
+                  }`}
+                >
+                  {uploading ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                      <span>正在把你的歌存进云端…</span>
+                    </>
+                  ) : (
+                    <>
+                      <Upload className="h-4 w-4" style={{ color: accent }} />
+                      <span>选一首完整音频（mp3 / m4a / wav，≤10MB）</span>
+                    </>
+                  )}
+                </button>
+              )}
+              <p className={`mt-2 px-1 text-[10px] leading-relaxed ${subInk}`}>
+                {isOwner
+                  ? customSong && customSong.source === 'upload' && !customSong.isLocal
+                    ? '这首歌已经存在云端，所有来参观的人都能听到完整版。'
+                    : '上传后存在云端，所有来参观的人都能听到完整版。'
+                  : '访客上传的歌只在当前设备播放，不会改动屋主的房间。'}
+              </p>
+            </div>
+          )}
 
           {/* 旋转与律动动画 */}
           <style>{`

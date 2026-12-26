@@ -67,6 +67,7 @@ interface RoomRow {
   share_token?: string;
   completions_count?: number;
   music_key?: string | null;
+  music_meta_json?: string | null;
   created_at: number;
   updated_at: number;
   owner_nickname?: string;
@@ -337,6 +338,77 @@ function hasValidShareAccess(row: RoomRow, shareTokenParam: unknown): boolean {
   return crypto.timingSafeEqual(Buffer.from(candidate), Buffer.from(row.share_token));
 }
 
+interface RoomMusicMeta {
+  source: 'upload' | 'online';
+  title: string;
+  artist?: string;
+  coverUrl?: string;
+  previewUrl?: string;
+}
+
+interface OnlineMusicTrack {
+  id: string;
+  title: string;
+  artist: string;
+  album: string;
+  coverUrl: string;
+  previewUrl: string;
+  durationSec: number;
+}
+
+function isAllowedAppleUrl(raw: unknown, kind: 'audio' | 'image'): boolean {
+  if (typeof raw !== 'string') return false;
+  try {
+    const u = new URL(raw.trim());
+    if (u.protocol !== 'https:') return false;
+    const host = u.hostname.toLowerCase();
+    if (kind === 'audio') {
+      return host === 'audio-ssl.itunes.apple.com' || host.endsWith('.mzstatic.com');
+    }
+    return host.endsWith('.mzstatic.com') || host.endsWith('.apple.com');
+  } catch {
+    return false;
+  }
+}
+
+function sanitizeMusicMeta(raw: unknown): RoomMusicMeta | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as Record<string, unknown>;
+  const source = obj.source === 'online' ? 'online' : obj.source === 'upload' ? 'upload' : null;
+  if (!source) return null;
+  const title = String(obj.title || '').trim().slice(0, 80);
+  if (!title) return null;
+  const artist = typeof obj.artist === 'string' ? obj.artist.trim().slice(0, 60) : '';
+  const coverUrl =
+    typeof obj.coverUrl === 'string' && isAllowedAppleUrl(obj.coverUrl, 'image')
+      ? obj.coverUrl.trim()
+      : undefined;
+  if (source === 'online') {
+    if (!isAllowedAppleUrl(obj.previewUrl, 'audio')) return null;
+    return {
+      source: 'online',
+      title,
+      ...(artist ? { artist } : {}),
+      ...(coverUrl ? { coverUrl } : {}),
+      previewUrl: String(obj.previewUrl).trim(),
+    };
+  }
+  return {
+    source: 'upload',
+    title,
+    ...(artist ? { artist } : {}),
+  };
+}
+
+function parseMusicMetaJson(raw: string | null | undefined): RoomMusicMeta | undefined {
+  if (!raw) return undefined;
+  try {
+    return sanitizeMusicMeta(JSON.parse(raw)) || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** Signs the room's uploaded vinyl song (if any). Only user uploads under uploads/ are valid. */
 async function signMusicUrlIfPresent(musicKey: string | null | undefined): Promise<string | undefined> {
   if (!musicKey || !musicKey.startsWith('uploads/') || !isValidObjectKey(musicKey)) return undefined;
@@ -353,11 +425,14 @@ async function hydrateRoom(row: RoomRow, viewerId?: string, viaShareLink = false
     'SELECT * FROM room_items WHERE room_id = ? ORDER BY created_at ASC',
     [row.id],
   );
-  const [hydratedItems, coverUrl, musicUrl] = await Promise.all([
+  const [hydratedItems, coverUrl, signedMusicUrl] = await Promise.all([
     Promise.all(items.map((it) => hydrateItem(it, isOwner))),
     signCoverUrlIfPresent(row.cover_key),
     signMusicUrlIfPresent(row.music_key),
   ]);
+  const musicMeta = parseMusicMetaJson(row.music_meta_json);
+  const musicUrl =
+    signedMusicUrl || (musicMeta?.source === 'online' ? musicMeta.previewUrl : undefined);
   return {
     id: row.id,
     ownerId: row.owner_id,
@@ -385,6 +460,7 @@ async function hydrateRoom(row: RoomRow, viewerId?: string, viaShareLink = false
       : {}),
     coverUrl,
     musicUrl,
+    ...(musicMeta ? { musicMeta } : {}),
     furniture: parseFurnitureJson(row.furniture_json),
     customGlbUrl: row.custom_glb_url || undefined,
     items: hydratedItems,
@@ -550,6 +626,105 @@ async function bootstrap() {
       service: 'lovory',
       time: new Date().toISOString(),
     });
+  });
+
+  // === ONLINE MUSIC SEARCH (Apple iTunes Search API proxy with TTL cache) ===
+  const musicSearchCache = new Map<string, { expiresAt: number; tracks: OnlineMusicTrack[] }>();
+  const musicRateBuckets = new Map<string, { resetAt: number; count: number }>();
+
+  app.get('/api/music/search', async (req: Request, res: Response) => {
+    const q = String(req.query.q || '').trim().slice(0, 60);
+    if (!q) {
+      res.json({ tracks: [] });
+      return;
+    }
+
+    const now = Date.now();
+    const cacheKey = q.toLowerCase();
+    const cached = musicSearchCache.get(cacheKey);
+    if (cached && cached.expiresAt > now) {
+      res.setHeader('Cache-Control', 'public, max-age=300');
+      res.json({ tracks: cached.tracks });
+      return;
+    }
+
+    const ip = req.ip || 'unknown';
+    const bucket = musicRateBuckets.get(ip);
+    if (!bucket || bucket.resetAt <= now) {
+      musicRateBuckets.set(ip, { resetAt: now + 60_000, count: 1 });
+    } else {
+      bucket.count += 1;
+      if (bucket.count > 40) {
+        res.status(429).json({ error: '搜歌太频繁了，稍等几秒再试' });
+        return;
+      }
+    }
+    if (musicRateBuckets.size > 500) {
+      for (const [k, v] of musicRateBuckets) {
+        if (v.resetAt <= now) musicRateBuckets.delete(k);
+      }
+    }
+
+    try {
+      const apiUrl = `https://itunes.apple.com/search?term=${encodeURIComponent(q)}&country=hk&media=music&entity=song&limit=14&lang=zh_cn`;
+      const upstream = await fetch(apiUrl, {
+        signal: AbortSignal.timeout(6500),
+        headers: { Accept: 'application/json' },
+      });
+      if (!upstream.ok) {
+        res.status(502).json({ error: '在线曲库暂时不可用，请稍后再试' });
+        return;
+      }
+      const data = (await upstream.json()) as {
+        results?: Array<{
+          trackId?: number;
+          trackName?: string;
+          artistName?: string;
+          collectionName?: string;
+          artworkUrl100?: string;
+          previewUrl?: string;
+          trackTimeMillis?: number;
+        }>;
+      };
+
+      const seen = new Set<string>();
+      const tracks: OnlineMusicTrack[] = [];
+      for (const r of data.results || []) {
+        const title = String(r.trackName || '').trim();
+        const artist = String(r.artistName || '').trim();
+        const previewUrl = String(r.previewUrl || '').trim();
+        if (!title || !isAllowedAppleUrl(previewUrl, 'audio')) continue;
+        const dedupeKey = `${title.toLowerCase()}::${artist.toLowerCase()}`;
+        if (seen.has(dedupeKey)) continue;
+        seen.add(dedupeKey);
+
+        const rawArt = String(r.artworkUrl100 || '').trim();
+        const coverUrl = isAllowedAppleUrl(rawArt, 'image')
+          ? rawArt.replace(/100x100bb(?=\.\w+$)/i, '200x200bb')
+          : '';
+
+        tracks.push({
+          id: String(r.trackId || dedupeKey),
+          title: title.slice(0, 80),
+          artist: (artist || '未知歌手').slice(0, 60),
+          album: String(r.collectionName || '').trim().slice(0, 80),
+          coverUrl,
+          previewUrl,
+          durationSec: Math.round((Number(r.trackTimeMillis) || 30_000) / 1000),
+        });
+        if (tracks.length >= 10) break;
+      }
+
+      if (musicSearchCache.size >= 300) {
+        const firstKey = musicSearchCache.keys().next().value;
+        if (firstKey) musicSearchCache.delete(firstKey);
+      }
+      musicSearchCache.set(cacheKey, { expiresAt: now + 15 * 60_000, tracks });
+      res.setHeader('Cache-Control', 'public, max-age=300');
+      res.json({ tracks });
+    } catch {
+      res.status(502).json({ error: '在线曲库连接超时，请稍后再试' });
+    }
   });
 
   // === OSS-ACCELERATED STATIC ASSET REDIRECTS (0 server bandwidth in production!) ===
@@ -1258,37 +1433,60 @@ async function bootstrap() {
     }
 
     let musicKey = existing.music_key || null;
+    let musicMetaJson = existing.music_meta_json || null;
+    const oldMusicToCleanup = () => {
+      if (
+        existing.music_key &&
+        existing.music_key.startsWith('uploads/') &&
+        !isMusicKeyReferencedElsewhere(existing.music_key, existing.id)
+      ) {
+        void deleteObjectBestEffort(existing.music_key);
+      }
+    };
+
     if (req.body?.musicKey !== undefined) {
       const rawMusic = req.body.musicKey;
       if (rawMusic === null || rawMusic === '') {
-        if (
-          existing.music_key &&
-          existing.music_key.startsWith('uploads/') &&
-          !isMusicKeyReferencedElsewhere(existing.music_key, existing.id)
-        ) {
-          void deleteObjectBestEffort(existing.music_key);
-        }
+        oldMusicToCleanup();
         musicKey = null;
+        if (req.body?.musicMeta === undefined) {
+          musicMetaJson = null;
+        }
       } else if (typeof rawMusic === 'string') {
         const candidate = rawMusic.trim();
         if (!isValidObjectKey(candidate) || !candidate.startsWith('uploads/')) {
           res.status(400).json({ error: '无效歌曲对象键' });
           return;
         }
-        if (
-          existing.music_key &&
-          existing.music_key !== candidate &&
-          existing.music_key.startsWith('uploads/') &&
-          !isMusicKeyReferencedElsewhere(existing.music_key, existing.id)
-        ) {
-          void deleteObjectBestEffort(existing.music_key);
+        if (existing.music_key && existing.music_key !== candidate) {
+          oldMusicToCleanup();
         }
         musicKey = candidate;
       }
     }
 
+    if (req.body?.musicMeta !== undefined) {
+      const rawMeta = req.body.musicMeta;
+      if (rawMeta === null || rawMeta === '') {
+        musicMetaJson = null;
+      } else {
+        const cleanMeta = sanitizeMusicMeta(rawMeta);
+        if (!cleanMeta) {
+          res.status(400).json({ error: '无效歌曲信息' });
+          return;
+        }
+        if (cleanMeta.source === 'online') {
+          if (musicKey) {
+            oldMusicToCleanup();
+            musicKey = null;
+          }
+        }
+        musicMetaJson = JSON.stringify(cleanMeta);
+      }
+    }
+
     runExec(
-      `UPDATE rooms SET name = ?, subtitle = ?, love_target = ?, theme_id = ?, is_public = ?, doorplate_style = ?, closing_note = ?, reward_text = ?, share_enabled = ?, share_token = ?, cover_key = ?, music_key = ?, furniture_json = ?, updated_at = ? WHERE id = ?`,
+      `UPDATE rooms SET name = ?, subtitle = ?, love_target = ?, theme_id = ?, is_public = ?, doorplate_style = ?, closing_note = ?, reward_text = ?, share_enabled = ?, share_token = ?, cover_key = ?, music_key = ?, music_meta_json = ?, furniture_json = ?, updated_at = ? WHERE id = ?`,
       [
         name,
         subtitle,
@@ -1302,6 +1500,7 @@ async function bootstrap() {
         shareToken,
         coverKey,
         musicKey,
+        musicMetaJson,
         furnitureJson,
         Date.now(),
         existing.id,
