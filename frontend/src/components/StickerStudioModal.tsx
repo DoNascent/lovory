@@ -120,6 +120,7 @@ export const StickerStudioModal: React.FC<StickerStudioModalProps> = ({
   const [result, setResult] = useState<StickerizeResult | null>(null);
 
   const [title, setTitle] = useState('');
+  const [showTitleOnImage, setShowTitleOnImage] = useState(true);
   const [date, setDate] = useState('');
   const [story, setStory] = useState('');
 
@@ -181,6 +182,7 @@ export const StickerStudioModal: React.FC<StickerStudioModalProps> = ({
     setCutoutStyle('diecut');
     setResult(null);
     setTitle('');
+    setShowTitleOnImage(true);
     setDate('');
     setStory('');
     setProgressText('');
@@ -196,18 +198,21 @@ export const StickerStudioModal: React.FC<StickerStudioModalProps> = ({
     nextMode: ProcessMode,
     nextStyle: CutoutStyle,
     nextBorder: number,
+    caption: string,
   ) =>
-    `${nextMode}:${nextMode === 'manual' ? manualVersionRef.current : 0}|${nextMode === 'raw' ? 'raw' : `${nextStyle}|${nextBorder}`}`;
+    `${nextMode}:${nextMode === 'manual' ? manualVersionRef.current : 0}|${nextMode === 'raw' ? 'raw' : `${nextStyle}|${nextBorder}`}|${caption}`;
 
   const runPipeline = async (
     file: File,
     nextMode: ProcessMode,
     nextStyle: CutoutStyle,
     nextBorder: number,
+    caption: string,
     forceBypassCache = false,
     silentRefresh = false,
   ) => {
-    const cacheKey = makeCacheKey(nextMode, nextStyle, nextBorder);
+    const cleanCaption = caption.trim();
+    const cacheKey = makeCacheKey(nextMode, nextStyle, nextBorder, cleanCaption);
     if (!forceBypassCache) {
       const cached = resultCacheRef.current.get(cacheKey);
       if (cached) {
@@ -242,6 +247,7 @@ export const StickerStudioModal: React.FC<StickerStudioModalProps> = ({
         precomputedCutoutBlob: precomputed,
         warmth: 0,
         borderSize: nextBorder,
+        captionText: cleanCaption,
         onProgress: (stage, ratio) => {
           if (runIdRef.current !== thisRun || canSilent) return;
           setProgressText(stage);
@@ -267,13 +273,13 @@ export const StickerStudioModal: React.FC<StickerStudioModalProps> = ({
     }
   };
 
-  const scheduleLiveBorder = (nextBorder: number) => {
-    if (!sourceFile || !processMode || processMode === 'raw' || isProcessing) return;
+  const scheduleLiveRefresh = (nextBorder: number, nextCaption: string) => {
+    if (!sourceFile || !processMode || isProcessing) return;
     if (liveTimerRef.current) window.clearTimeout(liveTimerRef.current);
     liveTimerRef.current = window.setTimeout(() => {
       liveTimerRef.current = null;
-      void runPipeline(sourceFile, processMode, cutoutStyle, nextBorder, false, true);
-    }, 55);
+      void runPipeline(sourceFile, processMode, cutoutStyle, nextBorder, nextCaption, false, true);
+    }, 75);
   };
 
   const handleFileChange = (file: File | undefined) => {
@@ -367,26 +373,28 @@ export const StickerStudioModal: React.FC<StickerStudioModalProps> = ({
     handleFileChange(dropped);
   };
 
+  const currentCaption = showTitleOnImage ? title : '';
+
   const handleSelectProcessMode = (nextMode: ProcessMode) => {
     setProcessMode(nextMode);
     if (!sourceFile) return;
     if (nextMode === 'manual') {
       if (manualCutoutBlobRef.current) {
         setManualEditing(false);
-        void runPipeline(sourceFile, 'manual', cutoutStyle, borderSize);
+        void runPipeline(sourceFile, 'manual', cutoutStyle, borderSize, currentCaption);
       } else {
         setManualEditing(true);
       }
       return;
     }
     setManualEditing(false);
-    void runPipeline(sourceFile, nextMode, cutoutStyle, borderSize);
+    void runPipeline(sourceFile, nextMode, cutoutStyle, borderSize, currentCaption);
   };
 
   const handleSelectCutoutStyle = (nextStyle: CutoutStyle) => {
     setCutoutStyle(nextStyle);
     if (!sourceFile || !processMode || processMode === 'raw') return;
-    void runPipeline(sourceFile, processMode, nextStyle, borderSize, false, true);
+    void runPipeline(sourceFile, processMode, nextStyle, borderSize, currentCaption, false, true);
   };
 
   const handleRetryCutout = () => {
@@ -395,7 +403,7 @@ export const StickerStudioModal: React.FC<StickerStudioModalProps> = ({
     resultCacheRef.current.clear();
     setProcessMode('ai');
     setManualEditing(false);
-    void runPipeline(sourceFile, 'ai', cutoutStyle, borderSize, true);
+    void runPipeline(sourceFile, 'ai', cutoutStyle, borderSize, currentCaption, true);
   };
 
   const handleApplyManualCutout = (blob: Blob) => {
@@ -404,7 +412,7 @@ export const StickerStudioModal: React.FC<StickerStudioModalProps> = ({
     setProcessMode('manual');
     setManualEditing(false);
     if (sourceFile) {
-      void runPipeline(sourceFile, 'manual', cutoutStyle, borderSize);
+      void runPipeline(sourceFile, 'manual', cutoutStyle, borderSize, currentCaption);
     }
   };
 
@@ -688,7 +696,7 @@ export const StickerStudioModal: React.FC<StickerStudioModalProps> = ({
                             onChange={(e) => {
                               const next = Number(e.target.value);
                               setBorderSize(next);
-                              scheduleLiveBorder(next);
+                              scheduleLiveRefresh(next, currentCaption);
                             }}
                             className="mt-1 w-full accent-[#D97B66]"
                           />
@@ -723,15 +731,53 @@ export const StickerStudioModal: React.FC<StickerStudioModalProps> = ({
               {/* Right Column: Clean Memory Details (Zero premature drag-tutorial walls of text!) */}
               <div className="flex flex-col gap-3.5">
                 <div>
-                  <label className="mb-1 flex items-center gap-1.5 text-xs font-medium text-[#6C584C]">
-                    <span>物件名称</span>
-                    <span className="rounded bg-rose-50 px-1.5 py-0.5 text-[10px] font-semibold text-rose-600">
-                      必填
-                    </span>
-                  </label>
+                  <div className="mb-1 flex items-center justify-between gap-2">
+                    <label className="flex items-center gap-1.5 text-xs font-medium text-[#6C584C]">
+                      <span>物件名称</span>
+                      <span className="rounded bg-rose-50 px-1.5 py-0.5 text-[10px] font-semibold text-rose-600">
+                        必填
+                      </span>
+                    </label>
+                    <div className="inline-flex items-center gap-0.5 rounded-lg bg-[#EFE3D1]/80 p-0.5 text-[10px]">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowTitleOnImage(true);
+                          scheduleLiveRefresh(borderSize, title);
+                        }}
+                        className={`rounded-md px-2 py-0.5 font-semibold transition ${
+                          showTitleOnImage
+                            ? 'bg-[#D97B66] text-white shadow-sm'
+                            : 'text-[#6C584C] hover:bg-white/60'
+                        }`}
+                      >
+                        显示名称
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowTitleOnImage(false);
+                          scheduleLiveRefresh(borderSize, '');
+                        }}
+                        className={`rounded-md px-2 py-0.5 font-semibold transition ${
+                          !showTitleOnImage
+                            ? 'bg-[#D97B66] text-white shadow-sm'
+                            : 'text-[#6C584C] hover:bg-white/60'
+                        }`}
+                      >
+                        不显示
+                      </button>
+                    </div>
+                  </div>
                   <input
                     value={title}
-                    onChange={(e) => setTitle(e.target.value)}
+                    onChange={(e) => {
+                      const next = e.target.value;
+                      setTitle(next);
+                      if (showTitleOnImage) {
+                        scheduleLiveRefresh(borderSize, next);
+                      }
+                    }}
                     placeholder="给这件小物起个名字"
                     className="w-full rounded-xl border border-[#E2CEB3] bg-white px-3 py-2 text-sm text-[#3A2E28] outline-none focus:border-[#D97B66]"
                   />

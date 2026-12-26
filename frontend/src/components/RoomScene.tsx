@@ -1755,80 +1755,115 @@ export const RoomScene: React.FC<RoomSceneProps> = ({
   }, []);
 
   const isNight = timeOfDay === 'night';
-  const ambientOrbs = useMemo(() => {
+  const backdropTheme = useMemo(() => {
     if (isNight) {
       return {
-        a: 'rgba(116, 134, 232, 0.26)',
-        b: 'rgba(176, 118, 198, 0.20)',
-        c: 'rgba(255, 196, 128, 0.14)',
+        sky: 'linear-gradient(180deg, #0E1532 0%, #1B244B 44%, #2B2A52 74%, #1A1A32 100%)',
+        orbA: 'rgba(118, 146, 255, 0.42)',
+        orbB: 'rgba(182, 118, 224, 0.34)',
+        orbC: 'rgba(255, 198, 128, 0.24)',
+        hillBack: '#21294E',
+        hillFront: '#171C38',
       };
     }
     if (theme.id === 'starlight-oshi') {
       return {
-        a: 'rgba(186, 152, 245, 0.34)',
-        b: 'rgba(246, 186, 218, 0.30)',
-        c: 'rgba(174, 212, 255, 0.24)',
+        sky: 'linear-gradient(180deg, #C7BAEE 0%, #E2D5F7 42%, #F6DFEA 74%, #E6D6EE 100%)',
+        orbA: 'rgba(166, 134, 240, 0.55)',
+        orbB: 'rgba(246, 166, 206, 0.52)',
+        orbC: 'rgba(160, 210, 255, 0.44)',
+        hillBack: '#C9B7E4',
+        hillFront: '#B6A2D6',
       };
     }
     if (theme.id === 'midnight-study') {
       return {
-        a: 'rgba(218, 138, 84, 0.22)',
-        b: 'rgba(128, 92, 148, 0.22)',
-        c: 'rgba(92, 118, 178, 0.18)',
+        sky: 'linear-gradient(180deg, #1E192D 0%, #2D233D 46%, #3E2D3C 78%, #221A26 100%)',
+        orbA: 'rgba(232, 144, 86, 0.42)',
+        orbB: 'rgba(148, 102, 182, 0.38)',
+        orbC: 'rgba(104, 136, 206, 0.32)',
+        hillBack: '#2C2236',
+        hillFront: '#1E1726',
       };
     }
-    // cream-wood warm sunlit meadow haze
+    // cream-wood: warm sunset-meadow sky echoing Lovory's open-world grass hill!
     return {
-      a: 'rgba(246, 186, 136, 0.34)',
-      b: 'rgba(238, 156, 138, 0.24)',
-      c: 'rgba(196, 218, 168, 0.24)',
+      sky: 'linear-gradient(180deg, #D9C4B4 0%, #F2DEC8 38%, #F9E8D2 66%, #E5CFBA 100%)',
+      orbA: 'rgba(242, 168, 116, 0.55)',
+      orbB: 'rgba(234, 138, 122, 0.44)',
+      orbC: 'rgba(166, 204, 142, 0.46)',
+      hillBack: '#D8BFA4',
+      hillFront: '#C8AC8E',
     };
   }, [isNight, theme.id]);
 
   return (
     <div
       className="relative h-full w-full overflow-hidden select-none"
-      style={{ background: theme.bgGradient }}
+      style={{ background: backdropTheme.sky }}
     >
-      {/* 夜晚背景：与白天渐变交叉淡入淡出 */}
-      <div
-        className="pointer-events-none absolute inset-0 transition-opacity duration-[1400ms] ease-out"
-        style={{ background: theme.night.bgGradient, opacity: isNight ? 1 : 0 }}
-      />
-
-      {/* 柔和流光氛围背景层（Apple Music / 纪念碑谷风柔焦光晕，0 WebGL 开销） */}
+      {/* 柔和草原远山 + 流光氛围 + 夜晚星空背景（纯 CSS/SVG，0 WebGL 性能开销，清晰可见！） */}
       <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden>
+        {/* Top-left warm sunlit / nebula aura */}
         <div
-          className="absolute -left-[12%] -top-[14%] h-[58vmax] w-[58vmax] rounded-full blur-[90px] transition-colors duration-1000"
+          className="absolute -left-[8%] -top-[10%] h-[52vmax] w-[52vmax] rounded-full blur-[65px] transition-colors duration-1000"
           style={{
-            background: `radial-gradient(circle, ${ambientOrbs.a} 0%, transparent 70%)`,
-            animation: 'lovoryHaloDriftA 18s ease-in-out infinite',
+            background: `radial-gradient(circle, ${backdropTheme.orbA} 0%, transparent 68%)`,
+            animation: 'lovoryHaloDriftA 16s ease-in-out infinite',
           }}
         />
+        {/* Bottom-right soft blush / violet aura */}
         <div
-          className="absolute -bottom-[18%] -right-[10%] h-[62vmax] w-[62vmax] rounded-full blur-[95px] transition-colors duration-1000"
+          className="absolute -bottom-[12%] -right-[8%] h-[56vmax] w-[56vmax] rounded-full blur-[70px] transition-colors duration-1000"
           style={{
-            background: `radial-gradient(circle, ${ambientOrbs.b} 0%, transparent 70%)`,
-            animation: 'lovoryHaloDriftB 22s ease-in-out infinite',
+            background: `radial-gradient(circle, ${backdropTheme.orbB} 0%, transparent 68%)`,
+            animation: 'lovoryHaloDriftB 20s ease-in-out infinite',
           }}
         />
+        {/* Center-top sunlit halo behind the diorama */}
         <div
-          className="absolute left-[42%] top-[18%] h-[42vmax] w-[42vmax] -translate-x-1/2 rounded-full blur-[85px] transition-colors duration-1000"
+          className="absolute left-1/2 top-[16%] h-[38vmax] w-[38vmax] -translate-x-1/2 rounded-full blur-[60px] transition-colors duration-1000"
           style={{
-            background: `radial-gradient(circle, ${ambientOrbs.c} 0%, transparent 72%)`,
-            animation: 'lovoryHaloDriftA 26s ease-in-out reverse infinite',
+            background: `radial-gradient(circle, ${backdropTheme.orbC} 0%, transparent 70%)`,
+            animation: 'lovoryHaloDriftA 24s ease-in-out reverse infinite',
           }}
         />
 
-        {/* 夜晚外围静谧微弱星点 */}
+        {/* Soft distant rolling hills silhouette echoing the Lovory meadow world */}
+        <svg
+          viewBox="0 0 1440 320"
+          preserveAspectRatio="none"
+          className="absolute inset-x-0 bottom-0 h-[34vh] w-full opacity-55 transition-all duration-1000"
+        >
+          <path
+            d="M0,192 C240,118 460,235 740,168 C1010,104 1240,185 1440,132 L1440,320 L0,320 Z"
+            fill={backdropTheme.hillBack}
+            fillOpacity="0.65"
+          />
+          <path
+            d="M0,248 C290,188 520,278 840,218 C1120,164 1300,235 1440,196 L1440,320 L0,320 Z"
+            fill={backdropTheme.hillFront}
+            fillOpacity="0.72"
+          />
+        </svg>
+
+        {/* Nighttime twinkling starfield + soft moon glow */}
         <div
-          className="absolute inset-0 transition-opacity duration-[1400ms]"
-          style={{
-            opacity: isNight ? 0.72 : 0,
-            backgroundImage:
-              'radial-gradient(1.5px 1.5px at 14% 22%, rgba(255,248,230,0.85), transparent), radial-gradient(1px 1px at 28% 12%, rgba(215,230,255,0.75), transparent), radial-gradient(1.8px 1.8px at 78% 18%, rgba(255,238,200,0.85), transparent), radial-gradient(1px 1px at 88% 34%, rgba(210,224,255,0.7), transparent), radial-gradient(1.5px 1.5px at 12% 72%, rgba(255,240,210,0.65), transparent), radial-gradient(1.2px 1.2px at 86% 76%, rgba(220,232,255,0.7), transparent), radial-gradient(1px 1px at 62% 10%, rgba(255,244,224,0.75), transparent), radial-gradient(1.4px 1.4px at 36% 84%, rgba(225,236,255,0.6), transparent)',
-          }}
-        />
+          className="absolute inset-0 transition-opacity duration-[1200ms]"
+          style={{ opacity: isNight ? 1 : 0 }}
+        >
+          <div
+            className="absolute right-[14%] top-[10%] h-20 w-20 rounded-full blur-[18px]"
+            style={{ background: 'radial-gradient(circle, rgba(226,238,255,0.65) 0%, transparent 70%)' }}
+          />
+          <div
+            className="absolute inset-0"
+            style={{
+              backgroundImage:
+                'radial-gradient(2px 2px at 12% 18%, rgba(255,250,234,0.95), transparent), radial-gradient(1.5px 1.5px at 26% 11%, rgba(215,232,255,0.9), transparent), radial-gradient(2.2px 2.2px at 76% 16%, rgba(255,242,208,0.95), transparent), radial-gradient(1.5px 1.5px at 88% 28%, rgba(210,226,255,0.88), transparent), radial-gradient(2px 2px at 9% 46%, rgba(255,244,218,0.85), transparent), radial-gradient(1.6px 1.6px at 92% 52%, rgba(220,236,255,0.85), transparent), radial-gradient(1.8px 1.8px at 62% 9%, rgba(255,248,228,0.9), transparent), radial-gradient(1.5px 1.5px at 42% 14%, rgba(225,238,255,0.85), transparent), radial-gradient(1.8px 1.8px at 18% 72%, rgba(255,240,210,0.72), transparent), radial-gradient(1.6px 1.6px at 84% 74%, rgba(220,234,255,0.75), transparent)',
+            }}
+          />
+        </div>
         <style>{`
           @keyframes lovoryHaloDriftA {
             0%, 100% { transform: translate3d(0, 0, 0) scale(1); }

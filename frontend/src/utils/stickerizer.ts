@@ -10,8 +10,8 @@ export interface StickerizeOptions {
   warmth: number;
   /** Outline thickness factor 0..100 */
   borderSize: number;
-  /** Optional caption shown at bottom of polaroid mode */
-  polaroidCaption?: string;
+  /** Optional caption printed cleanly under the sticker / photo when user enables "显示名称" */
+  captionText?: string;
   onProgress?: (stage: string, ratio: number) => void;
 }
 
@@ -436,7 +436,7 @@ export async function processPhotoToSticker(
     precomputedCutoutBlob,
     warmth,
     borderSize,
-    polaroidCaption,
+    captionText,
     onProgress,
   } = options;
   const originalBytes = file.size;
@@ -514,40 +514,84 @@ export async function processPhotoToSticker(
 
   let outCanvas: HTMLCanvasElement;
 
+  const cleanCaption = (captionText || '').trim().slice(0, 16);
+
   if (style === 'polaroid') {
-    // "原图" mode: crisp full original photo with subtle rounded corners & soft shadow (ZERO baked text/numbers, ZERO white frame!)
-    const shadowPad = 18;
-    const radius = Math.max(8, Math.round(Math.min(sw, sh) * 0.035));
+    if (cleanCaption) {
+      // Clean photo card with subtle warm-white frame & live-synced title caption at bottom
+      const framePad = Math.round(Math.max(sw, sh) * 0.055);
+      const bottomPad = Math.round(Math.max(sw, sh) * 0.18);
+      const shadowPad = 20;
+      const cardW = sw + framePad * 2;
+      const cardH = sh + framePad + bottomPad;
 
-    outCanvas = document.createElement('canvas');
-    outCanvas.width = sw + shadowPad * 2;
-    outCanvas.height = sh + shadowPad * 2;
-    const ctx = outCanvas.getContext('2d')!;
+      outCanvas = document.createElement('canvas');
+      outCanvas.width = cardW + shadowPad * 2;
+      outCanvas.height = cardH + shadowPad * 2;
+      const ctx = outCanvas.getContext('2d')!;
 
-    ctx.save();
-    ctx.shadowColor = 'rgba(42, 30, 22, 0.24)';
-    ctx.shadowBlur = 16;
-    ctx.shadowOffsetY = 6;
-    ctx.fillStyle = '#FFFFFF';
-    drawRoundRect(ctx, shadowPad, shadowPad, sw, sh, radius);
-    ctx.fill();
-    ctx.restore();
+      ctx.save();
+      ctx.shadowColor = 'rgba(58, 42, 30, 0.24)';
+      ctx.shadowBlur = 18;
+      ctx.shadowOffsetY = 7;
+      ctx.fillStyle = '#FFFDF9';
+      drawRoundRect(ctx, shadowPad, shadowPad, cardW, cardH, 12);
+      ctx.fill();
+      ctx.restore();
 
-    ctx.save();
-    drawRoundRect(ctx, shadowPad, shadowPad, sw, sh, radius);
-    ctx.clip();
-    applyWarmHarmony(ctx, subjectCanvas, shadowPad, shadowPad, warmth);
-    ctx.restore();
+      ctx.strokeStyle = 'rgba(180, 156, 134, 0.26)';
+      ctx.lineWidth = 2;
+      drawRoundRect(ctx, shadowPad, shadowPad, cardW, cardH, 12);
+      ctx.stroke();
+
+      applyWarmHarmony(ctx, subjectCanvas, shadowPad + framePad, shadowPad + framePad, warmth);
+
+      ctx.fillStyle = '#5A463B';
+      const fontSize = Math.max(20, Math.round(bottomPad * 0.34));
+      ctx.font = `600 ${fontSize}px Georgia, "Noto Serif SC", "PingFang SC", serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(
+        cleanCaption,
+        shadowPad + cardW / 2,
+        shadowPad + framePad + sh + bottomPad * 0.52,
+      );
+    } else {
+      // Pure borderless rounded original photo (ZERO text, ZERO frame!)
+      const shadowPad = 18;
+      const radius = Math.max(8, Math.round(Math.min(sw, sh) * 0.035));
+
+      outCanvas = document.createElement('canvas');
+      outCanvas.width = sw + shadowPad * 2;
+      outCanvas.height = sh + shadowPad * 2;
+      const ctx = outCanvas.getContext('2d')!;
+
+      ctx.save();
+      ctx.shadowColor = 'rgba(42, 30, 22, 0.24)';
+      ctx.shadowBlur = 16;
+      ctx.shadowOffsetY = 6;
+      ctx.fillStyle = '#FFFFFF';
+      drawRoundRect(ctx, shadowPad, shadowPad, sw, sh, radius);
+      ctx.fill();
+      ctx.restore();
+
+      ctx.save();
+      drawRoundRect(ctx, shadowPad, shadowPad, sw, sh, radius);
+      ctx.clip();
+      applyWarmHarmony(ctx, subjectCanvas, shadowPad, shadowPad, warmth);
+      ctx.restore();
+    }
   } else {
     // borderSize 0 => pure 0px border (no white outline at all!); 100 => bold ~58px die-cut outline
     const baseOutline =
       borderSize <= 0 ? 0 : Math.max(2, Math.round(Math.max(sw, sh) * (borderSize / 100) * 0.08));
     const shadowPad = 24;
     const pad = baseOutline + shadowPad;
+    const labelBandH = cleanCaption ? Math.max(54, Math.round(Math.max(sw, sh) * 0.11)) : 0;
 
     outCanvas = document.createElement('canvas');
     outCanvas.width = sw + pad * 2;
-    outCanvas.height = sh + pad * 2;
+    outCanvas.height = sh + pad * 2 + labelBandH;
     const ctx = outCanvas.getContext('2d')!;
 
     const isAcrylic = style === 'acrylic';
@@ -559,7 +603,7 @@ export async function processPhotoToSticker(
 
       const outlineLayer = document.createElement('canvas');
       outlineLayer.width = outCanvas.width;
-      outlineLayer.height = outCanvas.height;
+      outlineLayer.height = sh + pad * 2;
       const octx = outlineLayer.getContext('2d')!;
 
       const steps = 28;
@@ -597,7 +641,6 @@ export async function processPhotoToSticker(
       }
       glossMask = outlineLayer;
     } else {
-      // Zero-border mode: clean subtle drop shadow directly behind subject
       const shadowMask = createSilhouetteCanvas(subjectCanvas, 'rgba(0, 0, 0, 0.01)');
       ctx.save();
       ctx.shadowColor = isAcrylic ? 'rgba(54, 68, 92, 0.22)' : 'rgba(66, 46, 32, 0.24)';
@@ -608,7 +651,7 @@ export async function processPhotoToSticker(
       if (isAcrylic) {
         const maskCanvas = document.createElement('canvas');
         maskCanvas.width = outCanvas.width;
-        maskCanvas.height = outCanvas.height;
+        maskCanvas.height = sh + pad * 2;
         maskCanvas.getContext('2d')!.drawImage(subjectCanvas, pad, pad);
         glossMask = maskCanvas;
       }
@@ -619,12 +662,12 @@ export async function processPhotoToSticker(
     if (isAcrylic && glossMask) {
       const glossLayer = document.createElement('canvas');
       glossLayer.width = outCanvas.width;
-      glossLayer.height = outCanvas.height;
+      glossLayer.height = sh + pad * 2;
       const gctx = glossLayer.getContext('2d')!;
       gctx.drawImage(glossMask, 0, 0);
       gctx.globalCompositeOperation = 'source-in';
 
-      const grad = gctx.createLinearGradient(0, 0, outCanvas.width, outCanvas.height);
+      const grad = gctx.createLinearGradient(0, 0, outCanvas.width, sh + pad * 2);
       grad.addColorStop(0.0, 'rgba(255, 255, 255, 0.0)');
       grad.addColorStop(0.28, 'rgba(255, 255, 255, 0.0)');
       grad.addColorStop(0.36, 'rgba(255, 255, 255, 0.26)');
@@ -633,9 +676,39 @@ export async function processPhotoToSticker(
       grad.addColorStop(0.74, 'rgba(255, 255, 255, 0.16)');
       grad.addColorStop(0.82, 'rgba(255, 255, 255, 0.0)');
       gctx.fillStyle = grad;
-      gctx.fillRect(0, 0, outCanvas.width, outCanvas.height);
+      gctx.fillRect(0, 0, outCanvas.width, sh + pad * 2);
 
       ctx.drawImage(glossLayer, 0, 0);
+    }
+
+    // Optional clean hand-journal title pill right under the sticker when user chooses "显示"
+    if (cleanCaption && labelBandH > 0) {
+      const fontSize = Math.max(22, Math.round(labelBandH * 0.44));
+      ctx.font = `600 ${fontSize}px Georgia, "Noto Serif SC", "PingFang SC", serif`;
+      const textW = ctx.measureText(cleanCaption).width;
+      const pillW = Math.min(outCanvas.width - 28, Math.max(textW + fontSize * 1.4, fontSize * 3.2));
+      const pillH = Math.round(fontSize * 1.65);
+      const pillX = (outCanvas.width - pillW) / 2;
+      const pillY = sh + pad * 2 + Math.round((labelBandH - pillH) / 2) - 4;
+
+      ctx.save();
+      ctx.shadowColor = 'rgba(58, 42, 30, 0.20)';
+      ctx.shadowBlur = 10;
+      ctx.shadowOffsetY = 3;
+      ctx.fillStyle = isAcrylic ? 'rgba(246, 251, 255, 0.94)' : '#FFFDF8';
+      drawRoundRect(ctx, pillX, pillY, pillW, pillH, pillH / 2);
+      ctx.fill();
+      ctx.restore();
+
+      ctx.strokeStyle = isAcrylic ? 'rgba(176, 206, 236, 0.55)' : 'rgba(217, 174, 138, 0.45)';
+      ctx.lineWidth = 2;
+      drawRoundRect(ctx, pillX, pillY, pillW, pillH, pillH / 2);
+      ctx.stroke();
+
+      ctx.fillStyle = '#4A3930';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(cleanCaption, outCanvas.width / 2, pillY + pillH / 2 + 1, pillW - 18);
     }
   }
 
