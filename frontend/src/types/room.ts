@@ -1,5 +1,9 @@
 export type RoomThemeId = 'cream-wood' | 'starlight-oshi' | 'midnight-study';
 
+export type DoorplateStyle = 'wood' | 'brass' | 'enamel' | 'slate' | 'blue' | 'terracotta';
+
+export type CameraMode = 'global' | 'first-person';
+
 export type LoveTarget = 'partner' | 'self' | 'family' | 'pet' | 'idol' | 'friend';
 
 export type StickerStyle = 'diecut' | 'acrylic' | 'polaroid';
@@ -21,6 +25,7 @@ export interface FurnitureInstance {
   position: [number, number, number];
   rotation: number;
   scale: number;
+  color?: string;
 }
 
 export interface UserAsset {
@@ -65,6 +70,8 @@ export interface RoomSummary {
   themeId: RoomThemeId;
   isPublic: boolean;
   likesCount: number;
+  doorplateStyle?: DoorplateStyle;
+  closingNote?: string;
   itemCount: number;
   createdAt: number;
 }
@@ -80,6 +87,8 @@ export interface RoomData {
   themeId: RoomThemeId;
   isPublic: boolean;
   likesCount?: number;
+  doorplateStyle?: DoorplateStyle;
+  closingNote?: string;
   furniture?: FurnitureInstance[];
   customGlbUrl?: string;
   items: RoomItem[];

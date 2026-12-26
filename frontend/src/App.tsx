@@ -4,6 +4,8 @@ import {
   Camera,
   Check,
   Compass,
+  Eye,
+  Footprints,
   Globe,
   Heart,
   Home,
@@ -22,6 +24,8 @@ import {
 import {
   AppView,
   AuthUser,
+  CameraMode,
+  DoorplateStyle,
   FurnitureInstance,
   LOVE_TARGET_META,
   LoveTarget,
@@ -54,13 +58,14 @@ import {
   updateRoomItem,
 } from './utils/api';
 import { downloadRoomPostcard } from './utils/postcard';
-import { RoomScene } from './components/RoomScene';
+import { FurnitureInteractionType, RoomScene } from './components/RoomScene';
 import { MeadowHomeScene, MeadowMood } from './components/MeadowHomeScene';
 import { LandingOverlay } from './components/LandingOverlay';
 import { LobbyView } from './components/LobbyView';
 import { MyHouseView } from './components/MyHouseView';
 import { DecorateDock } from './components/DecorateDock';
 import { MemoryCardModal } from './components/MemoryCardModal';
+import { DwellReceipt, MemoryLetterModal } from './components/MemoryLetterModal';
 import { StickerStudioModal } from './components/StickerStudioModal';
 import { AuthModal } from './components/AuthModal';
 import { EditableRoomMeta, RoomSettingsModal } from './components/RoomSettingsModal';
@@ -111,6 +116,19 @@ export default function App() {
   const [copiedShare, setCopiedShare] = useState(false);
   const [toastMsg, setToastMsg] = useState('');
 
+  // Dual-View & Interactive Furniture states
+  const [cameraMode, setCameraMode] = useState<CameraMode>('global');
+  const [lampOn, setLampOn] = useState(true);
+  const [vinylPlaying, setVinylPlaying] = useState(false);
+
+  // Visitor Keepsake Collection Progress (strictly user-uploaded room.items, NEVER preset furniture!)
+  const [collectedItemIds, setCollectedItemIds] = useState<Set<string>>(() => new Set());
+  const [finaleOpen, setFinaleOpen] = useState(false);
+  const [finaleTriggered, setFinaleTriggered] = useState(false);
+  const [dwellReceipt, setDwellReceipt] = useState<DwellReceipt | null>(null);
+  const cardOpenAtRef = useRef<{ id: string; title: string; openedAt: number } | null>(null);
+  const dwellSecondsRef = useRef<Map<string, { title: string; seconds: number }>>(new Map());
+
   const itemSaveTimerRef = useRef<number | null>(null);
   const furnSaveTimerRef = useRef<number | null>(null);
   const roomActionsRef = useRef<HTMLDivElement | null>(null);
@@ -128,26 +146,60 @@ export default function App() {
     return () => document.removeEventListener('pointerdown', handleOutside);
   }, [itemsDrawerOpen, themeDrawerOpen]);
 
-  // Global Escape key closes active modal / popover / edit mode in priority order
+  // Global Escape / Tab / L shortcuts for seamless room exploration
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
-      if (studioOpen) setStudioOpen(false);
-      else if (authOpen) setAuthOpen(false);
-      else if (editingRoom) setEditingRoom(null);
-      else if (viewingItem) setViewingItem(null);
-      else if (itemsDrawerOpen || themeDrawerOpen) {
-        setItemsDrawerOpen(false);
-        setThemeDrawerOpen(false);
-      } else if (isEditMode) {
-        setIsEditMode(false);
-        setSelectedItemId(null);
-        setSelectedFurnitureId(null);
+      const tag = (e.target as HTMLElement)?.tagName;
+      const inField = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+
+      if (e.key === 'Escape') {
+        if (finaleOpen) setFinaleOpen(false);
+        else if (studioOpen) setStudioOpen(false);
+        else if (authOpen) setAuthOpen(false);
+        else if (editingRoom) setEditingRoom(null);
+        else if (viewingItem) handleCloseMemoryCard();
+        else if (itemsDrawerOpen || themeDrawerOpen) {
+          setItemsDrawerOpen(false);
+          setThemeDrawerOpen(false);
+        } else if (isEditMode) {
+          setIsEditMode(false);
+          setSelectedItemId(null);
+          setSelectedFurnitureId(null);
+        } else if (cameraMode === 'first-person') {
+          setCameraMode('global');
+        }
+        return;
+      }
+
+      if (inField || view !== 'room' || studioOpen || authOpen || editingRoom || viewingItem || finaleOpen) {
+        return;
+      }
+
+      if (e.key === 'Tab' && !isEditMode) {
+        e.preventDefault();
+        setCameraMode((m) => (m === 'global' ? 'first-person' : 'global'));
+      } else if (e.key.toLowerCase() === 'l' && !isEditMode) {
+        setLampOn((v) => {
+          const next = !v;
+          notify(next ? '已打开书桌暖光台灯 💡' : '已关上书桌台灯');
+          return next;
+        });
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [studioOpen, authOpen, editingRoom, viewingItem, itemsDrawerOpen, themeDrawerOpen, isEditMode]);
+  }, [
+    view,
+    studioOpen,
+    authOpen,
+    editingRoom,
+    viewingItem,
+    finaleOpen,
+    itemsDrawerOpen,
+    themeDrawerOpen,
+    isEditMode,
+    cameraMode,
+  ]);
 
   const navigateTo = useCallback((nextView: AppView) => {
     setView(nextView);
@@ -193,6 +245,15 @@ export default function App() {
       setSelectedItemId(null);
       setSelectedFurnitureId(null);
       setIsEditMode(false);
+      setCameraMode('global');
+      setLampOn(true);
+      setVinylPlaying(false);
+      setCollectedItemIds(new Set());
+      setFinaleOpen(false);
+      setFinaleTriggered(false);
+      setDwellReceipt(null);
+      dwellSecondsRef.current.clear();
+      cardOpenAtRef.current = null;
       if (switchToRoomView) {
         setView('room');
         const url = new URL(window.location.href);
@@ -326,6 +387,8 @@ export default function App() {
       subtitle: string;
       loveTarget: LoveTarget;
       isPublic: boolean;
+      doorplateStyle: DoorplateStyle;
+      closingNote: string;
     },
   ) => {
     const updated = await updateRoom(roomId, patch);
@@ -333,7 +396,78 @@ export default function App() {
       setActiveRoom(updated);
     }
     await refreshCloudLists(user);
-    notify(`房间「${updated.name}」设置已保存`);
+    notify(`房间「${updated.name}」与门牌设置已保存`);
+  };
+
+  // === KEEPSAKE COLLECTION & REAL DWELL-TIME RECEIPT ===
+  const handleOpenMemoryCard = (item: RoomItem) => {
+    setViewingItem(item);
+    cardOpenAtRef.current = { id: item.id, title: item.title, openedAt: Date.now() };
+    setCollectedItemIds((prev) => {
+      if (prev.has(item.id)) return prev;
+      const next = new Set(prev);
+      next.add(item.id);
+      return next;
+    });
+  };
+
+  const handleCloseMemoryCard = () => {
+    // Accumulate authentic viewing dwell time on this keepsake card
+    if (cardOpenAtRef.current) {
+      const { id, title, openedAt } = cardOpenAtRef.current;
+      const elapsedSec = Math.max(1, Math.round((Date.now() - openedAt) / 1000));
+      const prev = dwellSecondsRef.current.get(id);
+      dwellSecondsRef.current.set(id, {
+        title,
+        seconds: (prev?.seconds || 0) + elapsedSec,
+      });
+      cardOpenAtRef.current = null;
+    }
+
+    setViewingItem(null);
+
+    // Check if ALL user-uploaded keepsakes in this room are now lit! (Never counts preset furniture)
+    const totalKeepsakes = activeRoom.items.length;
+    if (totalKeepsakes > 0 && !finaleTriggered && !isEditMode) {
+      const litCount = activeRoom.items.filter((it) => collectedItemIds.has(it.id)).length;
+      if (litCount >= totalKeepsakes) {
+        let best: DwellReceipt | null = null;
+        dwellSecondsRef.current.forEach((v) => {
+          if (!best || v.seconds > best.seconds) {
+            best = { itemTitle: v.title, seconds: v.seconds };
+          }
+        });
+        setDwellReceipt(best);
+        setFinaleTriggered(true);
+        window.setTimeout(() => setFinaleOpen(true), 420);
+      }
+    }
+  };
+
+  const handleReExploreRoom = () => {
+    setFinaleOpen(false);
+    setFinaleTriggered(false);
+    setCollectedItemIds(new Set());
+    dwellSecondsRef.current.clear();
+    notify('记忆光格已重置，再慢慢逛一遍这间小屋吧');
+  };
+
+  const handleFurnitureInteract = (type: FurnitureInteractionType) => {
+    if (type === 'lamp') {
+      setLampOn((prev) => {
+        const next = !prev;
+        notify(next ? '已点亮书桌暖光台灯 💡' : '已轻按关上台灯');
+        return next;
+      });
+    } else if (type === 'vinyl') {
+      setVinylPlaying((prev) => {
+        const next = !prev;
+        notify(next ? '黑胶唱片缓缓转动起来了 🎵' : '已暂停黑胶唱片');
+        return next;
+      });
+    } else if (type === 'bowl') {
+      notify('清澈的水面泛起温柔的涟漪 💧');
+    }
   };
 
   const handleSnapshotPostcard = () => {
@@ -568,12 +702,13 @@ export default function App() {
 
   const handleShareActive = () => {
     const shareUrl = `${window.location.origin}/?room=${activeRoom.id}`;
-    navigator.clipboard?.writeText(shareUrl).catch(() => {});
+    const shareCopy = `我把关于「我爱你」的珍藏装进了 3D 小屋「${activeRoom.name}」，推门来看看吧：${shareUrl}`;
+    navigator.clipboard?.writeText(shareCopy).catch(() => {});
     setCopiedShare(true);
     notify(
       activeRoom.isPublic
-        ? '公开房间链接已复制，发给朋友即可走进参观！'
-        : '当前为私密房间，可在「我的房子」中设为公开后再分享',
+        ? '已复制分享邀请语与链接，发给朋友即可走进参观！'
+        : '已复制链接（当前为私密房间，可在房间设置里设为公开）',
     );
     window.setTimeout(() => setCopiedShare(false), 2000);
   };
@@ -630,6 +765,8 @@ export default function App() {
               subtitle: r.subtitle,
               loveTarget: r.loveTarget,
               isPublic: r.isPublic,
+              doorplateStyle: r.doorplateStyle,
+              closingNote: r.closingNote,
             })
           }
           onUpdateNickname={handleUpdateNickname}
@@ -667,6 +804,10 @@ export default function App() {
           <RoomScene
             room={activeRoom}
             theme={theme}
+            cameraMode={cameraMode}
+            lampOn={lampOn}
+            vinylPlaying={vinylPlaying}
+            isFinaleWarm={finaleTriggered}
             selectedItemId={selectedItemId}
             selectedFurnitureId={selectedFurnitureId}
             isEditMode={isEditMode && canEdit}
@@ -677,13 +818,27 @@ export default function App() {
                 setEditTab('stickers');
                 setSelectedItemId(item.id);
               } else {
-                setViewingItem(item);
+                handleOpenMemoryCard(item);
               }
             }}
             onSelectFurniture={(furn) => {
               if (isEditMode && canEdit) {
                 setEditTab('furniture');
                 setSelectedFurnitureId(furn.id);
+              }
+            }}
+            onFurnitureInteract={handleFurnitureInteract}
+            onDoorplateClick={() => {
+              if (canEdit) {
+                setEditingRoom({
+                  id: activeRoom.id,
+                  name: activeRoom.name,
+                  subtitle: activeRoom.subtitle,
+                  loveTarget: activeRoom.loveTarget,
+                  isPublic: activeRoom.isPublic,
+                  doorplateStyle: activeRoom.doorplateStyle,
+                  closingNote: activeRoom.closingNote,
+                });
               }
             }}
             onSurfacePlace={handleSurfacePlace}
@@ -719,6 +874,8 @@ export default function App() {
                                 subtitle: activeRoom.subtitle,
                                 loveTarget: activeRoom.loveTarget,
                                 isPublic: activeRoom.isPublic,
+                                doorplateStyle: activeRoom.doorplateStyle,
+                                closingNote: activeRoom.closingNote,
                               })
                             }
                             className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg text-[#D97B66] transition hover:bg-black/5"
@@ -748,6 +905,41 @@ export default function App() {
                           </span>
                         )}
                       </div>
+                      {/* Dynamic Keepsake Collection Light-Bar (strictly user room.items, never preset furniture) */}
+                      {activeRoom.items.length > 0 && !isEditMode && (
+                        <div
+                          className="mt-1 flex items-center gap-1"
+                          title={`已点亮 ${activeRoom.items.filter((it) => collectedItemIds.has(it.id)).length} / ${activeRoom.items.length} 件屋内珍藏`}
+                        >
+                          {activeRoom.items.map((it) => {
+                            const lit = collectedItemIds.has(it.id);
+                            return (
+                              <button
+                                key={it.id}
+                                type="button"
+                                onClick={() => handleOpenMemoryCard(it)}
+                                title={lit ? `已点亮：${it.title}` : '未探索的珍藏物件'}
+                                className={`h-2.5 rounded-full transition-all duration-300 ${
+                                  lit
+                                    ? 'w-4 bg-gradient-to-r from-[#E89B6C] to-[#D96B59] shadow-[0_0_8px_rgba(224,131,109,0.75)]'
+                                    : theme.isDark
+                                      ? 'w-2.5 bg-white/30 ring-1 ring-white/25 hover:bg-white/50'
+                                      : 'w-2.5 bg-[#D97B66]/25 ring-1 ring-[#D97B66]/35 hover:bg-[#D97B66]/50'
+                                }`}
+                              />
+                            );
+                          })}
+                          {finaleTriggered && (
+                            <button
+                              type="button"
+                              onClick={() => setFinaleOpen(true)}
+                              className="ml-1 text-[10px] font-semibold text-[#D97B66] hover:underline"
+                            >
+                              重读信笺
+                            </button>
+                          )}
+                        </div>
+                      )}
                     </div>
                   </div>
 
@@ -779,6 +971,33 @@ export default function App() {
                   ref={roomActionsRef}
                   className="pointer-events-auto relative flex items-center justify-end gap-1.5 sm:gap-2"
                 >
+                  {!isEditMode && (
+                    <button
+                      onClick={() =>
+                        setCameraMode((m) => (m === 'global' ? 'first-person' : 'global'))
+                      }
+                      className={`inline-flex items-center gap-1 rounded-2xl border px-2.5 py-2 text-xs font-semibold shadow-soft backdrop-blur-md transition sm:gap-1.5 sm:px-3 sm:py-2.5 ${
+                        cameraMode === 'first-person'
+                          ? 'border-[#D97B66] bg-[#D97B66] text-white'
+                          : hudGlass
+                      }`}
+                      title={
+                        cameraMode === 'first-person'
+                          ? '切换回全局视角 (Tab)'
+                          : '走进屋里 · 第一视角漫步 (Tab)'
+                      }
+                    >
+                      {cameraMode === 'first-person' ? (
+                        <Eye className="h-4 w-4" />
+                      ) : (
+                        <Footprints className="h-4 w-4 text-[#D97B66]" />
+                      )}
+                      <span className="hidden sm:inline">
+                        {cameraMode === 'first-person' ? '全局视角' : '第一视角'}
+                      </span>
+                    </button>
+                  )}
+
                   {activeRoom.isPublic && (
                     <button
                       onClick={() => void handleLikeRoom(activeRoom.id)}
@@ -910,7 +1129,7 @@ export default function App() {
                                   key={item.id}
                                   onClick={() => {
                                     setItemsDrawerOpen(false);
-                                    setViewingItem(item);
+                                    handleOpenMemoryCard(item);
                                   }}
                                   className="flex w-full items-center gap-2.5 rounded-xl px-2 py-1.5 text-left transition hover:bg-black/5"
                                 >
@@ -1058,6 +1277,7 @@ export default function App() {
                           onClick={() => {
                             setItemsDrawerOpen(false);
                             setThemeDrawerOpen(false);
+                            setCameraMode('global');
                             setIsEditMode(true);
                             setEditTab('furniture');
                           }}
@@ -1088,14 +1308,26 @@ export default function App() {
       <MemoryCardModal
         item={viewingItem}
         canEdit={canEdit}
-        onClose={() => setViewingItem(null)}
+        onClose={handleCloseMemoryCard}
         onUpdateItem={handleUpdateItemImmediate}
         onDeleteItem={handleDeleteItem}
         onStartAdjust={(item) => {
+          setCameraMode('global');
           setEditTab('stickers');
           setSelectedItemId(item.id);
           setIsEditMode(true);
         }}
+      />
+
+      <MemoryLetterModal
+        open={finaleOpen}
+        room={activeRoom}
+        hasLiked={likedIds.has(activeRoom.id)}
+        receipt={dwellReceipt}
+        onClose={() => setFinaleOpen(false)}
+        onLike={() => void handleLikeRoom(activeRoom.id)}
+        onSavePostcard={handleSnapshotPostcard}
+        onReExplore={handleReExploreRoom}
       />
 
       <StickerStudioModal

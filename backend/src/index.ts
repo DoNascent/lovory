@@ -58,6 +58,8 @@ interface RoomRow {
   custom_glb_url: string | null;
   furniture_json: string | null;
   likes_count: number;
+  doorplate_style?: string;
+  closing_note?: string;
   created_at: number;
   updated_at: number;
   owner_nickname?: string;
@@ -148,6 +150,13 @@ function isValidStoredMediaKey(key: string): boolean {
   return key.startsWith('demo:') || isValidObjectKey(key);
 }
 
+const VALID_DOORPLATES = new Set(['wood', 'brass', 'enamel', 'slate', 'blue', 'terracotta']);
+
+function sanitizeDoorplate(raw: unknown, fallback = 'wood'): string {
+  const s = String(raw || '').trim();
+  return VALID_DOORPLATES.has(s) ? s : fallback;
+}
+
 function sanitizeFurnitureList(input: unknown): FurnitureInstance[] | null {
   if (!Array.isArray(input)) return null;
   const cleaned: FurnitureInstance[] = [];
@@ -157,12 +166,15 @@ function sanitizeFurnitureList(input: unknown): FurnitureInstance[] | null {
     const catalogId = String(obj.catalogId || '').trim();
     if (!/^furn_[a-z0-9_]+$/.test(catalogId)) continue;
     const pos = Array.isArray(obj.position) ? obj.position : [0, 0, 0];
+    const rawColor = typeof obj.color === 'string' ? obj.color.trim() : '';
+    const color = /^#[0-9a-fA-F]{6}$/.test(rawColor) ? rawColor : undefined;
     cleaned.push({
       id: String(obj.id || `f-${crypto.randomUUID().slice(0, 8)}`).slice(0, 40),
       catalogId,
       position: [Number(pos[0] || 0), Number(pos[1] || 0), Number(pos[2] || 0)],
       rotation: Number(obj.rotation || 0),
       scale: Math.max(0.5, Math.min(1.6, Number(obj.scale || 1))),
+      ...(color ? { color } : {}),
     });
   }
   return cleaned;
@@ -232,6 +244,8 @@ async function hydrateRoom(row: RoomRow, viewerId?: string) {
     themeId: row.theme_id,
     isPublic: row.is_public === 1,
     likesCount: Number(row.likes_count || 0),
+    doorplateStyle: sanitizeDoorplate(row.doorplate_style, 'wood'),
+    closingNote: row.closing_note || '',
     furniture: parseFurnitureJson(row.furniture_json),
     customGlbUrl: row.custom_glb_url || undefined,
     items: hydratedItems,
@@ -738,6 +752,8 @@ async function bootstrap() {
       themeId: r.theme_id,
       isPublic: true,
       likesCount: Number(r.likes_count || 0),
+      doorplateStyle: sanitizeDoorplate(r.doorplate_style, 'wood'),
+      closingNote: r.closing_note || '',
       itemCount: Number(r.item_count || 0),
       createdAt: r.created_at,
     }));
@@ -768,6 +784,8 @@ async function bootstrap() {
       themeId: r.theme_id,
       isPublic: r.is_public === 1,
       likesCount: Number(r.likes_count || 0),
+      doorplateStyle: sanitizeDoorplate(r.doorplate_style, 'wood'),
+      closingNote: r.closing_note || '',
       itemCount: Number(r.item_count || 0),
       createdAt: r.created_at,
     }));
@@ -824,12 +842,27 @@ async function bootstrap() {
     const loveTarget = String(req.body?.loveTarget || 'partner');
     const themeId = String(req.body?.themeId || 'cream-wood');
     const isPublic = req.body?.isPublic === false ? 0 : 1;
+    const doorplateStyle = sanitizeDoorplate(req.body?.doorplateStyle, 'wood');
+    const closingNote = String(req.body?.closingNote || '').trim().slice(0, 160);
     const furniture = sanitizeFurnitureList(req.body?.furniture) || DEFAULT_ROOM_FURNITURE;
 
     runExec(
-      `INSERT INTO rooms (id, owner_id, name, subtitle, love_target, theme_id, is_public, custom_glb_url, furniture_json, likes_count, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?, 0, ?, ?)`,
-      [id, req.user!.id, name, subtitle, loveTarget, themeId, isPublic, JSON.stringify(furniture), now, now],
+      `INSERT INTO rooms (id, owner_id, name, subtitle, love_target, theme_id, is_public, custom_glb_url, furniture_json, likes_count, doorplate_style, closing_note, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?, 0, ?, ?, ?, ?)`,
+      [
+        id,
+        req.user!.id,
+        name,
+        subtitle,
+        loveTarget,
+        themeId,
+        isPublic,
+        JSON.stringify(furniture),
+        doorplateStyle,
+        closingNote,
+        now,
+        now,
+      ],
     );
 
     const row = queryOne<RoomRow>(
@@ -865,12 +898,31 @@ async function bootstrap() {
       typeof req.body?.themeId === 'string' ? req.body.themeId : existing.theme_id;
     const isPublic =
       typeof req.body?.isPublic === 'boolean' ? (req.body.isPublic ? 1 : 0) : existing.is_public;
+    const doorplateStyle =
+      typeof req.body?.doorplateStyle === 'string'
+        ? sanitizeDoorplate(req.body.doorplateStyle, existing.doorplate_style || 'wood')
+        : existing.doorplate_style || 'wood';
+    const closingNote =
+      typeof req.body?.closingNote === 'string'
+        ? req.body.closingNote.trim().slice(0, 160)
+        : existing.closing_note || '';
     const nextFurniture = sanitizeFurnitureList(req.body?.furniture);
     const furnitureJson = nextFurniture ? JSON.stringify(nextFurniture) : existing.furniture_json;
 
     runExec(
-      `UPDATE rooms SET name = ?, subtitle = ?, love_target = ?, theme_id = ?, is_public = ?, furniture_json = ?, updated_at = ? WHERE id = ?`,
-      [name, subtitle, loveTarget, themeId, isPublic, furnitureJson, Date.now(), existing.id],
+      `UPDATE rooms SET name = ?, subtitle = ?, love_target = ?, theme_id = ?, is_public = ?, doorplate_style = ?, closing_note = ?, furniture_json = ?, updated_at = ? WHERE id = ?`,
+      [
+        name,
+        subtitle,
+        loveTarget,
+        themeId,
+        isPublic,
+        doorplateStyle,
+        closingNote,
+        furnitureJson,
+        Date.now(),
+        existing.id,
+      ],
     );
 
     const updated = queryOne<RoomRow>(

@@ -1,5 +1,5 @@
-import React, { Suspense, useEffect, useMemo } from 'react';
-import { Canvas, ThreeEvent } from '@react-three/fiber';
+import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Canvas, ThreeEvent, useFrame, useThree } from '@react-three/fiber';
 import {
   ContactShadows,
   OrbitControls,
@@ -9,6 +9,8 @@ import {
 } from '@react-three/drei';
 import * as THREE from 'three';
 import {
+  CameraMode,
+  DoorplateStyle,
   FurnitureInstance,
   RoomData,
   RoomItem,
@@ -17,14 +19,21 @@ import {
 } from '../types/room';
 import {
   DEFAULT_ROOM_FURNITURE,
+  DOORPLATE_STYLES,
   FURNITURE_BY_ID,
   getModelUrl,
 } from '../data/furnitureCatalog';
 import { Sticker3D } from './Sticker3D';
 
+export type FurnitureInteractionType = 'lamp' | 'vinyl' | 'bowl';
+
 interface RoomSceneProps {
   room: RoomData;
   theme: ThemeConfig;
+  cameraMode: CameraMode;
+  lampOn: boolean;
+  vinylPlaying: boolean;
+  isFinaleWarm?: boolean;
   selectedItemId: string | null;
   selectedFurnitureId: string | null;
   isEditMode: boolean;
@@ -32,10 +41,17 @@ interface RoomSceneProps {
   autoRotate?: boolean;
   onSelectItem: (item: RoomItem) => void;
   onSelectFurniture?: (furn: FurnitureInstance) => void;
+  onFurnitureInteract?: (type: FurnitureInteractionType) => void;
+  onDoorplateClick?: () => void;
   onSurfacePlace?: (zone: SurfaceZone, localPos: [number, number, number]) => void;
 }
 
-function applyThemeToObject(root: THREE.Object3D, theme: ThemeConfig) {
+function applyThemeAndTintToObject(
+  root: THREE.Object3D,
+  theme: ThemeConfig,
+  lampOn: boolean,
+  customColor?: string,
+) {
   const wallColor = new THREE.Color(theme.wallColor);
   const trimColor = new THREE.Color(theme.wallAccentColor);
   const skyColor = new THREE.Color(theme.windowSkyColor);
@@ -43,6 +59,7 @@ function applyThemeToObject(root: THREE.Object3D, theme: ThemeConfig) {
   const blushColor = new THREE.Color(theme.pillowColor);
   const rugColor = new THREE.Color(theme.rugColor);
   const corkColor = new THREE.Color(theme.corkColor);
+  const tintColor = customColor ? new THREE.Color(customColor) : null;
 
   root.traverse((obj) => {
     if (!(obj as THREE.Mesh).isMesh) return;
@@ -51,8 +68,11 @@ function applyThemeToObject(root: THREE.Object3D, theme: ThemeConfig) {
 
     mats.forEach((m) => {
       const std = m as THREE.MeshStandardMaterial;
-      if (!std || !std.name) return;
-      const name = std.name;
+      if (!std) return;
+      if (!std.userData.origColor && std.color) {
+        std.userData.origColor = std.color.clone();
+      }
+      const name = std.name || '';
 
       if (name.startsWith('Wall_Cream')) {
         std.color.copy(wallColor);
@@ -70,10 +90,30 @@ function applyThemeToObject(root: THREE.Object3D, theme: ThemeConfig) {
         std.emissiveIntensity = theme.isDark ? 0.55 : 1.05;
       } else if (name.startsWith('Lamp_Glow')) {
         std.emissive.copy(lampColor);
-        std.emissiveIntensity = theme.isDark ? 2.4 : 1.1;
+        std.emissiveIntensity = lampOn ? (theme.isDark ? 2.5 : 1.25) : 0.05;
       } else if (name.startsWith('Fairy_Glow')) {
         std.emissive.copy(lampColor);
         std.emissiveIntensity = theme.isDark ? 3.8 : 1.6;
+      } else if (std.userData.origColor) {
+        std.color.copy(std.userData.origColor as THREE.Color);
+      }
+
+      // Apply user's custom furniture recolor harmoniously (skip water, lamps, vinyl disc, greenery leaves)
+      if (
+        tintColor &&
+        std.color &&
+        !name.startsWith('Lamp_Glow') &&
+        !name.startsWith('Fairy_Glow') &&
+        !name.startsWith('Water_') &&
+        !name.startsWith('Leaf_') &&
+        !name.startsWith('Plant_Leaf')
+      ) {
+        const orig = (std.userData.origColor as THREE.Color) || std.color;
+        const hsl = { h: 0, s: 0, l: 0 };
+        orig.getHSL(hsl);
+        // Preserve light/dark shading hierarchy across parts of the same furniture piece
+        const shadeFactor = THREE.MathUtils.clamp(0.68 + hsl.l * 0.52, 0.58, 1.16);
+        std.color.copy(tintColor).multiplyScalar(shadeFactor);
       }
     });
   });
@@ -88,7 +128,14 @@ function cloneWithIsolatedMaterials(scene: THREE.Object3D): THREE.Object3D {
       mesh.receiveShadow = true;
       if (mesh.material) {
         const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-        const nextMats = mats.map((m) => m.clone());
+        const nextMats = mats.map((m) => {
+          const clonedMat = m.clone();
+          const std = clonedMat as THREE.MeshStandardMaterial;
+          if (std.color) {
+            std.userData.origColor = std.color.clone();
+          }
+          return clonedMat;
+        });
         mesh.material = Array.isArray(mesh.material) ? nextMats : nextMats[0];
       }
     }
@@ -96,40 +143,262 @@ function cloneWithIsolatedMaterials(scene: THREE.Object3D): THREE.Object3D {
   return clone;
 }
 
+// ==============================================================================
+// GENERIC 3D WALL DOORPLATE (Synced to room.name & room.doorplateStyle!)
+// ==============================================================================
+const RoomDoorplate3D: React.FC<{
+  name: string;
+  styleId: DoorplateStyle;
+  canEdit: boolean;
+  onClick?: () => void;
+}> = ({ name, styleId, canEdit, onClick }) => {
+  const styleCfg = useMemo(
+    () => DOORPLATE_STYLES.find((d) => d.id === styleId) || DOORPLATE_STYLES[0],
+    [styleId],
+  );
+
+  const texture = useMemo(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 192;
+    const ctx = canvas.getContext('2d')!;
+
+    // Plaque fill
+    ctx.fillStyle = styleCfg.bg;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    // Subtle inner vintage border
+    ctx.strokeStyle = styleCfg.border;
+    ctx.lineWidth = 10;
+    ctx.strokeRect(14, 14, canvas.width - 28, canvas.height - 28);
+
+    ctx.strokeStyle = styleCfg.text;
+    ctx.globalAlpha = 0.22;
+    ctx.lineWidth = 2;
+    ctx.strokeRect(26, 26, canvas.width - 52, canvas.height - 52);
+    ctx.globalAlpha = 1;
+
+    // Room name typography
+    const clean = (name || '爱物集屋').trim().slice(0, 12);
+    const fontSize = clean.length > 8 ? 42 : clean.length > 5 ? 50 : 58;
+    ctx.fillStyle = styleCfg.text;
+    ctx.font = `bold ${fontSize}px Georgia, "Noto Serif SC", "PingFang SC", serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(clean, canvas.width / 2, canvas.height / 2 + 2);
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 8;
+    tex.needsUpdate = true;
+    return tex;
+  }, [name, styleCfg]);
+
+  useEffect(() => {
+    return () => {
+      texture.dispose();
+    };
+  }, [texture]);
+
+  return (
+    <group
+      position={[-2.34, 2.58, 0.28]}
+      rotation={[0, Math.PI / 2, 0]}
+      onClick={(e) => {
+        if (e.delta > 5 || !onClick) return;
+        e.stopPropagation();
+        onClick();
+      }}
+      onPointerOver={() => {
+        if (canEdit) document.body.style.cursor = 'pointer';
+      }}
+      onPointerOut={() => {
+        document.body.style.cursor = 'auto';
+      }}
+    >
+      {/* Wooden/Metal plaque backing */}
+      <mesh castShadow receiveShadow>
+        <boxGeometry args={[0.78, 0.30, 0.026]} />
+        <meshStandardMaterial color={styleCfg.border} roughness={0.55} metalness={styleId === 'brass' ? 0.45 : 0.08} />
+      </mesh>
+      {/* Front painted / enameled face */}
+      <mesh position={[0, 0, 0.015]}>
+        <planeGeometry args={[0.74, 0.265]} />
+        <meshStandardMaterial
+          map={texture}
+          roughness={styleId === 'enamel' ? 0.25 : styleId === 'brass' ? 0.35 : 0.72}
+          metalness={styleId === 'brass' ? 0.35 : 0.05}
+        />
+      </mesh>
+      {/* 4 corner brass rivets */}
+      {[
+        [-0.33, 0.105],
+        [0.33, 0.105],
+        [-0.33, -0.105],
+        [0.33, -0.105],
+      ].map(([rx, ry], idx) => (
+        <mesh key={idx} position={[rx, ry, 0.018]} rotation={[Math.PI / 2, 0, 0]}>
+          <cylinderGeometry args={[0.011, 0.011, 0.008, 12]} />
+          <meshStandardMaterial color="#D8B36A" roughness={0.3} metalness={0.6} />
+        </mesh>
+      ))}
+    </group>
+  );
+};
+
+// ==============================================================================
+// FIRST-PERSON ENCLOSURE WALLS & CEILING (Only visible in First-Person mode!)
+// ==============================================================================
+const FirstPersonEnclosure: React.FC<{ theme: ThemeConfig }> = ({ theme }) => {
+  return (
+    <group>
+      {/* Front wall (+Z) */}
+      <mesh position={[0, 1.56, 2.46]} receiveShadow>
+        <boxGeometry args={[5.05, 3.2, 0.12]} />
+        <meshStandardMaterial color={theme.wallColor} roughness={0.92} />
+      </mesh>
+      {/* Front wainscot trim */}
+      <mesh position={[0, 0.45, 2.38]} receiveShadow>
+        <boxGeometry args={[4.92, 0.9, 0.04]} />
+        <meshStandardMaterial color={theme.wallAccentColor} roughness={0.85} />
+      </mesh>
+      {/* Right wall (+X) */}
+      <mesh position={[2.46, 1.56, 0]} receiveShadow>
+        <boxGeometry args={[0.12, 3.2, 5.05]} />
+        <meshStandardMaterial color={theme.wallColor} roughness={0.92} />
+      </mesh>
+      {/* Right wainscot trim */}
+      <mesh position={[2.38, 0.45, 0]} receiveShadow>
+        <boxGeometry args={[0.04, 0.9, 4.92]} />
+        <meshStandardMaterial color={theme.wallAccentColor} roughness={0.85} />
+      </mesh>
+      {/* Soft warm ceiling */}
+      <mesh position={[0, 3.16, 0]} receiveShadow>
+        <boxGeometry args={[5.1, 0.1, 5.1]} />
+        <meshStandardMaterial color={theme.isDark ? '#2B2231' : '#F8EFE3'} roughness={0.95} />
+      </mesh>
+    </group>
+  );
+};
+
+// ==============================================================================
+// FLOATING MUSICAL NOTES (When Vinyl Record Player is playing!)
+// ==============================================================================
+const VinylNotesEffect: React.FC<{ active: boolean }> = ({ active }) => {
+  const groupRef = useRef<THREE.Group>(null);
+
+  useFrame((state) => {
+    if (!groupRef.current || !active) return;
+    const t = state.clock.elapsedTime;
+    groupRef.current.children.forEach((child, idx) => {
+      const p = (t * 0.45 + idx * 0.33) % 1;
+      child.position.y = 0.62 + p * 0.68;
+      child.position.x = Math.sin(t * 2.4 + idx * 2.1) * 0.14;
+      child.position.z = Math.cos(t * 2.0 + idx * 1.7) * 0.12;
+      const s = Math.sin(p * Math.PI) * 0.055;
+      child.scale.setScalar(Math.max(0.001, s));
+    });
+  });
+
+  if (!active) return null;
+  return (
+    <group ref={groupRef}>
+      {[0, 1, 2].map((i) => (
+        <mesh key={i}>
+          <octahedronGeometry args={[1, 0]} />
+          <meshBasicMaterial color={i % 2 === 0 ? '#FFD480' : '#F6A596'} transparent opacity={0.9} />
+        </mesh>
+      ))}
+    </group>
+  );
+};
+
+// ==============================================================================
+// WATER BOWL RIPPLE EFFECT (Expanding soft water rings on click!)
+// ==============================================================================
+const WaterRippleEffect: React.FC<{ triggerAt: number }> = ({ triggerAt }) => {
+  const ring1Ref = useRef<THREE.Mesh>(null);
+  const ring2Ref = useRef<THREE.Mesh>(null);
+
+  useFrame(() => {
+    const elapsed = (performance.now() - triggerAt) / 1000;
+    const updateRing = (mesh: THREE.Mesh | null, delay: number) => {
+      if (!mesh) return;
+      const t = elapsed - delay;
+      if (t <= 0 || t >= 1.35 || triggerAt === 0) {
+        mesh.visible = false;
+        return;
+      }
+      mesh.visible = true;
+      const p = t / 1.35;
+      const sc = 0.35 + p * 1.65;
+      mesh.scale.set(sc, sc, 1);
+      const mat = mesh.material as THREE.MeshBasicMaterial;
+      mat.opacity = (1 - p) * 0.78;
+    };
+    updateRing(ring1Ref.current, 0);
+    updateRing(ring2Ref.current, 0.28);
+  });
+
+  return (
+    <group position={[0, 0.105, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+      <mesh ref={ring1Ref} visible={false}>
+        <ringGeometry args={[0.06, 0.082, 28]} />
+        <meshBasicMaterial color="#BCEBFF" transparent opacity={0} side={THREE.DoubleSide} />
+      </mesh>
+      <mesh ref={ring2Ref} visible={false}>
+        <ringGeometry args={[0.055, 0.072, 28]} />
+        <meshBasicMaterial color="#FFFFFF" transparent opacity={0} side={THREE.DoubleSide} />
+      </mesh>
+    </group>
+  );
+};
+
 const RoomShellModel: React.FC<{
   theme: ThemeConfig;
+  cameraMode: CameraMode;
   isEditMode: boolean;
   editTab: 'furniture' | 'stickers';
   onSurfacePlace?: (zone: SurfaceZone, localPos: [number, number, number]) => void;
-}> = ({ theme, isEditMode, editTab, onSurfacePlace }) => {
+  onFloorWalkTarget?: (x: number, z: number) => void;
+}> = ({ theme, cameraMode, isEditMode, editTab, onSurfacePlace, onFloorWalkTarget }) => {
   const shellUrl = useMemo(() => getModelUrl('room_shell.glb'), []);
   const { scene } = useGLTF(shellUrl);
   const cloned = useMemo(() => cloneWithIsolatedMaterials(scene), [scene]);
 
   useEffect(() => {
-    applyThemeToObject(cloned, theme);
+    applyThemeAndTintToObject(cloned, theme, true);
   }, [cloned, theme]);
 
   const handleShellClick = (e: ThreeEvent<MouseEvent>) => {
-    if (!isEditMode || !onSurfacePlace || e.delta > 5) return;
+    if (e.delta > 5) return;
     const hitName = e.object?.name || '';
     const p = e.point;
     const localY = p.y + 1.05;
 
-    if (editTab === 'stickers') {
-      if (hitName.startsWith('Wall_Back')) {
+    if (isEditMode && onSurfacePlace) {
+      if (editTab === 'stickers') {
+        if (hitName.startsWith('Wall_Back')) {
+          e.stopPropagation();
+          onSurfacePlace('back-wall', [p.x, localY, 0]);
+        } else if (hitName.startsWith('Wall_Left') || hitName.startsWith('Left_Wainscot')) {
+          e.stopPropagation();
+          onSurfacePlace('left-wall', [p.z, localY, 0]);
+        } else if (hitName.startsWith('Floor_Plank')) {
+          e.stopPropagation();
+          onSurfacePlace('floor', [(p.x - 0.35) / 1.15, 0, (p.z - 0.55) / 1.1]);
+        }
+      } else if (editTab === 'furniture' && hitName.startsWith('Floor_Plank')) {
         e.stopPropagation();
-        onSurfacePlace('back-wall', [p.x, localY, 0]);
-      } else if (hitName.startsWith('Wall_Left') || hitName.startsWith('Left_Wainscot')) {
-        e.stopPropagation();
-        onSurfacePlace('left-wall', [p.z, localY, 0]);
-      } else if (hitName.startsWith('Floor_Plank')) {
-        e.stopPropagation();
-        onSurfacePlace('floor', [(p.x - 0.35) / 1.15, 0, (p.z - 0.55) / 1.1]);
+        onSurfacePlace('floor', [p.x, 0, p.z]);
       }
-    } else if (editTab === 'furniture' && hitName.startsWith('Floor_Plank')) {
+      return;
+    }
+
+    // First-Person click-floor-to-walk (Matterport style!)
+    if (cameraMode === 'first-person' && hitName.startsWith('Floor_Plank') && onFloorWalkTarget) {
       e.stopPropagation();
-      onSurfacePlace('floor', [p.x, 0, p.z]);
+      onFloorWalkTarget(p.x, p.z);
     }
   };
 
@@ -139,19 +408,29 @@ const RoomShellModel: React.FC<{
 const ModularFurniturePiece: React.FC<{
   instance: FurnitureInstance;
   theme: ThemeConfig;
+  cameraMode: CameraMode;
+  lampOn: boolean;
+  vinylPlaying: boolean;
   isSelected: boolean;
   isEditMode: boolean;
   editTab: 'furniture' | 'stickers';
   onSelectFurniture?: (furn: FurnitureInstance) => void;
+  onFurnitureInteract?: (type: FurnitureInteractionType) => void;
   onSurfacePlace?: (zone: SurfaceZone, localPos: [number, number, number]) => void;
+  onFloorWalkTarget?: (x: number, z: number) => void;
 }> = ({
   instance,
   theme,
+  cameraMode,
+  lampOn,
+  vinylPlaying,
   isSelected,
   isEditMode,
   editTab,
   onSelectFurniture,
+  onFurnitureInteract,
   onSurfacePlace,
+  onFloorWalkTarget,
 }) => {
   const catalog = FURNITURE_BY_ID[instance.catalogId];
   const url = useMemo(
@@ -160,49 +439,97 @@ const ModularFurniturePiece: React.FC<{
   );
   const { scene } = useGLTF(url);
   const cloned = useMemo(() => cloneWithIsolatedMaterials(scene), [scene]);
+  const [waterRippleAt, setWaterRippleAt] = useState(0);
 
   useEffect(() => {
-    applyThemeToObject(cloned, theme);
-  }, [cloned, theme]);
+    applyThemeAndTintToObject(cloned, theme, lampOn, instance.color);
+  }, [cloned, theme, lampOn, instance.color]);
+
+  // Subtle spinning animation on vinyl platter mesh when playing
+  const vinylDiscRef = useRef<THREE.Object3D | null>(null);
+  useEffect(() => {
+    if (instance.catalogId !== 'furn_nightstand') return;
+    let found: THREE.Object3D | null = null;
+    cloned.traverse((obj) => {
+      if (obj.name.toLowerCase().includes('vinyl') || obj.name.toLowerCase().includes('disc')) {
+        found = obj;
+      }
+    });
+    vinylDiscRef.current = found;
+  }, [cloned, instance.catalogId]);
+
+  useFrame((_, delta) => {
+    if (vinylPlaying && vinylDiscRef.current) {
+      vinylDiscRef.current.rotation.y += Math.min(delta, 0.05) * 1.8;
+    }
+  });
+
+  const isInteractiveProp =
+    instance.catalogId === 'furn_desk' ||
+    instance.catalogId === 'furn_nightstand' ||
+    instance.catalogId === 'furn_pet_bowl';
 
   const handleClick = (e: ThreeEvent<MouseEvent>) => {
-    if (!isEditMode || e.delta > 5) return;
+    if (e.delta > 5) return;
 
-    if (editTab === 'furniture' && onSelectFurniture) {
-      e.stopPropagation();
-      onSelectFurniture(instance);
+    if (isEditMode) {
+      if (editTab === 'furniture' && onSelectFurniture) {
+        e.stopPropagation();
+        onSelectFurniture(instance);
+        return;
+      }
+
+      if (editTab === 'stickers' && onSurfacePlace) {
+        const p = e.point;
+        const localY = p.y + 1.05;
+        if (instance.catalogId === 'furn_desk') {
+          e.stopPropagation();
+          const dx = p.x - instance.position[0];
+          const dz = p.z - instance.position[2];
+          const cosR = Math.cos(instance.rotation);
+          const sinR = Math.sin(instance.rotation);
+          const s = instance.scale || 1;
+          const localX = (dx * cosR - dz * sinR) / s;
+          const localZ = (dx * sinR + dz * cosR) / s;
+          onSurfacePlace('desk', [localX / 0.34, 0, localZ / 0.72]);
+        } else if (instance.catalogId === 'furn_shelf') {
+          e.stopPropagation();
+          const dx = p.x - instance.position[0];
+          const dz = p.z - instance.position[2];
+          const cosR = Math.cos(instance.rotation);
+          const sinR = Math.sin(instance.rotation);
+          const s = instance.scale || 1;
+          const localZ = (dx * sinR + dz * cosR) / s;
+          onSurfacePlace('shelf', [localZ / 0.65, 0, 0]);
+        } else if (instance.catalogId === 'furn_corkboard') {
+          e.stopPropagation();
+          onSurfacePlace('back-wall', [p.x, localY, 0]);
+        } else if (instance.catalogId === 'furn_rug') {
+          e.stopPropagation();
+          onSurfacePlace('floor', [(p.x - 0.35) / 1.15, 0, (p.z - 0.55) / 1.1]);
+        }
+      }
       return;
     }
 
-    if (editTab === 'stickers' && onSurfacePlace) {
-      const p = e.point;
-      const localY = p.y + 1.05;
-      if (instance.catalogId === 'furn_desk') {
-        e.stopPropagation();
-        const dx = p.x - instance.position[0];
-        const dz = p.z - instance.position[2];
-        const cosR = Math.cos(instance.rotation);
-        const sinR = Math.sin(instance.rotation);
-        const s = instance.scale || 1;
-        const localX = (dx * cosR - dz * sinR) / s;
-        const localZ = (dx * sinR + dz * cosR) / s;
-        onSurfacePlace('desk', [localX / 0.34, 0, localZ / 0.72]);
-      } else if (instance.catalogId === 'furn_shelf') {
-        e.stopPropagation();
-        const dx = p.x - instance.position[0];
-        const dz = p.z - instance.position[2];
-        const cosR = Math.cos(instance.rotation);
-        const sinR = Math.sin(instance.rotation);
-        const s = instance.scale || 1;
-        const localZ = (dx * sinR + dz * cosR) / s;
-        onSurfacePlace('shelf', [localZ / 0.65, 0, 0]);
-      } else if (instance.catalogId === 'furn_corkboard') {
-        e.stopPropagation();
-        onSurfacePlace('back-wall', [p.x, localY, 0]);
-      } else if (instance.catalogId === 'furn_rug') {
-        e.stopPropagation();
-        onSurfacePlace('floor', [(p.x - 0.35) / 1.15, 0, (p.z - 0.55) / 1.1]);
-      }
+    // Browse mode: generic interactive furniture!
+    if (instance.catalogId === 'furn_desk' && onFurnitureInteract) {
+      e.stopPropagation();
+      onFurnitureInteract('lamp');
+    } else if (instance.catalogId === 'furn_nightstand' && onFurnitureInteract) {
+      e.stopPropagation();
+      onFurnitureInteract('vinyl');
+    } else if (instance.catalogId === 'furn_pet_bowl' && onFurnitureInteract) {
+      e.stopPropagation();
+      setWaterRippleAt(performance.now());
+      onFurnitureInteract('bowl');
+    } else if (
+      cameraMode === 'first-person' &&
+      instance.catalogId === 'furn_rug' &&
+      onFloorWalkTarget
+    ) {
+      e.stopPropagation();
+      onFloorWalkTarget(e.point.x, e.point.z);
     }
   };
 
@@ -212,19 +539,34 @@ const ModularFurniturePiece: React.FC<{
       rotation={[0, instance.rotation, 0]}
       scale={instance.scale}
       onClick={handleClick}
+      onPointerOver={(e) => {
+        if ((!isEditMode && isInteractiveProp) || (isEditMode && editTab === 'furniture')) {
+          e.stopPropagation();
+          document.body.style.cursor = 'pointer';
+        }
+      }}
+      onPointerOut={() => {
+        document.body.style.cursor = 'auto';
+      }}
     >
       <primitive object={cloned} />
 
-      {/* Warm desk mushroom lamp follows the desk wherever the user moves it! */}
+      {/* Warm desk mushroom lamp follows the desk wherever the user moves it, toggleable on click / L! */}
       {instance.catalogId === 'furn_desk' && (
         <pointLight
           position={[-0.12, 1.24, -0.60]}
           color={theme.lampColor}
-          intensity={theme.lampIntensity}
+          intensity={lampOn ? theme.lampIntensity : 0}
           distance={5.2}
           decay={1.8}
         />
       )}
+
+      {/* Vinyl player floating notes when active */}
+      {instance.catalogId === 'furn_nightstand' && <VinylNotesEffect active={vinylPlaying} />}
+
+      {/* Ceramic bowl water ripple effect on click */}
+      {instance.catalogId === 'furn_pet_bowl' && <WaterRippleEffect triggerAt={waterRippleAt} />}
 
       {/* Fairy light glow follows the cork memory board! */}
       {instance.catalogId === 'furn_corkboard' && (
@@ -248,6 +590,302 @@ const ModularFurniturePiece: React.FC<{
         </mesh>
       )}
     </group>
+  );
+};
+
+// ==============================================================================
+// DUAL-VIEW CAMERA RIG (Smooth Global Orbit <-> First-Person Exploration)
+// ==============================================================================
+const RoomCameraRig: React.FC<{
+  cameraMode: CameraMode;
+  isPortrait: boolean;
+  autoRotate: boolean;
+  joystickRef: React.MutableRefObject<{ x: number; y: number }>;
+  walkTargetRef: React.MutableRefObject<THREE.Vector2 | null>;
+}> = ({ cameraMode, isPortrait, autoRotate, joystickRef, walkTargetRef }) => {
+  const { camera, gl } = useThree();
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const orbitRef = useRef<any>(null);
+
+  const fpPosRef = useRef(new THREE.Vector3(0.55, 0.45, 0.95));
+  const fpYawRef = useRef(Math.PI * 0.24); // Facing back-left corner (desk + corkboard + window)
+  const fpPitchRef = useRef(-0.08);
+  const fpFovRef = useRef(isPortrait ? 68 : 64);
+
+  const keysRef = useRef<Set<string>>(new Set());
+  const draggingLookRef = useRef(false);
+  const lastPointerRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+  const transitionRef = useRef<{
+    active: boolean;
+    t: number;
+    fromPos: THREE.Vector3;
+    toPos: THREE.Vector3;
+    fromFov: number;
+    toFov: number;
+  } | null>(null);
+
+  const prevModeRef = useRef<CameraMode>(cameraMode);
+
+  // Smooth fly-in / fly-out camera transition on mode toggle
+  useEffect(() => {
+    if (prevModeRef.current === cameraMode) return;
+    prevModeRef.current = cameraMode;
+    walkTargetRef.current = null;
+
+    const persp = camera as THREE.PerspectiveCamera;
+    if (cameraMode === 'first-person') {
+      fpPosRef.current.set(0.62, 0.45, 1.02);
+      fpYawRef.current = Math.PI * 0.22;
+      fpPitchRef.current = -0.06;
+      fpFovRef.current = isPortrait ? 68 : 64;
+      transitionRef.current = {
+        active: true,
+        t: 0,
+        fromPos: camera.position.clone(),
+        toPos: fpPosRef.current.clone(),
+        fromFov: persp.fov,
+        toFov: fpFovRef.current,
+      };
+    } else {
+      const targetGlobal = isPortrait
+        ? new THREE.Vector3(8.4, 6.4, 8.9)
+        : new THREE.Vector3(5.7, 4.6, 6.1);
+      const targetFov = isPortrait ? 42 : 35;
+      transitionRef.current = {
+        active: true,
+        t: 0,
+        fromPos: camera.position.clone(),
+        toPos: targetGlobal,
+        fromFov: persp.fov,
+        toFov: targetFov,
+      };
+    }
+  }, [cameraMode, camera, isPortrait, walkTargetRef]);
+
+  // Keyboard WASD / Arrow movement + drag-to-look + wheel zoom in First-Person mode
+  useEffect(() => {
+    if (cameraMode !== 'first-person') return;
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      const k = e.key.toLowerCase();
+      if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) {
+        keysRef.current.add(k);
+        walkTargetRef.current = null;
+      }
+    };
+    const onKeyUp = (e: KeyboardEvent) => {
+      keysRef.current.delete(e.key.toLowerCase());
+    };
+
+    const dom = gl.domElement;
+    const onPointerDown = (e: PointerEvent) => {
+      if (e.button !== 0 && e.pointerType === 'mouse') return;
+      draggingLookRef.current = true;
+      lastPointerRef.current = { x: e.clientX, y: e.clientY };
+    };
+    const onPointerMove = (e: PointerEvent) => {
+      if (!draggingLookRef.current) return;
+      const dx = e.clientX - lastPointerRef.current.x;
+      const dy = e.clientY - lastPointerRef.current.y;
+      lastPointerRef.current = { x: e.clientX, y: e.clientY };
+      const sens = e.pointerType === 'touch' ? 0.0046 : 0.0036;
+      fpYawRef.current += dx * sens;
+      fpPitchRef.current = THREE.MathUtils.clamp(fpPitchRef.current + dy * sens, -0.82, 0.72);
+    };
+    const onPointerUp = () => {
+      draggingLookRef.current = false;
+    };
+    const onWheel = (e: WheelEvent) => {
+      fpFovRef.current = THREE.MathUtils.clamp(fpFovRef.current + e.deltaY * 0.025, 48, 76);
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    dom.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('pointerup', onPointerUp);
+    dom.addEventListener('wheel', onWheel, { passive: true });
+
+    return () => {
+      keysRef.current.clear();
+      draggingLookRef.current = false;
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      dom.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', onPointerUp);
+      dom.removeEventListener('wheel', onWheel);
+    };
+  }, [cameraMode, gl, walkTargetRef]);
+
+  const euler = useMemo(() => new THREE.Euler(0, 0, 0, 'YXZ'), []);
+
+  useFrame((_, delta) => {
+    const dt = Math.min(delta, 0.05);
+    const persp = camera as THREE.PerspectiveCamera;
+
+    // 1. Handle smooth fly-in / fly-out transition
+    if (transitionRef.current?.active) {
+      const tr = transitionRef.current;
+      tr.t = Math.min(1, tr.t + dt / 0.62);
+      const ease = 1 - Math.pow(1 - tr.t, 3);
+      camera.position.lerpVectors(tr.fromPos, tr.toPos, ease);
+      persp.fov = THREE.MathUtils.lerp(tr.fromFov, tr.toFov, ease);
+      persp.updateProjectionMatrix();
+
+      if (cameraMode === 'first-person') {
+        euler.set(fpPitchRef.current, fpYawRef.current, 0, 'YXZ');
+        camera.quaternion.slerp(new THREE.Quaternion().setFromEuler(euler), Math.min(1, dt * 8));
+      } else if (orbitRef.current) {
+        orbitRef.current.target.lerp(new THREE.Vector3(0, 0.12, 0), ease);
+        orbitRef.current.update();
+      }
+
+      if (tr.t >= 1) {
+        tr.active = false;
+      }
+      return;
+    }
+
+    // 2. Active First-Person locomotion & gaze
+    if (cameraMode === 'first-person') {
+      const keys = keysRef.current;
+      let moveForward = 0;
+      let moveRight = 0;
+      if (keys.has('w') || keys.has('arrowup')) moveForward += 1;
+      if (keys.has('s') || keys.has('arrowdown')) moveForward -= 1;
+      if (keys.has('d') || keys.has('arrowright')) moveRight += 1;
+      if (keys.has('a') || keys.has('arrowleft')) moveRight -= 1;
+
+      // Mobile thumb joystick input
+      moveRight += joystickRef.current.x;
+      moveForward += -joystickRef.current.y;
+
+      const forwardX = -Math.sin(fpYawRef.current);
+      const forwardZ = -Math.cos(fpYawRef.current);
+      const rightX = Math.cos(fpYawRef.current);
+      const rightZ = -Math.sin(fpYawRef.current);
+
+      const speed = 1.95;
+      if (Math.hypot(moveForward, moveRight) > 0.04) {
+        walkTargetRef.current = null;
+        const len = Math.max(1, Math.hypot(moveForward, moveRight));
+        const nf = moveForward / len;
+        const nr = moveRight / len;
+        fpPosRef.current.x += (forwardX * nf + rightX * nr) * speed * dt;
+        fpPosRef.current.z += (forwardZ * nf + rightZ * nr) * speed * dt;
+      } else if (walkTargetRef.current) {
+        const dx = walkTargetRef.current.x - fpPosRef.current.x;
+        const dz = walkTargetRef.current.y - fpPosRef.current.z;
+        const dist = Math.hypot(dx, dz);
+        if (dist < 0.08) {
+          walkTargetRef.current = null;
+        } else {
+          const step = Math.min(dist, 2.05 * dt);
+          fpPosRef.current.x += (dx / dist) * step;
+          fpPosRef.current.z += (dz / dist) * step;
+        }
+      }
+
+      // Clamp smoothly inside room walkable floor bounds (never clip into walls!)
+      fpPosRef.current.x = THREE.MathUtils.clamp(fpPosRef.current.x, -1.72, 1.78);
+      fpPosRef.current.z = THREE.MathUtils.clamp(fpPosRef.current.z, -1.72, 1.78);
+      fpPosRef.current.y = 0.45; // 1.50m above room floor (floor is at y = -1.05)
+
+      camera.position.lerp(fpPosRef.current, Math.min(1, dt * 12));
+      euler.set(fpPitchRef.current, fpYawRef.current, 0, 'YXZ');
+      camera.quaternion.slerp(new THREE.Quaternion().setFromEuler(euler), Math.min(1, dt * 14));
+
+      if (Math.abs(persp.fov - fpFovRef.current) > 0.05) {
+        persp.fov = THREE.MathUtils.lerp(persp.fov, fpFovRef.current, Math.min(1, dt * 10));
+        persp.updateProjectionMatrix();
+      }
+    }
+  });
+
+  return (
+    <OrbitControls
+      ref={orbitRef}
+      makeDefault
+      enabled={cameraMode === 'global'}
+      enableDamping
+      dampingFactor={0.07}
+      enablePan={false}
+      autoRotate={cameraMode === 'global' && autoRotate}
+      autoRotateSpeed={0.6}
+      minDistance={3.6}
+      maxDistance={isPortrait ? 15.5 : 11.0}
+      minPolarAngle={Math.PI / 6}
+      maxPolarAngle={Math.PI / 2 - 0.08}
+      minAzimuthAngle={-0.12}
+      maxAzimuthAngle={Math.PI / 2 + 0.12}
+      target={[0, 0.12, 0]}
+    />
+  );
+};
+
+// ==============================================================================
+// MOBILE VIRTUAL THUMB JOYSTICK (Only rendered on Mobile + First-Person mode!)
+// ==============================================================================
+const MobileWalkJoystick: React.FC<{
+  joystickRef: React.MutableRefObject<{ x: number; y: number }>;
+}> = ({ joystickRef }) => {
+  const baseRef = useRef<HTMLDivElement | null>(null);
+  const [knob, setKnob] = useState({ x: 0, y: 0 });
+  const activeIdRef = useRef<number | null>(null);
+  const maxR = 30;
+
+  const updateFromClient = (clientX: number, clientY: number) => {
+    const rect = baseRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    let dx = clientX - cx;
+    let dy = clientY - cy;
+    const dist = Math.hypot(dx, dy);
+    if (dist > maxR) {
+      dx = (dx / dist) * maxR;
+      dy = (dy / dist) * maxR;
+    }
+    setKnob({ x: dx, y: dy });
+    joystickRef.current = { x: dx / maxR, y: dy / maxR };
+  };
+
+  const reset = () => {
+    activeIdRef.current = null;
+    setKnob({ x: 0, y: 0 });
+    joystickRef.current = { x: 0, y: 0 };
+  };
+
+  return (
+    <div
+      ref={baseRef}
+      style={{ touchAction: 'none' }}
+      onPointerDown={(e) => {
+        e.stopPropagation();
+        activeIdRef.current = e.pointerId;
+        (e.currentTarget as HTMLDivElement).setPointerCapture(e.pointerId);
+        updateFromClient(e.clientX, e.clientY);
+      }}
+      onPointerMove={(e) => {
+        if (activeIdRef.current !== e.pointerId) return;
+        e.stopPropagation();
+        updateFromClient(e.clientX, e.clientY);
+      }}
+      onPointerUp={(e) => {
+        if (activeIdRef.current === e.pointerId) reset();
+      }}
+      onPointerCancel={reset}
+      className="fixed bottom-24 left-5 z-20 flex h-24 w-24 select-none items-center justify-center rounded-full border border-white/45 bg-[#3A2E28]/30 shadow-soft backdrop-blur-md"
+      aria-label="移动摇杆"
+    >
+      <div
+        className="h-10 w-10 rounded-full border border-white/80 bg-white/75 shadow-md"
+        style={{ transform: `translate(${knob.x}px, ${knob.y}px)` }}
+      />
+    </div>
   );
 };
 
@@ -284,6 +922,10 @@ const SceneLoadingCurtain: React.FC<{ isDark: boolean }> = ({ isDark }) => {
 export const RoomScene: React.FC<RoomSceneProps> = ({
   room,
   theme,
+  cameraMode,
+  lampOn,
+  vinylPlaying,
+  isFinaleWarm = false,
   selectedItemId,
   selectedFurnitureId,
   isEditMode,
@@ -291,9 +933,15 @@ export const RoomScene: React.FC<RoomSceneProps> = ({
   autoRotate = false,
   onSelectItem,
   onSelectFurniture,
+  onFurnitureInteract,
+  onDoorplateClick,
   onSurfacePlace,
 }) => {
   const furnitureList = room.furniture ?? DEFAULT_ROOM_FURNITURE;
+  const joystickRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+  const walkTargetRef = useRef<THREE.Vector2 | null>(null);
+  const [walkMarker, setWalkMarker] = useState<[number, number] | null>(null);
+
   const { isMobile, isPortrait } = useMemo(() => {
     if (typeof window === 'undefined') return { isMobile: false, isPortrait: false };
     return {
@@ -310,6 +958,16 @@ export const RoomScene: React.FC<RoomSceneProps> = ({
     [furnitureList],
   );
 
+  const handleFloorWalkTarget = useCallback((x: number, z: number) => {
+    const cx = THREE.MathUtils.clamp(x, -1.72, 1.78);
+    const cz = THREE.MathUtils.clamp(z, -1.72, 1.78);
+    walkTargetRef.current = new THREE.Vector2(cx, cz);
+    setWalkMarker([cx, cz]);
+    window.setTimeout(() => {
+      setWalkMarker((cur) => (cur && cur[0] === cx && cur[1] === cz ? null : cur));
+    }, 900);
+  }, []);
+
   return (
     <div
       className="relative h-full w-full select-none"
@@ -324,7 +982,7 @@ export const RoomScene: React.FC<RoomSceneProps> = ({
         camera={{
           position: isPortrait ? [8.4, 6.4, 8.9] : [5.7, 4.6, 6.1],
           fov: isPortrait ? 42 : 35,
-          near: 0.1,
+          near: 0.08,
           far: 50,
         }}
         gl={{
@@ -332,16 +990,23 @@ export const RoomScene: React.FC<RoomSceneProps> = ({
           preserveDrawingBuffer: true,
           powerPreference: 'high-performance',
           toneMapping: THREE.ACESFilmicToneMapping,
-          toneMappingExposure: theme.isDark ? 1.02 : 1.08,
+          toneMappingExposure: isFinaleWarm
+            ? 1.15
+            : theme.isDark
+              ? 1.02
+              : 1.08,
         }}
       >
-        <ambientLight intensity={theme.ambientIntensity * 0.72} color={theme.ambientColor} />
+        <ambientLight
+          intensity={theme.ambientIntensity * (isFinaleWarm ? 0.88 : 0.72)}
+          color={isFinaleWarm ? '#FFE4C0' : theme.ambientColor}
+        />
         <hemisphereLight args={[theme.ambientColor, theme.floorColor, 0.55]} />
 
         <directionalLight
           position={[6.2, 8.8, 5.0]}
-          intensity={theme.sunIntensity * 1.15}
-          color={theme.sunColor}
+          intensity={theme.sunIntensity * (isFinaleWarm ? 1.32 : 1.15)}
+          color={isFinaleWarm ? '#FFD29B' : theme.sunColor}
           castShadow
           shadow-mapSize-width={shadowSize}
           shadow-mapSize-height={shadowSize}
@@ -356,34 +1021,60 @@ export const RoomScene: React.FC<RoomSceneProps> = ({
 
         <pointLight
           position={[1.25, 2.0, -1.75]}
-          color={theme.windowSkyColor}
-          intensity={theme.isDark ? 0.65 : 1.35}
-          distance={6.5}
+          color={isFinaleWarm ? '#FFD69E' : theme.windowSkyColor}
+          intensity={isFinaleWarm ? 1.75 : theme.isDark ? 0.65 : 1.35}
+          distance={6.8}
           decay={1.8}
         />
 
         <group position={[0, -1.05, 0]}>
-          {/* Lightweight Modular Blender Architecture Shell (272 KB) */}
+          {/* Lightweight Modular Blender Architecture Shell */}
           <Suspense fallback={null}>
             <RoomShellModel
               theme={theme}
+              cameraMode={cameraMode}
               isEditMode={isEditMode}
               editTab={editTab}
               onSurfacePlace={onSurfacePlace}
+              onFloorWalkTarget={handleFloorWalkTarget}
             />
           </Suspense>
 
-          {/* Movable / Rotatable Modular Official Blender Furniture */}
+          {/* First-Person 4-Wall & Ceiling Enclosure (Zero void clipping when turning around!) */}
+          {cameraMode === 'first-person' && <FirstPersonEnclosure theme={theme} />}
+
+          {/* Generic 3D Wall Doorplate synced with room name & style */}
+          <RoomDoorplate3D
+            name={room.name}
+            styleId={room.doorplateStyle || 'wood'}
+            canEdit={Boolean(room.isOwner)}
+            onClick={room.isOwner ? onDoorplateClick : undefined}
+          />
+
+          {/* Subtle footstep ring when clicking floor to walk in First-Person mode */}
+          {cameraMode === 'first-person' && walkMarker && (
+            <mesh position={[walkMarker[0], 0.025, walkMarker[1]]} rotation={[-Math.PI / 2, 0, 0]}>
+              <ringGeometry args={[0.14, 0.20, 28]} />
+              <meshBasicMaterial color="#E0836D" transparent opacity={0.78} side={THREE.DoubleSide} />
+            </mesh>
+          )}
+
+          {/* Movable / Rotatable / Recolorable / Interactive Official Blender Furniture */}
           {furnitureList.map((furn) => (
             <Suspense key={furn.id} fallback={null}>
               <ModularFurniturePiece
                 instance={furn}
                 theme={theme}
+                cameraMode={cameraMode}
+                lampOn={lampOn}
+                vinylPlaying={vinylPlaying}
                 isSelected={furn.id === selectedFurnitureId}
                 isEditMode={isEditMode}
                 editTab={editTab}
                 onSelectFurniture={onSelectFurniture}
+                onFurnitureInteract={onFurnitureInteract}
                 onSurfacePlace={onSurfacePlace}
+                onFloorWalkTarget={handleFloorWalkTarget}
               />
             </Suspense>
           ))}
@@ -401,13 +1092,13 @@ export const RoomScene: React.FC<RoomSceneProps> = ({
           ))}
 
           <Sparkles
-            count={36}
+            count={isFinaleWarm ? 72 : 36}
             scale={[4.2, 2.8, 4.2]}
             position={[0.2, 1.5, 0.2]}
-            size={2.2}
-            speed={0.22}
-            opacity={theme.isDark ? 0.65 : 0.45}
-            color={theme.particleColor}
+            size={isFinaleWarm ? 3.2 : 2.2}
+            speed={isFinaleWarm ? 0.34 : 0.22}
+            opacity={isFinaleWarm ? 0.85 : theme.isDark ? 0.65 : 0.45}
+            color={isFinaleWarm ? '#FFE099' : theme.particleColor}
           />
 
           <ContactShadows
@@ -423,22 +1114,19 @@ export const RoomScene: React.FC<RoomSceneProps> = ({
           />
         </group>
 
-        <OrbitControls
-          makeDefault
-          enableDamping
-          dampingFactor={0.07}
-          enablePan={false}
+        <RoomCameraRig
+          cameraMode={cameraMode}
+          isPortrait={isPortrait}
           autoRotate={autoRotate}
-          autoRotateSpeed={0.6}
-          minDistance={3.6}
-          maxDistance={isPortrait ? 15.5 : 11.0}
-          minPolarAngle={Math.PI / 6}
-          maxPolarAngle={Math.PI / 2 - 0.08}
-          minAzimuthAngle={-0.12}
-          maxAzimuthAngle={Math.PI / 2 + 0.12}
-          target={[0, 0.12, 0]}
+          joystickRef={joystickRef}
+          walkTargetRef={walkTargetRef}
         />
       </Canvas>
+
+      {/* Mobile-only translucent walking joystick in First-Person mode */}
+      {cameraMode === 'first-person' && isMobile && !isEditMode && (
+        <MobileWalkJoystick joystickRef={joystickRef} />
+      )}
     </div>
   );
 };

@@ -173,3 +173,131 @@ export const DEMO_STICKER_PAW = svgToDataUrl(`
   </g>
 </svg>
 `);
+
+export const DEMO_AMAO_LEASH = svgToDataUrl(`
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 260 310" width="260" height="310">
+  <defs><filter id="sa1" x="-15%" y="-15%" width="130%" height="130%"><feDropShadow dx="0" dy="6" stdDeviation="6" flood-color="#4A3426" flood-opacity="0.22"/></filter></defs>
+  <g filter="url(#sa1)">
+    <rect x="44" y="28" width="172" height="254" rx="34" fill="#FFFFFF"/>
+    <rect x="58" y="42" width="144" height="226" rx="22" fill="#F6EBDD" stroke="#D9BE9E" stroke-width="3"/>
+    <rect x="78" y="64" width="104" height="22" rx="8" fill="#B5835A"/>
+    <circle cx="104" cy="75" r="5" fill="#E0B973"/><circle cx="156" cy="75" r="5" fill="#E0B973"/>
+    <!-- Faded red leash -->
+    <path d="M104 82 C92 140 88 205 110 232 C126 250 144 218 134 155 C128 118 112 96 104 82 Z" fill="none" stroke="#C85D4E" stroke-width="11" stroke-linecap="round"/>
+    <!-- Brass key -->
+    <circle cx="156" cy="106" r="14" fill="none" stroke="#C99E4E" stroke-width="6"/>
+    <rect x="153" y="118" width="6" height="44" rx="3" fill="#C99E4E"/>
+    <rect x="159" y="142" width="12" height="5" rx="2" fill="#C99E4E"/>
+    <rect x="159" y="152" width="9" height="5" rx="2" fill="#C99E4E"/>
+  </g>
+</svg>
+`);
+
+export const DEMO_AMAO_COLLAR = svgToDataUrl(`
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 260 260" width="260" height="260">
+  <defs><filter id="sa2" x="-15%" y="-15%" width="130%" height="130%"><feDropShadow dx="0" dy="6" stdDeviation="6" flood-color="#4A3426" flood-opacity="0.22"/></filter></defs>
+  <g filter="url(#sa2)">
+    <circle cx="130" cy="126" r="98" fill="#FFFFFF"/>
+    <ellipse cx="130" cy="112" rx="68" ry="44" fill="none" stroke="#5E7F8A" stroke-width="20"/>
+    <ellipse cx="130" cy="112" rx="68" ry="44" fill="none" stroke="#85A7B3" stroke-width="4" stroke-dasharray="10 8"/>
+    <circle cx="130" cy="174" r="24" fill="#D9B15F" stroke="#A67E32" stroke-width="4"/>
+    <circle cx="130" cy="153" r="6" fill="none" stroke="#A67E32" stroke-width="4"/>
+    <text x="130" y="180" text-anchor="middle" font-family="Georgia,serif" font-size="14" font-weight="bold" fill="#5A3F18">阿毛</text>
+  </g>
+</svg>
+`);
+
+export const DEMO_AMAO_COMB = svgToDataUrl(`
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 260 260" width="260" height="260">
+  <defs><filter id="sa3" x="-15%" y="-15%" width="130%" height="130%"><feDropShadow dx="0" dy="6" stdDeviation="6" flood-color="#4A3426" flood-opacity="0.22"/></filter></defs>
+  <g filter="url(#sa3)">
+    <circle cx="130" cy="130" r="96" fill="#FFFFFF"/>
+    <g transform="rotate(-24 130 130)">
+      <rect x="66" y="114" width="136" height="32" rx="14" fill="#B57E50" stroke="#8C5D36" stroke-width="3"/>
+      <g stroke="#C6BEB5" stroke-width="4" stroke-linecap="round">
+        <line x1="84" y1="84" x2="84" y2="114"/><line x1="98" y1="84" x2="98" y2="114"/>
+        <line x1="112" y1="84" x2="112" y2="114"/><line x1="126" y1="84" x2="126" y2="114"/>
+        <line x1="140" y1="84" x2="140" y2="114"/><line x1="154" y1="84" x2="154" y2="114"/>
+        <line x1="168" y1="84" x2="168" y2="114"/>
+      </g>
+      <!-- Tuft of golden-white fur -->
+      <path d="M105 98 Q122 82 140 94 Q152 104 134 110 Q114 114 105 98 Z" fill="#E3BC88"/>
+      <path d="M116 96 Q128 88 136 98" fill="none" stroke="#F6EDE0" stroke-width="4" stroke-linecap="round"/>
+    </g>
+  </g>
+</svg>
+`);
+
+export const DEMO_AMAO_CHEW = svgToDataUrl(`
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 280 220" width="280" height="220">
+  <defs><filter id="sa4" x="-15%" y="-15%" width="130%" height="130%"><feDropShadow dx="0" dy="6" stdDeviation="6" flood-color="#4A3426" flood-opacity="0.22"/></filter></defs>
+  <g filter="url(#sa4)">
+    <rect x="26" y="42" width="228" height="136" rx="46" fill="#FFFFFF"/>
+    <g transform="rotate(-10 140 110)">
+      <circle cx="76" cy="96" r="22" fill="#E9D6B8" stroke="#C5A87E" stroke-width="4"/>
+      <circle cx="76" cy="126" r="22" fill="#E9D6B8" stroke="#C5A87E" stroke-width="4"/>
+      <path d="M78 94 L182 94 L196 104 L184 114 L194 126 L78 128 Z" fill="#EFE0C6" stroke="#C5A87E" stroke-width="4" stroke-linejoin="round"/>
+      <path d="M168 98 L178 106 L166 116 L176 124" fill="none" stroke="#C5A87E" stroke-width="3" stroke-linecap="round"/>
+    </g>
+  </g>
+</svg>
+`);
+
+export const DEMO_AMAO_FOOD = svgToDataUrl(`
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 300" width="240" height="300">
+  <defs><filter id="sa5" x="-15%" y="-15%" width="130%" height="130%"><feDropShadow dx="0" dy="6" stdDeviation="6" flood-color="#4A3426" flood-opacity="0.22"/></filter></defs>
+  <g filter="url(#sa5)">
+    <rect x="30" y="24" width="180" height="252" rx="28" fill="#FFFFFF"/>
+    <path d="M56 78 L184 78 L194 252 Q194 260 184 260 L56 260 Q46 260 46 252 Z" fill="#D9B68C" stroke="#A67F53" stroke-width="4"/>
+    <path d="M56 78 L184 78 L174 52 L66 52 Z" fill="#C49C6F" stroke="#A67F53" stroke-width="3"/>
+    <!-- Wooden clip -->
+    <rect x="102" y="42" width="36" height="26" rx="5" fill="#9E6A3F"/>
+    <rect x="70" y="138" width="100" height="78" rx="12" fill="#FFF8EC"/>
+    <circle cx="120" cy="174" r="14" fill="#D98B5F"/>
+    <circle cx="102" cy="158" r="6" fill="#D98B5F"/><circle cx="114" cy="150" r="6" fill="#D98B5F"/>
+    <circle cx="128" cy="150" r="6" fill="#D98B5F"/><circle cx="138" cy="158" r="6" fill="#D98B5F"/>
+  </g>
+</svg>
+`);
+
+export const DEMO_AMAO_BALL = svgToDataUrl(`
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" width="240" height="240">
+  <defs><filter id="sa6" x="-15%" y="-15%" width="130%" height="130%"><feDropShadow dx="0" dy="6" stdDeviation="6" flood-color="#4A3426" flood-opacity="0.22"/></filter></defs>
+  <g filter="url(#sa6)">
+    <circle cx="120" cy="120" r="90" fill="#FFFFFF"/>
+    <circle cx="120" cy="120" r="74" fill="#E8C258" stroke="#C49A33" stroke-width="4"/>
+    <path d="M62 84 Q112 118 68 164" fill="none" stroke="#FFF9E6" stroke-width="8" stroke-linecap="round"/>
+    <path d="M178 84 Q128 118 172 164" fill="none" stroke="#FFF9E6" stroke-width="8" stroke-linecap="round"/>
+    <!-- Little scuffed bite patch -->
+    <ellipse cx="140" cy="96" rx="14" ry="8" fill="#D9A842" opacity="0.7" transform="rotate(24 140 96)"/>
+  </g>
+</svg>
+`);
+
+export const DEMO_AMAO_PHOTO = svgToDataUrl(`
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 260 310" width="260" height="310">
+  <defs>
+    <linearGradient id="sunbg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#FFE0A3"/>
+      <stop offset="100%" stop-color="#E6B27A"/>
+    </linearGradient>
+    <filter id="sa7" x="-12%" y="-10%" width="124%" height="124%"><feDropShadow dx="0" dy="8" stdDeviation="7" flood-color="#3A2E28" flood-opacity="0.24"/></filter>
+  </defs>
+  <g filter="url(#sa7)">
+    <rect x="16" y="14" width="228" height="278" rx="6" fill="#FFFDF9"/>
+    <rect x="30" y="28" width="200" height="200" rx="2" fill="url(#sunbg)"/>
+    <!-- Golden sunlit dog portrait -->
+    <polygon points="88,108 100,66 116,100" fill="#B07A47"/>
+    <ellipse cx="164" cy="108" rx="18" ry="24" fill="#B07A47" transform="rotate(28 164 108)"/>
+    <circle cx="130" cy="126" r="46" fill="#D7A468"/>
+    <ellipse cx="130" cy="144" rx="22" ry="16" fill="#F6EDE0"/>
+    <circle cx="114" cy="120" r="5" fill="#2E2018"/><circle cx="146" cy="120" r="5" fill="#2E2018"/>
+    <ellipse cx="130" cy="136" rx="8" ry="5.5" fill="#2E2018"/>
+    <path d="M122 146 Q130 153 138 146" fill="none" stroke="#4A3426" stroke-width="3" stroke-linecap="round"/>
+    <rect x="94" y="170" width="72" height="16" rx="8" fill="#5E7F8A"/>
+    <circle cx="130" cy="188" r="8" fill="#D9B15F"/>
+    <text x="130" y="264" text-anchor="middle" font-family="Georgia,serif" font-size="15" fill="#5C493E">午后斜阳里的阿毛 🐾</text>
+    <text x="130" y="282" text-anchor="middle" font-family="monospace" font-size="11" fill="#A08B7D">这些东西，我一样没扔</text>
+  </g>
+</svg>
+`);

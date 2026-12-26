@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Check, Globe, Loader2, Lock, SlidersHorizontal, X } from 'lucide-react';
-import { LOVE_TARGET_META, LoveTarget } from '../types/room';
+import { DoorplateStyle, LOVE_TARGET_META, LoveTarget } from '../types/room';
+import { DOORPLATE_STYLES } from '../data/furnitureCatalog';
 
 export interface EditableRoomMeta {
   id: string;
@@ -9,6 +10,8 @@ export interface EditableRoomMeta {
   subtitle: string;
   loveTarget: LoveTarget;
   isPublic: boolean;
+  doorplateStyle?: DoorplateStyle;
+  closingNote?: string;
 }
 
 interface RoomSettingsModalProps {
@@ -21,6 +24,8 @@ interface RoomSettingsModalProps {
       subtitle: string;
       loveTarget: LoveTarget;
       isPublic: boolean;
+      doorplateStyle: DoorplateStyle;
+      closingNote: string;
     },
   ) => Promise<void>;
 }
@@ -34,6 +39,8 @@ export const RoomSettingsModal: React.FC<RoomSettingsModalProps> = ({
   const [subtitle, setSubtitle] = useState('');
   const [loveTarget, setLoveTarget] = useState<LoveTarget>('partner');
   const [isPublic, setIsPublic] = useState(true);
+  const [doorplateStyle, setDoorplateStyle] = useState<DoorplateStyle>('wood');
+  const [closingNote, setClosingNote] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
@@ -43,6 +50,8 @@ export const RoomSettingsModal: React.FC<RoomSettingsModalProps> = ({
       setSubtitle(room.subtitle || '');
       setLoveTarget(room.loveTarget || 'partner');
       setIsPublic(room.isPublic);
+      setDoorplateStyle(room.doorplateStyle || 'wood');
+      setClosingNote(room.closingNote || '');
       setError('');
     }
   }, [room]);
@@ -63,6 +72,8 @@ export const RoomSettingsModal: React.FC<RoomSettingsModalProps> = ({
         subtitle: subtitle.trim().slice(0, 80),
         loveTarget,
         isPublic,
+        doorplateStyle,
+        closingNote: closingNote.trim().slice(0, 160),
       });
       onClose();
     } catch (err) {
@@ -83,7 +94,7 @@ export const RoomSettingsModal: React.FC<RoomSettingsModalProps> = ({
           onClick={onClose}
         >
           <motion.div
-            className="paper-card relative w-full max-w-md overflow-hidden rounded-3xl border border-[#E7D8C5] p-6 shadow-paper"
+            className="paper-card lovory-scroll relative max-h-[90vh] w-full max-w-md overflow-y-auto rounded-3xl border border-[#E7D8C5] p-6 shadow-paper"
             initial={{ opacity: 0, scale: 0.94, y: 16 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.94, y: 12 }}
@@ -97,17 +108,17 @@ export const RoomSettingsModal: React.FC<RoomSettingsModalProps> = ({
               <X className="h-4 w-4" />
             </button>
 
-            <div className="mb-5 flex items-center gap-2.5">
+            <div className="mb-4 flex items-center gap-2.5">
               <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-[#D97B66]/15 text-[#D97B66]">
                 <SlidersHorizontal className="h-5 w-5" />
               </span>
               <div>
-                <h2 className="font-serif text-lg font-bold text-[#3A2E28]">房间设置</h2>
-                <p className="text-[11px] text-[#8C7A6E]">修改门牌名、寄语、献给的对象与公开权限</p>
+                <h2 className="font-serif text-lg font-bold text-[#3A2E28]">房间设置与门牌</h2>
+                <p className="text-[11px] text-[#8C7A6E]">定制挂墙门牌、寄语、看完后的信笺落款与权限</p>
               </div>
             </div>
 
-            <form onSubmit={handleSubmit} className="space-y-4">
+            <form onSubmit={handleSubmit} className="space-y-3.5">
               <div>
                 <label className="mb-1 block text-xs font-medium text-[#6C584C]">房间门牌名</label>
                 <input
@@ -115,18 +126,61 @@ export const RoomSettingsModal: React.FC<RoomSettingsModalProps> = ({
                   maxLength={32}
                   onChange={(e) => setName(e.target.value)}
                   placeholder="比如：2F 我们的海边记忆"
-                  className="w-full rounded-xl border border-[#E2CEB3] bg-white px-3.5 py-2.5 text-sm text-[#3A2E28] outline-none focus:border-[#D97B66]"
+                  className="w-full rounded-xl border border-[#E2CEB3] bg-white px-3.5 py-2 text-sm text-[#3A2E28] outline-none focus:border-[#D97B66]"
                 />
               </div>
 
               <div>
-                <label className="mb-1 block text-xs font-medium text-[#6C584C]">一句话寄语</label>
+                <label className="mb-1.5 block text-xs font-medium text-[#6C584C]">
+                  3D 挂墙门牌材质
+                </label>
+                <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-6">
+                  {DOORPLATE_STYLES.map((dp) => {
+                    const active = doorplateStyle === dp.id;
+                    return (
+                      <button
+                        key={dp.id}
+                        type="button"
+                        onClick={() => setDoorplateStyle(dp.id)}
+                        className={`flex flex-col items-center gap-1 rounded-xl border p-1.5 text-[11px] transition ${
+                          active
+                            ? 'border-[#D97B66] bg-[#FDF1EC] font-bold text-[#3A2E28] shadow-sm'
+                            : 'border-[#E7D8C5] bg-white text-[#7E6C60] hover:bg-[#FAF4EB]'
+                        }`}
+                      >
+                        <span
+                          className="h-4 w-8 rounded border"
+                          style={{ backgroundColor: dp.bg, borderColor: dp.border }}
+                        />
+                        <span>{dp.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-medium text-[#6C584C]">一句话简介</label>
                 <input
                   value={subtitle}
                   maxLength={80}
                   onChange={(e) => setSubtitle(e.target.value)}
                   placeholder="推开门，看见关于「我爱你」的珍藏…"
-                  className="w-full rounded-xl border border-[#E2CEB3] bg-white px-3.5 py-2.5 text-sm text-[#3A2E28] outline-none focus:border-[#D97B66]"
+                  className="w-full rounded-xl border border-[#E2CEB3] bg-white px-3.5 py-2 text-sm text-[#3A2E28] outline-none focus:border-[#D97B66]"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-medium text-[#6C584C]">
+                  全屋看完后的信笺落款（可选）
+                </label>
+                <textarea
+                  rows={2}
+                  value={closingNote}
+                  maxLength={160}
+                  onChange={(e) => setClosingNote(e.target.value)}
+                  placeholder="当访客点亮屋里每一件爱物后，浮现这句温暖落款…（留空将使用默认温柔落款）"
+                  className="w-full resize-none rounded-xl border border-[#E2CEB3] bg-white px-3.5 py-2 text-xs leading-relaxed text-[#3A2E28] outline-none focus:border-[#D97B66]"
                 />
               </div>
 
@@ -138,7 +192,7 @@ export const RoomSettingsModal: React.FC<RoomSettingsModalProps> = ({
                       key={t}
                       type="button"
                       onClick={() => setLoveTarget(t)}
-                      className={`inline-flex items-center gap-1 rounded-full border px-3 py-1 text-xs transition ${
+                      className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs transition ${
                         loveTarget === t
                           ? `${LOVE_TARGET_META[t].chipClass} font-bold shadow-sm`
                           : 'border-[#E7D8C5] bg-white text-[#7E6C60] hover:bg-[#FAF4EB]'
@@ -151,7 +205,7 @@ export const RoomSettingsModal: React.FC<RoomSettingsModalProps> = ({
                 </div>
               </div>
 
-              <div className="rounded-2xl border border-[#EADBC8] bg-[#FAF4EB]/80 p-3.5">
+              <div className="rounded-2xl border border-[#EADBC8] bg-[#FAF4EB]/80 p-3">
                 <div className="flex items-center justify-between gap-3">
                   <div className="flex items-center gap-2">
                     {isPublic ? (
@@ -190,7 +244,7 @@ export const RoomSettingsModal: React.FC<RoomSettingsModalProps> = ({
                 <div className="rounded-xl bg-rose-50 px-3 py-2 text-xs text-rose-600">{error}</div>
               )}
 
-              <div className="flex justify-end gap-2 pt-2">
+              <div className="flex justify-end gap-2 pt-1">
                 <button
                   type="button"
                   onClick={onClose}

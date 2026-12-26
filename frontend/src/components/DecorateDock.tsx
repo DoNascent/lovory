@@ -20,7 +20,11 @@ import {
   SurfaceZone,
   UserAsset,
 } from '../types/room';
-import { FURNITURE_BY_ID, FURNITURE_CATALOG } from '../data/furnitureCatalog';
+import {
+  FURNITURE_BY_ID,
+  FURNITURE_CATALOG,
+  FURNITURE_COLOR_PALETTE,
+} from '../data/furnitureCatalog';
 
 interface DecorateDockProps {
   editTab: 'furniture' | 'stickers';
@@ -200,6 +204,35 @@ export const DecorateDock: React.FC<DecorateDockProps> = ({
                       <X className="h-3.5 w-3.5" />
                     </button>
                   </div>
+                </div>
+
+                {/* Furniture 8-Color Recolor Swatches + Reset Original */}
+                <div className="mb-2.5 flex flex-wrap items-center gap-1.5">
+                  <span className={`mr-1 text-[10px] font-medium ${hudSubtleText}`}>换色</span>
+                  {FURNITURE_COLOR_PALETTE.map((sw) => {
+                    const isCurrent = (selectedFurniture.color || undefined) === sw.hex;
+                    return (
+                      <button
+                        key={sw.id}
+                        type="button"
+                        onClick={() =>
+                          onUpdateFurniture(selectedFurniture.id, { color: sw.hex })
+                        }
+                        title={`设为${sw.label}`}
+                        className={`flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] transition ${
+                          isCurrent
+                            ? 'border-[#D97B66] bg-white font-bold text-[#3A2E28] shadow-sm'
+                            : 'border-black/10 bg-white/60 text-[#6C584C] hover:bg-white'
+                        }`}
+                      >
+                        <span
+                          className="h-3 w-3 rounded-full border border-black/15"
+                          style={{ background: sw.swatch }}
+                        />
+                        <span>{sw.label}</span>
+                      </button>
+                    );
+                  })}
                 </div>
 
                 <div className="grid grid-cols-2 gap-x-4 gap-y-2 sm:grid-cols-4">

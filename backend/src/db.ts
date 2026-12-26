@@ -10,6 +10,7 @@ export interface FurnitureInstance {
   position: [number, number, number];
   rotation: number;
   scale: number;
+  color?: string;
 }
 
 /**
@@ -153,8 +154,16 @@ export async function initDatabase(): Promise<Database> {
   // Safe migrations for existing lovory.sqlite databases
   ensureColumn(dbInstance, 'rooms', 'furniture_json', 'furniture_json TEXT');
   ensureColumn(dbInstance, 'rooms', 'likes_count', 'likes_count INTEGER NOT NULL DEFAULT 0');
+  ensureColumn(
+    dbInstance,
+    'rooms',
+    'doorplate_style',
+    "doorplate_style TEXT NOT NULL DEFAULT 'wood'",
+  );
+  ensureColumn(dbInstance, 'rooms', 'closing_note', "closing_note TEXT NOT NULL DEFAULT ''");
 
   seedShowcaseRooms(dbInstance);
+  seedAmaoShowcaseRoom(dbInstance);
   flushToDisk();
   return dbInstance;
 }
@@ -409,6 +418,204 @@ function seedShowcaseRooms(db: Database): void {
   ];
 
   for (const row of items2) {
+    db.run(
+      `INSERT INTO room_items (
+        id, room_id, title, love_target, date, story, image_key, audio_key,
+        aspect_ratio, sticker_style, zone, pos_x, pos_y, pos_z, scale, rotation,
+        tape_color, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [...row, now, now] as (string | number | null)[],
+    );
+  }
+}
+
+/**
+ * Seeds Showcase Room #1 ("阿毛的屋") purely using our 100% generic platform primitives:
+ * official modular furniture + generic wall doorplate + user keepsake items + generic closing note.
+ * Runs idempotently on existing production DBs without touching user data.
+ */
+function seedAmaoShowcaseRoom(db: Database): void {
+  const existing = db.exec(`SELECT COUNT(*) FROM rooms WHERE id = 'showcase-amao-room'`);
+  const count = Number(existing[0]?.values[0]?.[0] ?? 0);
+  if (count > 0) return;
+
+  const now = Date.now();
+  db.run(
+    `INSERT OR IGNORE INTO users (id, phone_hash, phone_masked, nickname, is_guest, created_at)
+     VALUES (?, NULL, ?, ?, 0, ?)`,
+    ['system-showcase', '官方展馆', '爱物集屋官方', now],
+  );
+
+  const amaoFurniture: FurnitureInstance[] = [
+    { id: 'f-sofa', catalogId: 'furn_sofa', position: [1.05, 0, -1.62], rotation: 0, scale: 1 },
+    { id: 'f-coffee', catalogId: 'furn_coffee_table', position: [0.85, 0, 0.05], rotation: 0, scale: 1 },
+    { id: 'f-desk', catalogId: 'furn_desk', position: [-1.85, 0, 0.92], rotation: 0, scale: 1 },
+    { id: 'f-cabinet', catalogId: 'furn_cabinet', position: [-1.88, 0, -1.82], rotation: 0, scale: 1 },
+    { id: 'f-petbed', catalogId: 'furn_pet_bed', position: [-0.45, 0, -1.55], rotation: 0.35, scale: 1.05 },
+    { id: 'f-petbowl', catalogId: 'furn_pet_bowl', position: [-1.12, 0, -1.58], rotation: 0, scale: 1 },
+    { id: 'f-rug', catalogId: 'furn_rug', position: [0.52, 0, 0.38], rotation: 0, scale: 1.05 },
+    { id: 'f-plant', catalogId: 'furn_plant', position: [1.95, 0, 1.62], rotation: 0, scale: 1 },
+    { id: 'f-corkboard', catalogId: 'furn_corkboard', position: [-0.92, 1.98, -2.37], rotation: 0, scale: 1 },
+    { id: 'f-shelf', catalogId: 'furn_shelf', position: [-2.14, 1.52, -0.35], rotation: 0, scale: 1 },
+  ];
+
+  db.run(
+    `INSERT INTO rooms (
+      id, owner_id, name, subtitle, love_target, theme_id, is_public,
+      custom_glb_url, furniture_json, likes_count, doorplate_style, closing_note,
+      created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, 1, NULL, ?, 42, 'enamel', ?, ?, ?)`,
+    [
+      'showcase-amao-room',
+      'system-showcase',
+      '阿毛的屋',
+      '不是“你看我爱它”，是它走了，这些东西我一样没扔',
+      'pet',
+      'cream-wood',
+      JSON.stringify(amaoFurniture),
+      '它没听懂过“我爱你”。它只知道，钥匙一响，我就会回来。',
+      now - 86400000 * 3,
+      now - 43200000,
+    ],
+  );
+
+  const amaoItems = [
+    [
+      'amao-item-leash',
+      'showcase-amao-room',
+      '红色牵引绳与钥匙',
+      'pet',
+      '2024-06-12',
+      '钥匙一响，你比我先到门口。这条褪了色的红绳，我一直挂在墙上没取下来。',
+      'demo:amao_leash',
+      null,
+      260 / 310,
+      'diecut',
+      'left-wall',
+      0.85,
+      1.92,
+      0,
+      0.82,
+      -0.04,
+      '#F3B8A8',
+    ],
+    [
+      'amao-item-collar',
+      'showcase-amao-room',
+      '蓝项圈和铜名牌',
+      'pet',
+      '2024-09-03',
+      '牌子上的电话，我到现在都没换。铜边磨得很亮，是你每天摇尾巴蹭出来的。',
+      'demo:amao_collar',
+      null,
+      260 / 260,
+      'acrylic',
+      'desk',
+      0.22,
+      0,
+      -0.36,
+      0.72,
+      0.32,
+      null,
+    ],
+    [
+      'amao-item-comb',
+      'showcase-amao-room',
+      '木柄梳子（卡着一撮毛）',
+      'pet',
+      '2025-01-18',
+      '梳齿上还卡着一撮黄白毛，我一直舍不得清掉。',
+      'demo:amao_comb',
+      null,
+      260 / 260,
+      'diecut',
+      'shelf',
+      -0.35,
+      0,
+      0,
+      0.64,
+      0,
+      null,
+    ],
+    [
+      'amao-item-chew',
+      'showcase-amao-room',
+      '半根磨牙棒',
+      'pet',
+      '2025-02-26',
+      '你就啃到一半。另一半我一直放在桌边，好像你睡醒还会过来叼走。',
+      'demo:amao_chew',
+      null,
+      280 / 220,
+      'diecut',
+      'desk',
+      -0.22,
+      0,
+      0.35,
+      0.66,
+      -0.18,
+      null,
+    ],
+    [
+      'amao-item-food',
+      'showcase-amao-room',
+      '剩半袋狗粮',
+      'pet',
+      '2025-03-04',
+      '剩半袋，夹着木夹子，早就过期了，还是放在墙角边上。',
+      'demo:amao_food',
+      null,
+      240 / 300,
+      'acrylic',
+      'floor',
+      -0.78,
+      0,
+      -0.65,
+      0.78,
+      0.22,
+      null,
+    ],
+    [
+      'amao-item-ball',
+      'showcase-amao-room',
+      '掉漆的小黄球',
+      'pet',
+      '2025-03-10',
+      '咬得掉了漆的那颗，你一直当宝贝。每次滚到沙发底都要趴着哼哼。',
+      'demo:amao_ball',
+      null,
+      1.0,
+      'diecut',
+      'floor',
+      -0.18,
+      0,
+      0.72,
+      0.56,
+      0.1,
+      null,
+    ],
+    [
+      'amao-item-photo',
+      'showcase-amao-room',
+      '午后斜阳里的阿毛',
+      'pet',
+      '2025-03-15',
+      '每天早上替你换满一碗清水。沙发中间那个你趴出来的坑，我到现在都没坐回去。',
+      'demo:amao_photo',
+      null,
+      260 / 310,
+      'polaroid',
+      'back-wall',
+      -0.94,
+      2.02,
+      0,
+      0.92,
+      -0.05,
+      '#F4D58D',
+    ],
+  ];
+
+  for (const row of amaoItems) {
     db.run(
       `INSERT INTO room_items (
         id, room_id, title, love_target, date, story, image_key, audio_key,
