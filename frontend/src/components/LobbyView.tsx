@@ -13,6 +13,7 @@ import {
   LOVE_TARGET_META,
   LoveTarget,
   RoomSummary,
+  RoomThemeId,
 } from '../types/room';
 import { ROOM_THEMES } from '../data/themes';
 import { OSS_IMG_CORS } from '../utils/api';
@@ -40,6 +41,12 @@ const PREVIEW_TILE_POSES: Record<number, { r: number; y: number }[]> = {
   ],
 };
 
+const THEME_WATERMARK: Record<RoomThemeId, string> = {
+  'cream-wood': '暖',
+  'starlight-oshi': '星',
+  'midnight-study': '夜',
+};
+
 const RoomPreviewMedia: React.FC<{ room: RoomSummary }> = ({ room }) => {
   const [imgFailed, setImgFailed] = useState(false);
   const [failedPreviews, setFailedPreviews] = useState<Record<string, boolean>>({});
@@ -60,6 +67,14 @@ const RoomPreviewMedia: React.FC<{ room: RoomSummary }> = ({ room }) => {
 
   return (
     <div className="relative aspect-[16/10] w-full overflow-hidden bg-[#ECE1D2]">
+      {!showRealCover && (
+        <span
+          className="pointer-events-none absolute -bottom-10 -right-2 select-none font-serif text-[132px] font-bold leading-none opacity-[0.09]"
+          style={{ color: theme.badgeColor }}
+        >
+          {THEME_WATERMARK[theme.id as RoomThemeId] || '爱'}
+        </span>
+      )}
       {showRealCover ? (
         <img
           src={room.coverUrl}
@@ -144,6 +159,22 @@ const RoomPreviewMedia: React.FC<{ room: RoomSummary }> = ({ room }) => {
         <span>{targetMeta.label}</span>
       </span>
 
+      {/* Top-right: theme name + a small badge for rooms with a song / completion count */}
+      <div className="absolute right-3 top-3 flex flex-col items-end gap-1">
+        <span className="inline-flex items-center gap-1 rounded-full border border-white/30 bg-black/35 px-2 py-0.5 text-[10px] font-semibold text-white/95 shadow-sm backdrop-blur-md">
+          <span
+            className="h-1.5 w-1.5 rounded-full"
+            style={{ backgroundColor: theme.badgeColor }}
+          />
+          {theme.name}
+        </span>
+        {room.hasMusic && (
+          <span className="rounded-full bg-white/85 px-2 py-0.5 text-[10px] font-semibold text-[#3A2E28] shadow-sm backdrop-blur-md">
+            🎵 有歌
+          </span>
+        )}
+      </div>
+
       {/* Bottom row over 3D snapshot */}
       <div className="absolute inset-x-3 bottom-2.5 flex items-center justify-between">
         <span className="rounded-full bg-black/40 px-2.5 py-0.5 text-[10px] font-medium text-white/95 backdrop-blur-md">
@@ -166,6 +197,7 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
   onGoMyHouse,
 }) => {
   const [filter, setFilter] = useState<'all' | LoveTarget>('all');
+  const [themeFilter, setThemeFilter] = useState<'all' | RoomThemeId>('all');
   const [query, setQuery] = useState('');
   const [sortBy, setSortBy] = useState<'popular' | 'latest'>('popular');
 
@@ -173,6 +205,7 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
     const q = query.trim().toLowerCase();
     const list = rooms.filter((r) => {
       if (filter !== 'all' && r.loveTarget !== filter) return false;
+      if (themeFilter !== 'all' && r.themeId !== themeFilter) return false;
       if (!q) return true;
       return (
         r.name.toLowerCase().includes(q) ||
@@ -183,7 +216,7 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
       if (sortBy === 'latest') return (b.createdAt || 0) - (a.createdAt || 0);
       return (b.likesCount || 0) - (a.likesCount || 0) || (b.createdAt || 0) - (a.createdAt || 0);
     });
-  }, [rooms, filter, query, sortBy]);
+  }, [rooms, filter, themeFilter, query, sortBy]);
 
   const backdropStyle =
     meadowMood === 'night'
@@ -300,6 +333,41 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
               );
             })}
           </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="mr-0.5 text-[11px] font-semibold text-white/80">按氛围</span>
+            <button
+              onClick={() => setThemeFilter('all')}
+              className={`rounded-full px-3 py-1 text-[11px] font-semibold backdrop-blur-xl transition ${
+                themeFilter === 'all'
+                  ? 'bg-white text-[#3A2E28] shadow-sm'
+                  : 'border border-white/25 bg-black/20 text-white/95 hover:bg-black/30'
+              }`}
+            >
+              全部氛围
+            </button>
+            {(Object.keys(ROOM_THEMES) as RoomThemeId[]).map((tid) => {
+              const t = ROOM_THEMES[tid];
+              const active = themeFilter === tid;
+              return (
+                <button
+                  key={tid}
+                  onClick={() => setThemeFilter(tid)}
+                  className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-medium backdrop-blur-xl transition ${
+                    active
+                      ? 'bg-white font-bold text-[#3A2E28] shadow-sm'
+                      : 'border border-white/25 bg-black/20 text-white/95 hover:bg-black/30'
+                  }`}
+                >
+                  <span
+                    className="h-2 w-2 rounded-full"
+                    style={{ backgroundColor: t.badgeColor }}
+                  />
+                  {t.name}
+                </button>
+              );
+            })}
+          </div>
         </section>
 
         {/* Translucent Minimalist 3D Room Gallery Cards */}
@@ -319,9 +387,12 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
             {filteredRooms.map((room, idx) => {
               const hasLiked = likedIds.has(room.id);
 
+              const cardTheme = ROOM_THEMES[room.themeId] || ROOM_THEMES['cream-wood'];
+
               return (
                 <motion.article
                   key={room.id}
+                  style={{ borderColor: `${cardTheme.badgeColor}66` }}
                   initial={{ opacity: 0, y: 18 }}
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ delay: Math.min(idx * 0.045, 0.25) }}
@@ -347,6 +418,14 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
                         </p>
                       )}
                     </div>
+
+                    {(room.completionsCount || 0) > 0 && (
+                      <div className="mt-2.5 flex flex-wrap items-center gap-1.5 text-[10px]">
+                        <span className="rounded-full bg-white/15 px-2 py-0.5 font-semibold text-white/90">
+                          ✦ {room.completionsCount} 人找齐
+                        </span>
+                      </div>
+                    )}
 
                     <div className="mt-3.5 flex items-center justify-between border-t border-white/15 pt-2.5">
                       <span className="truncate text-[11px] font-medium text-white/70">

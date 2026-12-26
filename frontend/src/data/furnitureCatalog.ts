@@ -1,4 +1,4 @@
-import { DoorplateStyle, FurnitureInstance } from '../types/room';
+import { DoorplateStyle, FurnitureInstance, LoveTarget, RoomThemeId } from '../types/room';
 
 export interface FurnitureCatalogItem {
   id: string;
@@ -216,10 +216,19 @@ export const DEFAULT_ROOM_FURNITURE: FurnitureInstance[] = FURNITURE_CATALOG.fil
   scale: 1,
 }));
 
+export type RoomLayoutTemplateId = 'classic' | 'living' | 'pet' | 'oshi' | 'study' | 'empty';
+
 export interface RoomLayoutTemplate {
-  id: 'classic' | 'living' | 'pet' | 'empty';
+  id: RoomLayoutTemplateId;
   name: string;
   desc: string;
+  emoji: string;
+  /** 场景预设自带的氛围与身份，建房时一键带出，仍可再手动改 */
+  themeId?: RoomThemeId;
+  loveTarget?: LoveTarget;
+  doorplateStyle?: DoorplateStyle;
+  suggestedName?: string;
+  suggestedSubtitle?: string;
   isDanger?: boolean;
   build: () => FurnitureInstance[];
 }
@@ -235,11 +244,22 @@ function buildPresetFromIds(ids: string[]): FurnitureInstance[] {
   }));
 }
 
+/**
+ * 场景预设：建房时选一个，房间从第一天起就有自己的主题、家具与门牌，
+ * 避免世界大厅里所有新房间共用同一套布局而看起来千篇一律。
+ * 装修时「使用模板」菜单复用同一份数据。
+ */
 export const ROOM_LAYOUT_TEMPLATES: RoomLayoutTemplate[] = [
   {
     id: 'classic',
     name: '经典精装',
     desc: '床、书桌、展架、黑胶柜与绿植',
+    emoji: '🏠',
+    themeId: 'cream-wood',
+    loveTarget: 'partner',
+    doorplateStyle: 'wood',
+    suggestedName: '我们的小屋',
+    suggestedSubtitle: '把日子里的细碎都收进来',
     build: () =>
       DEFAULT_ROOM_FURNITURE.map((f) => ({
         ...f,
@@ -250,6 +270,12 @@ export const ROOM_LAYOUT_TEMPLATES: RoomLayoutTemplate[] = [
     id: 'living',
     name: '温馨客厅',
     desc: '双人沙发、矮茶几、懒人垫与黑胶柜',
+    emoji: '🛋️',
+    themeId: 'cream-wood',
+    loveTarget: 'family',
+    doorplateStyle: 'terracotta',
+    suggestedName: '团圆客厅',
+    suggestedSubtitle: '一家人窝在一起的那些晚上',
     build: () =>
       buildPresetFromIds([
         'furn_sofa',
@@ -267,6 +293,12 @@ export const ROOM_LAYOUT_TEMPLATES: RoomLayoutTemplate[] = [
     id: 'pet',
     name: '萌宠小窝',
     desc: '经典卧室 + 宠物窝与陶瓷清水碗',
+    emoji: '🐾',
+    themeId: 'cream-wood',
+    loveTarget: 'pet',
+    doorplateStyle: 'enamel',
+    suggestedName: '宠物小窝',
+    suggestedSubtitle: '把和宠物有关的小物都收在这里',
     build: () =>
       buildPresetFromIds([
         'furn_bed',
@@ -281,9 +313,55 @@ export const ROOM_LAYOUT_TEMPLATES: RoomLayoutTemplate[] = [
       ]),
   },
   {
+    id: 'oshi',
+    name: '星光珍藏屋',
+    desc: '展柜、软木板与一整面星光痛墙',
+    emoji: '✨',
+    themeId: 'starlight-oshi',
+    loveTarget: 'idol',
+    doorplateStyle: 'blue',
+    suggestedName: '给星星的展柜',
+    suggestedSubtitle: '每一张小卡、每一场奔赴都值得被摆好',
+    build: () =>
+      buildPresetFromIds([
+        'furn_cabinet',
+        'furn_shelf',
+        'furn_corkboard',
+        'furn_desk',
+        'furn_nightstand',
+        'furn_bed',
+        'furn_rug',
+        'furn_pouf',
+        'furn_plant',
+      ]),
+  },
+  {
+    id: 'study',
+    name: '午夜台灯屋',
+    desc: '书桌、椅子、书架与一盏不关的灯',
+    emoji: '📖',
+    themeId: 'midnight-study',
+    loveTarget: 'self',
+    doorplateStyle: 'brass',
+    suggestedName: '留给自己的深夜',
+    suggestedSubtitle: '台灯亮着的时候，才敢把心事摊开',
+    build: () =>
+      buildPresetFromIds([
+        'furn_desk',
+        'furn_chair',
+        'furn_shelf',
+        'furn_nightstand',
+        'furn_bed',
+        'furn_rug',
+        'furn_plant',
+        'furn_corkboard',
+      ]),
+  },
+  {
     id: 'empty',
     name: '清空全部家具',
     desc: '恢复为空白房间，从零自由摆放',
+    emoji: '🧹',
     isDanger: true,
     build: () => [],
   },
