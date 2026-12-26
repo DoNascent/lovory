@@ -5,7 +5,6 @@ import {
   Check,
   Loader2,
   Paintbrush,
-  Sparkles,
   Upload,
   Wand2,
   X,
@@ -24,7 +23,8 @@ import {
 import { createRoomItem, dataUrlToBlob, uploadBlobToOss } from '../utils/api';
 import { ManualCutoutEditor } from './ManualCutoutEditor';
 
-type CutoutMode = 'ai' | 'manual' | 'none';
+type ProcessMode = 'ai' | 'manual' | 'raw';
+type CutoutStyle = 'diecut' | 'acrylic';
 
 interface StickerStudioModalProps {
   open: boolean;
@@ -35,10 +35,15 @@ interface StickerStudioModalProps {
   onItemCreated: (item: RoomItem) => void;
 }
 
-const STYLE_OPTIONS: { id: StickerStyle; name: string; desc: string }[] = [
-  { id: 'diecut', name: '白边贴纸', desc: '抠图 · 白边' },
-  { id: 'acrylic', name: '亚克力立牌', desc: '抠图 · 透明底座' },
-  { id: 'polaroid', name: '原图', desc: '不抠图 · 保留原图' },
+const PROCESS_OPTIONS: {
+  id: ProcessMode;
+  name: string;
+  desc: string;
+  recommended?: boolean;
+}[] = [
+  { id: 'ai', name: 'AI 抠图', desc: '自动去背景', recommended: true },
+  { id: 'manual', name: '手动抠图', desc: '擦除 · 恢复 · 魔棒' },
+  { id: 'raw', name: '原图', desc: '保留完整背景' },
 ];
 
 /** Returns true for meaningless auto-generated camera/WeChat/numeric filenames so we never pollute "物件名称" */
@@ -46,7 +51,11 @@ function isNoisyAutoFilename(rawName: string): boolean {
   const s = rawName.trim();
   if (!s) return true;
   if (/^[\d_\-\s().]+$/.test(s)) return true;
-  if (/^(img|dsc|pxl|mvimg|mmexport|wx_camera|screenshot|screen|photo|image|pic|media|wechat|file|snap|capture|temp|tmp)[_\-\s\d]*$/i.test(s)) {
+  if (
+    /^(img|dsc|pxl|mvimg|mmexport|wx_camera|screenshot|screen|photo|image|pic|media|wechat|file|snap|capture|temp|tmp)[_\-\s\d]*$/i.test(
+      s,
+    )
+  ) {
     return true;
   }
   if (/^[0-9a-f]{8,}$/i.test(s)) return true;
@@ -98,8 +107,8 @@ export const StickerStudioModal: React.FC<StickerStudioModalProps> = ({
 
   const [sourceFile, setSourceFile] = useState<File | null>(null);
   const [rawPreviewUrl, setRawPreviewUrl] = useState<string>('');
-  const [style, setStyle] = useState<StickerStyle | null>(null);
-  const [cutoutMode, setCutoutMode] = useState<CutoutMode>('ai');
+  const [processMode, setProcessMode] = useState<ProcessMode | null>(null);
+  const [cutoutStyle, setCutoutStyle] = useState<CutoutStyle>('diecut');
   const [manualEditing, setManualEditing] = useState(false);
   const [borderSize, setBorderSize] = useState(48);
 
@@ -110,16 +119,21 @@ export const StickerStudioModal: React.FC<StickerStudioModalProps> = ({
   const [progressRatio, setProgressRatio] = useState(0);
   const [result, setResult] = useState<StickerizeResult | null>(null);
 
-  // Metadata fields (object inherits room's loveTarget automatically; date defaults to empty; placement happens visually in 3D room)
   const [title, setTitle] = useState('');
   const [date, setDate] = useState('');
   const [story, setStory] = useState('');
 
-  // Gate placing: require user to pick a style first, and block accidental submission while AI cutout failed/running
-  const cutoutRequired = style !== null && cutoutMode === 'ai' && style !== 'polaroid';
-  const cutoutBlocked = result !== null && cutoutRequired && !result.cutoutApplied;
+  const effectiveStyle: StickerStyle | null =
+    processMode === null ? null : processMode === 'raw' ? 'polaroid' : cutoutStyle;
+  const cutoutBlocked =
+    result !== null && processMode === 'ai' && !result.cutoutApplied;
   const canPlace =
-    style !== null && result !== null && !isProcessing && !isUploading && !cutoutBlocked && !manualEditing;
+    processMode !== null &&
+    result !== null &&
+    !isProcessing &&
+    !isUploading &&
+    !cutoutBlocked &&
+    !manualEditing;
 
   useEffect(() => {
     const updateDevice = () => {
@@ -145,6 +159,12 @@ export const StickerStudioModal: React.FC<StickerStudioModalProps> = ({
     };
   }, [rawPreviewUrl]);
 
+  useEffect(() => {
+    return () => {
+      if (liveTimerRef.current) window.clearTimeout(liveTimerRef.current);
+    };
+  }, []);
+
   const resetAll = () => {
     runIdRef.current += 1;
     setSourceFile(null);
@@ -157,8 +177,8 @@ export const StickerStudioModal: React.FC<StickerStudioModalProps> = ({
     manualVersionRef.current = 0;
     resultCacheRef.current.clear();
     setManualEditing(false);
-    setStyle(null);
-    setCutoutMode('ai');
+    setProcessMode(null);
+    setCutoutStyle('diecut');
     setResult(null);
     setTitle('');
     setDate('');
@@ -173,21 +193,21 @@ export const StickerStudioModal: React.FC<StickerStudioModalProps> = ({
   };
 
   const makeCacheKey = (
-    nextStyle: StickerStyle,
-    nextMode: CutoutMode,
+    nextMode: ProcessMode,
+    nextStyle: CutoutStyle,
     nextBorder: number,
   ) =>
-    `${nextStyle}|${nextMode}:${nextMode === 'manual' ? manualVersionRef.current : 0}|${nextBorder}`;
+    `${nextMode}:${nextMode === 'manual' ? manualVersionRef.current : 0}|${nextMode === 'raw' ? 'raw' : `${nextStyle}|${nextBorder}`}`;
 
   const runPipeline = async (
     file: File,
-    nextStyle: StickerStyle,
-    nextMode: CutoutMode,
+    nextMode: ProcessMode,
+    nextStyle: CutoutStyle,
     nextBorder: number,
     forceBypassCache = false,
     silentRefresh = false,
   ) => {
-    const cacheKey = makeCacheKey(nextStyle, nextMode, nextBorder);
+    const cacheKey = makeCacheKey(nextMode, nextStyle, nextBorder);
     if (!forceBypassCache) {
       const cached = resultCacheRef.current.get(cacheKey);
       if (cached) {
@@ -207,7 +227,7 @@ export const StickerStudioModal: React.FC<StickerStudioModalProps> = ({
           ? aiCutoutBlobRef.current
           : null;
     const canSilent =
-      silentRefresh && (nextMode !== 'ai' || nextStyle === 'polaroid' || Boolean(precomputed));
+      silentRefresh && (nextMode !== 'ai' || Boolean(precomputed));
     if (!canSilent) {
       setIsProcessing(true);
       setProgressRatio(0.05);
@@ -215,10 +235,10 @@ export const StickerStudioModal: React.FC<StickerStudioModalProps> = ({
     }
     setUploadError('');
     try {
-      const useCutout = nextMode !== 'none' && nextStyle !== 'polaroid';
+      const apiStyle: StickerStyle = nextMode === 'raw' ? 'polaroid' : nextStyle;
       const res = await processPhotoToSticker(file, {
-        style: nextStyle,
-        autoCutout: useCutout && (nextMode === 'ai' || Boolean(precomputed)),
+        style: apiStyle,
+        autoCutout: nextMode === 'ai' || (nextMode === 'manual' && Boolean(precomputed)),
         precomputedCutoutBlob: precomputed,
         warmth: 0,
         borderSize: nextBorder,
@@ -232,7 +252,7 @@ export const StickerStudioModal: React.FC<StickerStudioModalProps> = ({
       if (nextMode === 'ai' && res.cutoutBlob) {
         aiCutoutBlobRef.current = res.cutoutBlob;
       }
-      if (nextMode !== 'ai' || nextStyle === 'polaroid' || res.cutoutApplied) {
+      if (nextMode !== 'ai' || res.cutoutApplied) {
         resultCacheRef.current.set(cacheKey, res);
       }
       setResult(res);
@@ -247,20 +267,14 @@ export const StickerStudioModal: React.FC<StickerStudioModalProps> = ({
     }
   };
 
-  const scheduleLivePreview = (nextBorder: number) => {
-    if (!sourceFile || !style || isProcessing) return;
+  const scheduleLiveBorder = (nextBorder: number) => {
+    if (!sourceFile || !processMode || processMode === 'raw' || isProcessing) return;
     if (liveTimerRef.current) window.clearTimeout(liveTimerRef.current);
     liveTimerRef.current = window.setTimeout(() => {
       liveTimerRef.current = null;
-      void runPipeline(sourceFile, style, cutoutMode, nextBorder, false, true);
+      void runPipeline(sourceFile, processMode, cutoutStyle, nextBorder, false, true);
     }, 55);
   };
-
-  useEffect(() => {
-    return () => {
-      if (liveTimerRef.current) window.clearTimeout(liveTimerRef.current);
-    };
-  }, []);
 
   const handleFileChange = (file: File | undefined) => {
     if (!file) return;
@@ -277,9 +291,8 @@ export const StickerStudioModal: React.FC<StickerStudioModalProps> = ({
     setIsProcessing(false);
     setUploadError('');
     setResult(null);
-    // Show raw original photo immediately and wait for user to pick a processing style (no forced auto-cutout!)
-    setStyle(null);
-    setCutoutMode('ai');
+    // Show raw original photo immediately and wait for user to pick AI / Manual / Raw
+    setProcessMode(null);
     setSourceFile(file);
     const nextRawUrl = URL.createObjectURL(file);
     setRawPreviewUrl((prev) => {
@@ -354,44 +367,51 @@ export const StickerStudioModal: React.FC<StickerStudioModalProps> = ({
     handleFileChange(dropped);
   };
 
-  const handleRetryCutout = () => {
-    if (!sourceFile || !style) return;
-    aiCutoutBlobRef.current = null;
-    resultCacheRef.current.clear();
-    setCutoutMode('ai');
-    void runPipeline(sourceFile, style, 'ai', borderSize, true);
-  };
-
-  const handleSwitchCutoutMode = (nextMode: CutoutMode) => {
-    setCutoutMode(nextMode);
-    if (!sourceFile || !style || style === 'polaroid') return;
+  const handleSelectProcessMode = (nextMode: ProcessMode) => {
+    setProcessMode(nextMode);
+    if (!sourceFile) return;
     if (nextMode === 'manual') {
       if (manualCutoutBlobRef.current) {
         setManualEditing(false);
-        void runPipeline(sourceFile, style, 'manual', borderSize);
+        void runPipeline(sourceFile, 'manual', cutoutStyle, borderSize);
       } else {
         setManualEditing(true);
       }
       return;
     }
     setManualEditing(false);
-    void runPipeline(sourceFile, style, nextMode, borderSize);
+    void runPipeline(sourceFile, nextMode, cutoutStyle, borderSize);
+  };
+
+  const handleSelectCutoutStyle = (nextStyle: CutoutStyle) => {
+    setCutoutStyle(nextStyle);
+    if (!sourceFile || !processMode || processMode === 'raw') return;
+    void runPipeline(sourceFile, processMode, nextStyle, borderSize, false, true);
+  };
+
+  const handleRetryCutout = () => {
+    if (!sourceFile) return;
+    aiCutoutBlobRef.current = null;
+    resultCacheRef.current.clear();
+    setProcessMode('ai');
+    setManualEditing(false);
+    void runPipeline(sourceFile, 'ai', cutoutStyle, borderSize, true);
   };
 
   const handleApplyManualCutout = (blob: Blob) => {
     manualCutoutBlobRef.current = blob;
     manualVersionRef.current += 1;
-    setCutoutMode('manual');
+    setProcessMode('manual');
     setManualEditing(false);
-    if (sourceFile && style) {
-      void runPipeline(sourceFile, style, 'manual', borderSize);
+    if (sourceFile) {
+      void runPipeline(sourceFile, 'manual', cutoutStyle, borderSize);
     }
   };
 
   const handleSubmit = async () => {
-    if (!style || !result || isProcessing || isUploading) return;
-    if (cutoutRequired && !result.cutoutApplied) {
-      setUploadError('自动抠图还没成功，已暂缓放入：请点上方「重试抠图」，或关闭「本地 AI 自动抠图」改用原图贴纸。');
+    if (!effectiveStyle || !result || isProcessing || isUploading) return;
+    if (processMode === 'ai' && !result.cutoutApplied) {
+      setUploadError('AI 抠图还没成功：可点「重试抠图」、切到「手动抠图」或直接选「原图」。');
       return;
     }
     setIsUploading(true);
@@ -400,7 +420,7 @@ export const StickerStudioModal: React.FC<StickerStudioModalProps> = ({
       const blob = await dataUrlToBlob(result.dataUrl);
       const { objectKey } = await uploadBlobToOss(blob, 'sticker');
       const initialZone: SurfaceZone =
-        style === 'polaroid' ? 'back-wall' : hasDesk ? 'desk' : 'floor';
+        effectiveStyle === 'polaroid' ? 'back-wall' : hasDesk ? 'desk' : 'floor';
       const created = await createRoomItem(roomId, {
         title: title.trim() || '我的珍藏物件',
         loveTarget: defaultLoveTarget,
@@ -408,10 +428,10 @@ export const StickerStudioModal: React.FC<StickerStudioModalProps> = ({
         story: story.trim(),
         imageKey: objectKey,
         aspectRatio: result.aspectRatio,
-        stickerStyle: style,
+        stickerStyle: effectiveStyle,
         zone: initialZone,
         position: defaultPosForZone(initialZone),
-        scale: style === 'polaroid' ? 0.9 : 0.85,
+        scale: effectiveStyle === 'polaroid' ? 0.9 : 0.85,
         rotation: initialZone === 'back-wall' ? (Math.random() - 0.5) * 0.1 : 0.2,
         tapeColor: TAPE_COLORS[Math.floor(Math.random() * TAPE_COLORS.length)],
       });
@@ -446,24 +466,18 @@ export const StickerStudioModal: React.FC<StickerStudioModalProps> = ({
             onDragLeave={handleDragLeave}
             onDrop={handleDrop}
           >
-            {/* Header */}
-            <div className="flex items-center justify-between border-b border-[#EFE3D1] px-5 py-4">
-              <div className="flex items-center gap-2.5">
-                <span className="flex h-9 w-9 items-center justify-center rounded-2xl bg-[#D97B66]/15 text-[#D97B66]">
-                  <Wand2 className="h-4.5 w-4.5" />
+            {/* Clean Header (Zero subtitle fluff!) */}
+            <div className="flex items-center justify-between border-b border-[#EFE3D1] px-5 py-3.5">
+              <div className="flex items-center gap-2">
+                <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#D97B66]/15 text-[#D97B66]">
+                  <Wand2 className="h-4 w-4" />
                 </span>
-                <div>
-                  <h2 className="font-serif text-base font-bold text-[#3A2E28]">
-                    爱物贴纸工坊
-                  </h2>
-                  <p className="text-[11px] text-[#8C7A6E]">
-                    实拍小物做成贴纸、立牌或拍立得摆进房间
-                  </p>
-                </div>
+                <h2 className="font-serif text-base font-bold text-[#3A2E28]">上传物件</h2>
               </div>
               <button
                 onClick={onClose}
                 className="flex h-8 w-8 items-center justify-center rounded-full text-[#7E6C60] hover:bg-[#EFE3D1]/70"
+                aria-label="关闭上传物件"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -471,7 +485,7 @@ export const StickerStudioModal: React.FC<StickerStudioModalProps> = ({
 
             {/* Body */}
             <div className="lovory-scroll grid flex-1 gap-5 overflow-y-auto p-5 md:grid-cols-2">
-              {/* Left Column: Photo Upload & Real-Time Sticker Preview */}
+              {/* Left Column: Photo Upload, Preview & Processing Options */}
               <div className="flex flex-col gap-3">
                 <input
                   ref={fileInputRef}
@@ -492,15 +506,15 @@ export const StickerStudioModal: React.FC<StickerStudioModalProps> = ({
                     onApply={handleApplyManualCutout}
                     onCancel={() => {
                       setManualEditing(false);
-                      if (!manualCutoutBlobRef.current && cutoutMode === 'manual') {
-                        setCutoutMode('ai');
+                      if (!manualCutoutBlobRef.current && processMode === 'manual') {
+                        setProcessMode(aiCutoutBlobRef.current ? 'ai' : null);
                       }
                     }}
                   />
                 ) : (
                   <div
                     onClick={() => !isProcessing && !isUploading && fileInputRef.current?.click()}
-                    className={`relative flex min-h-[220px] cursor-pointer flex-col items-center justify-center overflow-hidden rounded-2xl border-2 border-dashed p-4 transition ${
+                    className={`relative flex min-h-[216px] cursor-pointer flex-col items-center justify-center overflow-hidden rounded-2xl border-2 border-dashed p-4 transition ${
                       isDragging
                         ? 'border-[#D97B66] bg-[#FDF1EC] ring-4 ring-[#D97B66]/20'
                         : 'border-[#DFCBB3] bg-[#F5ECDF]/75 hover:border-[#D97B66]'
@@ -534,28 +548,28 @@ export const StickerStudioModal: React.FC<StickerStudioModalProps> = ({
                       <>
                         <img
                           src={result.dataUrl}
-                          alt="贴纸预览"
+                          alt="物件预览"
                           className="max-h-52 max-w-full object-contain"
                         />
                         <div className="mt-2 flex flex-wrap items-center justify-center gap-1.5">
                           <span className="rounded-full bg-white/90 px-2.5 py-0.5 text-[10px] font-medium text-[#6C584C] shadow-sm">
                             {formatFileSize(result.originalBytes)} → {formatFileSize(result.outputBytes)} (WebP)
                           </span>
-                          {style && style !== 'polaroid' && sourceFile && (
+                          {(processMode === 'ai' || processMode === 'manual') && sourceFile && (
                             <button
                               type="button"
                               onClick={(e) => {
                                 e.stopPropagation();
-                                setCutoutMode('manual');
+                                setProcessMode('manual');
                                 setManualEditing(true);
                               }}
                               className="inline-flex items-center gap-1 rounded-full bg-[#D97B66]/15 px-2.5 py-0.5 text-[10px] font-semibold text-[#C85D48] transition hover:bg-[#D97B66] hover:text-white"
                             >
                               <Paintbrush className="h-3 w-3" />
-                              <span>{manualCutoutBlobRef.current ? '继续手动修补' : '手动修补'}</span>
+                              <span>{manualCutoutBlobRef.current ? '继续修补' : '手动修补'}</span>
                             </button>
                           )}
-                          {cutoutMode === 'ai' && style && style !== 'polaroid' && !result.cutoutApplied && (
+                          {processMode === 'ai' && !result.cutoutApplied && (
                             <div className="flex flex-col items-center gap-1">
                               <button
                                 type="button"
@@ -565,7 +579,7 @@ export const StickerStudioModal: React.FC<StickerStudioModalProps> = ({
                                 }}
                                 className="rounded-full bg-amber-50 px-2.5 py-0.5 text-[10px] font-semibold text-amber-700 ring-1 ring-amber-200 hover:bg-amber-100"
                               >
-                                自动抠图未生效 · 点此重试
+                                AI 抠图未生效 · 点此重试
                               </button>
                               {result.cutoutError && (
                                 <span
@@ -587,7 +601,7 @@ export const StickerStudioModal: React.FC<StickerStudioModalProps> = ({
                           className="max-h-52 max-w-full rounded-lg object-contain"
                         />
                         <span className="mt-2.5 rounded-full bg-[#D97B66]/15 px-3 py-1 text-[11px] font-semibold text-[#C85D48]">
-                          请选择下方处理方式
+                          请选择处理方式
                         </span>
                       </>
                     ) : (
@@ -598,34 +612,32 @@ export const StickerStudioModal: React.FC<StickerStudioModalProps> = ({
                         <p className="text-sm font-semibold text-[#3A2E28]">
                           {isDesktop ? '拍照 / 相册 / 拖入图片' : '拍照 / 相册'}
                         </p>
-                        <p className="text-xs text-[#8C7A6E]">
-                          手办、礼物、宠物、周边、电影票根都可以
-                        </p>
                       </div>
                     )}
                   </div>
                 )}
 
-                {/* Style Selector (unselected by default after picking a photo so user explicitly chooses processing mode) */}
+                {/* Primary 3-Way Processing Mode Selector: AI 抠图（推荐） | 手动抠图 | 原图 */}
                 <div className="grid grid-cols-3 gap-2">
-                  {STYLE_OPTIONS.map((opt) => (
+                  {PROCESS_OPTIONS.map((opt) => (
                     <button
                       key={opt.id}
                       type="button"
-                      onClick={() => {
-                        setStyle(opt.id);
-                        if (opt.id === 'polaroid') setManualEditing(false);
-                        if (sourceFile) {
-                          void runPipeline(sourceFile, opt.id, cutoutMode, borderSize);
-                        }
-                      }}
+                      onClick={() => handleSelectProcessMode(opt.id)}
                       className={`rounded-xl border p-2 text-left transition ${
-                        style === opt.id
+                        processMode === opt.id
                           ? 'border-[#D97B66] bg-[#FDF1EC] shadow-sm'
                           : 'border-[#E7D8C5] bg-white/80 hover:border-[#D9B69E]'
                       }`}
                     >
-                      <div className="text-xs font-semibold text-[#3A2E28]">{opt.name}</div>
+                      <div className="flex items-center gap-1">
+                        <span className="text-xs font-bold text-[#3A2E28]">{opt.name}</span>
+                        {opt.recommended && (
+                          <span className="rounded bg-[#D97B66]/15 px-1 py-0.5 text-[9px] font-semibold leading-none text-[#C85D48]">
+                            推荐
+                          </span>
+                        )}
+                      </div>
                       <div className="mt-0.5 text-[10px] leading-tight text-[#8C7A6E]">
                         {opt.desc}
                       </div>
@@ -633,70 +645,55 @@ export const StickerStudioModal: React.FC<StickerStudioModalProps> = ({
                   ))}
                 </div>
 
-                {/* Cutout Mode & Live Border Controls (only shown when a cutout style is selected; warmth slider removed!) */}
-                {(sourceFile || (style && style !== 'polaroid')) && (
+                {/* Secondary Cutout Style & Live Border Controls (ONLY shown for AI 抠图 / 手动抠图) */}
+                {(sourceFile || processMode === 'ai' || processMode === 'manual') && (
                   <div className="space-y-2.5 rounded-2xl border border-[#EADBC8] bg-white/70 p-3">
-                    {style && style !== 'polaroid' && (
-                      <div>
-                        <div className="mb-1.5 flex items-center justify-between">
-                          <span className="flex items-center gap-1.5 text-xs font-medium text-[#3A2E28]">
-                            <Sparkles className="h-3.5 w-3.5 text-[#D97B66]" />
-                            抠图方式
-                          </span>
-                          {cutoutMode === 'manual' && sourceFile && !manualEditing && (
-                            <button
-                              type="button"
-                              onClick={() => setManualEditing(true)}
-                              className="text-[11px] font-semibold text-[#D97B66] hover:underline"
-                            >
-                              打开修补画布
-                            </button>
-                          )}
+                    {(processMode === 'ai' || processMode === 'manual') && (
+                      <>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-medium text-[#3A2E28]">呈现样式</span>
+                          <div className="grid grid-cols-2 gap-1 rounded-xl bg-[#EFE3D1]/70 p-0.5">
+                            {(
+                              [
+                                { id: 'diecut', label: '白边贴纸' },
+                                { id: 'acrylic', label: '亚克力立牌' },
+                              ] as { id: CutoutStyle; label: string }[]
+                            ).map((s) => (
+                              <button
+                                key={s.id}
+                                type="button"
+                                onClick={() => handleSelectCutoutStyle(s.id)}
+                                className={`whitespace-nowrap rounded-lg px-2.5 py-1 text-[11px] font-semibold transition ${
+                                  cutoutStyle === s.id
+                                    ? 'bg-[#D97B66] text-white shadow-sm'
+                                    : 'text-[#6C584C] hover:bg-white/60'
+                                }`}
+                              >
+                                {s.label}
+                              </button>
+                            ))}
+                          </div>
                         </div>
-                        <div className="grid grid-cols-3 gap-1 rounded-xl bg-[#EFE3D1]/70 p-0.5">
-                          {(
-                            [
-                              { id: 'ai', label: 'AI 自动' },
-                              { id: 'manual', label: '手动抠图' },
-                              { id: 'none', label: '原图不抠' },
-                            ] as { id: CutoutMode; label: string }[]
-                          ).map((m) => (
-                            <button
-                              key={m.id}
-                              type="button"
-                              onClick={() => handleSwitchCutoutMode(m.id)}
-                              className={`whitespace-nowrap rounded-lg py-1.5 text-[11px] font-semibold transition ${
-                                cutoutMode === m.id
-                                  ? 'bg-[#D97B66] text-white shadow-sm'
-                                  : 'text-[#6C584C] hover:bg-white/60'
-                              }`}
-                            >
-                              {m.label}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    )}
 
-                    {style && style !== 'polaroid' && (
-                      <div>
-                        <div className="flex justify-between text-[11px] text-[#7E6C60]">
-                          <span>贴纸白边 / 水晶边厚度</span>
-                          <span>{borderSize === 0 ? '无白边' : `${borderSize}%`}</span>
+                        <div>
+                          <div className="flex justify-between text-[11px] text-[#7E6C60]">
+                            <span>白边 / 水晶边厚度</span>
+                            <span>{borderSize === 0 ? '无白边' : `${borderSize}%`}</span>
+                          </div>
+                          <input
+                            type="range"
+                            min={0}
+                            max={100}
+                            value={borderSize}
+                            onChange={(e) => {
+                              const next = Number(e.target.value);
+                              setBorderSize(next);
+                              scheduleLiveBorder(next);
+                            }}
+                            className="mt-1 w-full accent-[#D97B66]"
+                          />
                         </div>
-                        <input
-                          type="range"
-                          min={0}
-                          max={100}
-                          value={borderSize}
-                          onChange={(e) => {
-                            const next = Number(e.target.value);
-                            setBorderSize(next);
-                            scheduleLivePreview(next);
-                          }}
-                          className="mt-1 w-full accent-[#D97B66]"
-                        />
-                      </div>
+                      </>
                     )}
 
                     {sourceFile && (
@@ -708,8 +705,14 @@ export const StickerStudioModal: React.FC<StickerStudioModalProps> = ({
                         >
                           <Upload className="h-3 w-3" /> 换一张图
                         </button>
-                        {style && style !== 'polaroid' && (
-                          <span className="text-[10px] text-[#9A887A]">拖动滑块实时预览</span>
+                        {processMode === 'manual' && !manualEditing && (
+                          <button
+                            type="button"
+                            onClick={() => setManualEditing(true)}
+                            className="text-[11px] font-semibold text-[#D97B66] hover:underline"
+                          >
+                            打开修补画布
+                          </button>
                         )}
                       </div>
                     )}
@@ -717,7 +720,7 @@ export const StickerStudioModal: React.FC<StickerStudioModalProps> = ({
                 )}
               </div>
 
-              {/* Right Column: Clean Memory Details (inherits room category; visual click-to-place after submit!) */}
+              {/* Right Column: Clean Memory Details (Zero premature drag-tutorial walls of text!) */}
               <div className="flex flex-col gap-3.5">
                 <div>
                   <label className="mb-1 flex items-center gap-1.5 text-xs font-medium text-[#6C584C]">
@@ -729,7 +732,7 @@ export const StickerStudioModal: React.FC<StickerStudioModalProps> = ({
                   <input
                     value={title}
                     onChange={(e) => setTitle(e.target.value)}
-                    placeholder="比如：第一次一起看的电影票、团子的项圈..."
+                    placeholder="给这件小物起个名字"
                     className="w-full rounded-xl border border-[#E2CEB3] bg-white px-3 py-2 text-sm text-[#3A2E28] outline-none focus:border-[#D97B66]"
                   />
                 </div>
@@ -739,7 +742,7 @@ export const StickerStudioModal: React.FC<StickerStudioModalProps> = ({
                     <label className="flex items-center gap-1.5 text-xs font-medium text-[#6C584C]">
                       <span>纪念日期</span>
                       <span className="rounded bg-stone-100 px-1.5 py-0.5 text-[10px] font-medium text-stone-500">
-                        选填 · 留空则不显示
+                        选填
                       </span>
                     </label>
                     {date && (
@@ -771,13 +774,9 @@ export const StickerStudioModal: React.FC<StickerStudioModalProps> = ({
                     rows={5}
                     value={story}
                     onChange={(e) => setStory(e.target.value)}
-                    placeholder="记录下得到它的那一天、让你心动的小细节，或者想对TA说的一句话..."
+                    placeholder="写下关于它的一段回忆，或想说的一句话..."
                     className="w-full resize-none rounded-xl border border-[#E2CEB3] bg-white p-3 text-sm leading-relaxed text-[#3A2E28] outline-none focus:border-[#D97B66]"
                   />
-                </div>
-
-                <div className="rounded-xl border border-[#EADBC8] bg-[#FAF4EB]/70 px-3 py-2 text-[11px] leading-relaxed text-[#7E6C60]">
-                  点击「放入爱物集屋」后，按住物体上方的「按住拖动」即可自由摆放到墙面、桌面或地面。
                 </div>
 
                 {uploadError && (
@@ -788,16 +787,14 @@ export const StickerStudioModal: React.FC<StickerStudioModalProps> = ({
               </div>
             </div>
 
-            {/* Footer */}
+            {/* Clean Footer (Only shows status feedback when needed — zero unnecessary instruction clutter) */}
             <div className="flex items-center justify-between gap-3 border-t border-[#EFE3D1] bg-[#FAF4EB]/90 px-4 py-3 sm:px-5">
               <span className="hidden min-w-0 flex-1 text-[11px] leading-relaxed text-[#8C7A6E] sm:block">
                 {cutoutBlocked
-                  ? '自动抠图还没成功：可点「重试抠图」、切换到「手动抠图」或直接选「原图」。'
-                  : sourceFile && !style
-                    ? '已展示原图，请在左侧选择「白边贴纸」「亚克力立牌」或「原图」'
-                    : isProcessing
-                      ? '后台正在处理照片，可先填写物件信息…'
-                      : '放入后按住物体上方的「按住拖动」即可摆放到墙面、桌面或地面'}
+                  ? 'AI 抠图未成功：可点「重试」、切到「手动抠图」或直接选「原图」。'
+                  : isProcessing
+                    ? '后台正在处理照片，可先填写物件信息…'
+                    : ''}
               </span>
               <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
                 <button
@@ -809,30 +806,23 @@ export const StickerStudioModal: React.FC<StickerStudioModalProps> = ({
                 <button
                   disabled={!canPlace}
                   onClick={handleSubmit}
-                  title={
-                    cutoutBlocked
-                      ? '自动抠图未成功：请重试抠图、手动抠图或改选原图'
-                      : undefined
-                  }
                   className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl bg-[#D97B66] px-4 py-2 text-xs font-semibold text-white shadow-soft transition hover:bg-[#C66A56] disabled:cursor-not-allowed disabled:opacity-45 sm:px-5"
                 >
                   {isUploading ? (
                     <>
-                      <Loader2 className="h-4 w-4 animate-spin" /> 正在上传至云端...
+                      <Loader2 className="h-4 w-4 animate-spin" /> 上传中...
                     </>
                   ) : isProcessing ? (
                     <>
                       <Loader2 className="h-4 w-4 animate-spin" /> 处理中...
                     </>
-                  ) : sourceFile && !style ? (
+                  ) : sourceFile && !processMode ? (
                     <span>请选择处理方式</span>
                   ) : cutoutBlocked ? (
-                    <>
-                      <Check className="h-4 w-4" /> 抠图未成功 · 暂不能放入
-                    </>
+                    <span>AI 抠图未成功</span>
                   ) : (
                     <>
-                      <Check className="h-4 w-4" /> 放入爱物集屋
+                      <Check className="h-4 w-4" /> 放入房间
                     </>
                   )}
                 </button>
