@@ -256,11 +256,61 @@ async function hydrateAsset(row: AssetRow) {
 }
 
 async function signCoverUrlIfPresent(coverKey: string | null | undefined): Promise<string | undefined> {
-  if (!coverKey || !isValidObjectKey(coverKey)) return undefined;
+  if (!coverKey) return undefined;
+  // Bundled static covers (shipped inside frontend/public, e.g. official showcase rooms) need no OSS signing.
+  if (coverKey.startsWith('public:')) {
+    const rel = coverKey.slice('public:'.length).replace(/^\/+/, '');
+    if (!rel || rel.includes('..') || rel.includes('\\')) return undefined;
+    return '/' + rel;
+  }
+  if (!isValidObjectKey(coverKey)) return undefined;
+  // Official showcase covers are also bundled under frontend/public/assets/covers.
+  // Prefer the bundled copy when it exists so covers never depend on OSS signing (local dev, expiry, outages).
+  if (coverKey.startsWith('assets/covers/')) {
+    try {
+      const distCover = path.join(config.staticDir, coverKey);
+      const devPublicCover = path.resolve(config.staticDir, '..', 'public', coverKey);
+      if (fs.existsSync(distCover) || (config.nodeEnv !== 'production' && fs.existsSync(devPublicCover))) {
+        return '/' + coverKey;
+      }
+    } catch {
+      // fall through to OSS signing
+    }
+  }
   try {
     return await signGetUrl(coverKey, 86400);
   } catch {
     return undefined;
+  }
+}
+
+/**
+ * For rooms without a cover image, return up to 3 item images so the World card can
+ * show a real keepsake collage instead of a generic placeholder.
+ */
+async function signRoomPreviewItems(roomId: string, limit = 3): Promise<string[]> {
+  try {
+    const rows = queryAll<{ image_key: string }>(
+      'SELECT image_key FROM room_items WHERE room_id = ? ORDER BY created_at ASC LIMIT ?',
+      [roomId, limit],
+    );
+    const urls: string[] = [];
+    for (const row of rows) {
+      const key = row.image_key;
+      if (!key) continue;
+      if (isValidObjectKey(key)) {
+        try {
+          urls.push(await signGetUrl(key, 86400));
+        } catch {
+          // skip unsignable image
+        }
+      } else if (key.startsWith('/') || key.startsWith('http://') || key.startsWith('https://')) {
+        urls.push(key);
+      }
+    }
+    return urls;
+  } catch {
+    return [];
   }
 }
 
@@ -484,6 +534,20 @@ async function bootstrap() {
       res.setHeader('Cache-Control', 'public, max-age=21600');
       res.redirect(302, signedUrl);
     } catch {
+      // Local dev without OSS credentials: fall back to bundled models in frontend/dist or frontend/public.
+      if (config.nodeEnv !== 'production') {
+        const candidates = [
+          path.join(config.staticDir, 'models', filename),
+          path.resolve(config.staticDir, '..', 'public', 'models', filename),
+        ];
+        for (const localModel of candidates) {
+          if (fs.existsSync(localModel)) {
+            res.setHeader('Cache-Control', 'public, max-age=3600');
+            res.sendFile(localModel);
+            return;
+          }
+        }
+      }
       res.status(404).json({ error: '模型资源不存在' });
     }
   });
@@ -835,27 +899,31 @@ async function bootstrap() {
     );
 
     const rooms = await Promise.all(
-      rows.map(async (r) => ({
-        id: r.id,
-        ownerId: r.owner_id,
-        ownerNickname: r.owner_nickname || '屋主',
-        isOwner: req.user ? r.owner_id === req.user.id : false,
-        name: r.name,
-        subtitle: r.subtitle,
-        loveTarget: r.love_target,
-        themeId: r.theme_id,
-        isPublic: true,
-        likesCount: Number(r.likes_count || 0),
-        doorplateStyle: sanitizeDoorplate(r.doorplate_style, 'wood'),
-        closingNote: r.closing_note || '',
-        rewardText: r.reward_text || '',
-        completionsCount: Number(r.completions_count || 0),
-        shareEnabled: r.share_enabled !== 0,
-        ...(req.user && r.owner_id === req.user.id ? { shareToken: r.share_token || '' } : {}),
-        coverUrl: await signCoverUrlIfPresent(r.cover_key),
-        itemCount: Number(r.item_count || 0),
-        createdAt: r.created_at,
-      })),
+      rows.map(async (r) => {
+        const coverUrl = await signCoverUrlIfPresent(r.cover_key);
+        return {
+          id: r.id,
+          ownerId: r.owner_id,
+          ownerNickname: r.owner_nickname || '屋主',
+          isOwner: req.user ? r.owner_id === req.user.id : false,
+          name: r.name,
+          subtitle: r.subtitle,
+          loveTarget: r.love_target,
+          themeId: r.theme_id,
+          isPublic: true,
+          likesCount: Number(r.likes_count || 0),
+          doorplateStyle: sanitizeDoorplate(r.doorplate_style, 'wood'),
+          closingNote: r.closing_note || '',
+          rewardText: r.reward_text || '',
+          completionsCount: Number(r.completions_count || 0),
+          shareEnabled: r.share_enabled !== 0,
+          ...(req.user && r.owner_id === req.user.id ? { shareToken: r.share_token || '' } : {}),
+          coverUrl,
+          ...(coverUrl ? {} : { previewItems: await signRoomPreviewItems(r.id) }),
+          itemCount: Number(r.item_count || 0),
+          createdAt: r.created_at,
+        };
+      }),
     );
 
     res.json({ rooms });

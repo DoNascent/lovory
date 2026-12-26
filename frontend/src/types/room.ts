@@ -85,6 +85,8 @@ export interface RoomSummary {
   shareEnabled?: boolean;
   shareToken?: string;
   coverUrl?: string;
+  /** Only present in the public lobby feed when a room has no cover yet: up to 3 item images to preview. */
+  previewItems?: string[];
   itemCount: number;
   createdAt: number;
 }

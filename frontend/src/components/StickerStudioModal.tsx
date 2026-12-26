@@ -98,6 +98,11 @@ export const StickerStudioModal: React.FC<StickerStudioModalProps> = ({
   const [story, setStory] = useState('');
   const [zone, setZone] = useState<SurfaceZone>('desk');
 
+  // Gate placing: block accidental submission while AI cutout is still running or fell back to un-cut photo.
+  const cutoutRequired = autoCutout && style !== 'polaroid';
+  const cutoutBlocked = result !== null && cutoutRequired && !result.cutoutApplied;
+  const canPlace = result !== null && !isProcessing && !isUploading && !cutoutBlocked;
+
   useEffect(() => {
     const updateDevice = () => {
       const finePointer = window.matchMedia?.('(hover: hover) and (pointer: fine)').matches ?? true;
@@ -298,7 +303,11 @@ export const StickerStudioModal: React.FC<StickerStudioModalProps> = ({
   };
 
   const handleSubmit = async () => {
-    if (!result || isUploading) return;
+    if (!result || isProcessing || isUploading) return;
+    if (cutoutRequired && !result.cutoutApplied) {
+      setUploadError('自动抠图还没成功，已暂缓放入：请点上方「重试抠图」，或关闭「本地 AI 自动抠图」改用原图贴纸。');
+      return;
+    }
     setIsUploading(true);
     setUploadError('');
     try {
@@ -690,25 +699,42 @@ export const StickerStudioModal: React.FC<StickerStudioModalProps> = ({
             </div>
 
             {/* Footer */}
-            <div className="flex items-center justify-between border-t border-[#EFE3D1] bg-[#FAF4EB]/90 px-5 py-3.5">
-              <span className="text-[11px] text-[#8C7A6E]">
-                自动归档进你的个人爱物库，其他房间随时复用
+            <div className="flex items-center justify-between gap-3 border-t border-[#EFE3D1] bg-[#FAF4EB]/90 px-4 py-3 sm:px-5">
+              <span className="hidden min-w-0 flex-1 text-[11px] leading-relaxed text-[#8C7A6E] sm:block">
+                {cutoutBlocked
+                  ? '自动抠图还没有成功，暂时不能放入：可点上方「重试抠图」，或关闭「本地 AI 自动抠图」改用原图贴纸。'
+                  : isProcessing
+                    ? '照片正在处理中，完成后才能放入房间…'
+                    : '自动归档进你的个人爱物库，其他房间随时复用'}
               </span>
-              <div className="flex items-center gap-2">
+              <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
                 <button
                   onClick={onClose}
-                  className="rounded-xl px-4 py-2 text-xs font-medium text-[#7E6C60] hover:bg-[#EFE3D1]/70"
+                  className="shrink-0 whitespace-nowrap rounded-xl px-3 py-2 text-xs font-medium text-[#7E6C60] hover:bg-[#EFE3D1]/70 sm:px-4"
                 >
                   取消
                 </button>
                 <button
-                  disabled={!result || isProcessing || isUploading}
+                  disabled={!canPlace}
                   onClick={handleSubmit}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#D97B66] px-5 py-2 text-xs font-semibold text-white shadow-soft transition hover:bg-[#C66A56] disabled:cursor-not-allowed disabled:opacity-45"
+                  title={
+                    cutoutBlocked
+                      ? '自动抠图未成功：请重试抠图，或关闭自动抠图后再放入'
+                      : undefined
+                  }
+                  className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl bg-[#D97B66] px-4 py-2 text-xs font-semibold text-white shadow-soft transition hover:bg-[#C66A56] disabled:cursor-not-allowed disabled:opacity-45 sm:px-5"
                 >
                   {isUploading ? (
                     <>
                       <Loader2 className="h-4 w-4 animate-spin" /> 正在上传至云端...
+                    </>
+                  ) : isProcessing ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" /> 处理中...
+                    </>
+                  ) : cutoutBlocked ? (
+                    <>
+                      <Check className="h-4 w-4" /> 抠图未成功 · 暂不能放入
                     </>
                   ) : (
                     <>
