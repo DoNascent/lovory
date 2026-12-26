@@ -5,6 +5,12 @@ import { Bloom, EffectComposer, Vignette } from '@react-three/postprocessing';
 import * as THREE from 'three';
 import { getModelUrl } from '../data/furnitureCatalog';
 import { GhibliMeadowTrees } from './GhibliFoliage';
+import {
+  CLIFF_CENTER,
+  GhibliWaterfallCliff,
+  POND_CENTER,
+  POND_RADII,
+} from './GhibliWaterfallCliff';
 
 // Preload hero cottage immediately so it arrives in parallel with shader compilation
 useGLTF.preload(getModelUrl('lovory_cottage.glb'));
@@ -22,12 +28,27 @@ function terrainHeight(x: number, z: number): number {
   const h2 = Math.sin((x - z) * 0.042) * 1.65;
   const h3 = Math.cos(x * 0.14 + z * 0.12) * 0.45;
   const backSlope = THREE.MathUtils.smoothstep(-z, 8, 42) * 4.8;
-  return (h1 + h2 + h3) * plateau + backSlope * plateau;
+  let y = (h1 + h2 + h3) * plateau + backSlope * plateau;
+
+  // Gently carve a shallow natural basin for the waterfall mountain pond so water sits flush!
+  const px = (x - POND_CENTER[0]) / (POND_RADII[0] * 1.15);
+  const pz = (z - POND_CENTER[1]) / (POND_RADII[1] * 1.15);
+  const pondDist = Math.hypot(px, pz);
+  if (pondDist < 1.25) {
+    const basin = 1.0 - THREE.MathUtils.smoothstep(pondDist, 0.35, 1.25);
+    y -= basin * 0.68;
+  }
+  return y;
 }
 
 function isClearedForCottageOrPath(x: number, z: number): boolean {
   if (x > -2.55 && x < 2.55 && z > -2.15 && z < 3.55) return true;
-  if (Math.hypot(x - 3.85, z + 0.55) < 0.92) return true;
+  if (Math.hypot(x - 4.25, z + 0.95) < 0.98) return true;
+  // Clear grass inside the mountain pond & mossy cliff base so zero blades poke through water/rocks!
+  const px = (x - POND_CENTER[0]) / (POND_RADII[0] * 1.08);
+  const pz = (z - POND_CENTER[1]) / (POND_RADII[1] * 1.08);
+  if (px * px + pz * pz < 1.0) return true;
+  if (Math.hypot(x - CLIFF_CENTER[0], z - CLIFF_CENTER[1]) < 4.1) return true;
   if (z >= 3.2 && z <= 6.4) {
     const pathX = -0.68 + THREE.MathUtils.smoothstep(z, 3.4, 6.2) * 0.92;
     if (Math.abs(x - pathX) < 0.66) return true;
@@ -1470,6 +1491,12 @@ export const MeadowHomeScene: React.FC<MeadowHomeSceneProps> = ({ mood }) => {
         <RollingAnimeTerrain mood={mood} sunDir={sunDir} />
         <VelvetGrassSea mood={mood} sunDir={sunDir} isMobile={isMobile} />
         <GhibliMeadowTrees
+          mood={mood}
+          sunDir={sunDir}
+          isMobile={isMobile}
+          terrainHeight={terrainHeight}
+        />
+        <GhibliWaterfallCliff
           mood={mood}
           sunDir={sunDir}
           isMobile={isMobile}

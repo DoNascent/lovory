@@ -263,10 +263,10 @@ function buildTreeStructure(
       oz + (lx * sinY + lz * cosY) * s,
     );
 
-  // Main organically leaning trunk (gracefully arches slightly toward the cottage for hero tree!)
-  const leanX = placement.isHero ? -0.42 : (rand() - 0.5) * 0.35;
-  const leanZ = placement.isHero ? 0.14 : (rand() - 0.5) * 0.35;
-  const trunkH = placement.isHero ? 3.55 : 3.1 + rand() * 0.7;
+  // Main organically leaning trunk (gracefully rises tall & clear beside cottage eaves!)
+  const leanX = placement.isHero ? -0.22 : (rand() - 0.5) * 0.35;
+  const leanZ = placement.isHero ? 0.08 : (rand() - 0.5) * 0.35;
+  const trunkH = placement.isHero ? 3.85 : 3.1 + rand() * 0.7;
 
   const trunkPts = [
     toWorld(0, -0.25, 0),
@@ -277,7 +277,7 @@ function buildTreeStructure(
   appendTaperedBranch(
     acc,
     trunkPts,
-    (placement.isHero ? 0.36 : 0.28) * s,
+    (placement.isHero ? 0.35 : 0.28) * s,
     (placement.isHero ? 0.14 : 0.11) * s,
     placement.isHero ? 12 : 7,
     placement.isHero ? 9 : 6,
@@ -289,31 +289,32 @@ function buildTreeStructure(
   const rootCount = placement.isHero ? 5 : 3;
   for (let i = 0; i < rootCount; i++) {
     const a = (i / rootCount) * Math.PI * 2 + rand() * 0.45;
-    const len = (0.78 + rand() * 0.38);
+    const len = (0.76 + rand() * 0.34);
     const rootPts = [
       toWorld(Math.cos(a) * 0.14, 0.55, Math.sin(a) * 0.14),
       toWorld(Math.cos(a) * len * 0.55, 0.16, Math.sin(a) * len * 0.55),
       toWorld(Math.cos(a) * len, -0.22, Math.sin(a) * len),
     ];
-    appendTaperedBranch(acc, rootPts, 0.16 * s, 0.045 * s, 5, 5, 0.52, 0.76);
+    appendTaperedBranch(acc, rootPts, 0.15 * s, 0.045 * s, 5, 5, 0.52, 0.76);
   }
 
   // Primary arching boughs + secondary forks + sculpted canopy crown lobes!
+  // Hero tree cottage-side bough arches HIGH above the terracotta roof ridge -> intimate framing, ZERO clipping!
   const lobes: CanopyLobe[] = [];
   const branchSpecs = placement.isHero
     ? [
-        // Dramatic overhanging bough reaching gracefully toward the cottage roof!
-        { ax: -1.85, ay: 4.55, az: 0.42, rx: 1.55, ry: 1.12, rz: 1.38, cards: 145, tint: 0.35 },
-        // High sunlit crown peak
-        { ax: -0.35, ay: 5.45, az: -0.15, rx: 1.72, ry: 1.28, rz: 1.55, cards: 170, tint: 0.55 },
+        // High overhanging bough hovering cleanly ABOVE the cottage right roof eave!
+        { ax: -1.45, ay: 5.35, az: 0.22, rx: 1.38, ry: 0.92, rz: 1.28, cards: 135, tint: 0.38 },
+        // Sunlit crown peak framing the sky
+        { ax: -0.15, ay: 5.85, az: -0.22, rx: 1.68, ry: 1.18, rz: 1.52, cards: 165, tint: 0.55 },
         // Right sweeping sunlit bough
-        { ax: 1.55, ay: 4.45, az: 0.52, rx: 1.48, ry: 1.08, rz: 1.38, cards: 135, tint: 0.2 },
+        { ax: 1.65, ay: 4.72, az: 0.48, rx: 1.52, ry: 1.08, rz: 1.42, cards: 140, tint: 0.2 },
         // Back-right lush fullness
-        { ax: 1.05, ay: 4.9, az: -1.25, rx: 1.45, ry: 1.15, rz: 1.4, cards: 120, tint: -0.25 },
-        // Back-left deep canopy balance
-        { ax: -1.25, ay: 4.85, az: -1.18, rx: 1.42, ry: 1.12, rz: 1.35, cards: 120, tint: -0.18 },
-        // Lower foreground airy cluster peeking out above the fence
-        { ax: 0.35, ay: 3.72, az: 1.35, rx: 1.18, ry: 0.88, rz: 1.08, cards: 95, tint: 0.15 },
+        { ax: 1.15, ay: 5.1, az: -1.25, rx: 1.48, ry: 1.15, rz: 1.4, cards: 120, tint: -0.22 },
+        // Back-left deep canopy balance (clear behind the cottage roof)
+        { ax: -1.15, ay: 5.15, az: -1.35, rx: 1.35, ry: 1.05, rz: 1.28, cards: 115, tint: -0.18 },
+        // Lower right-front airy cluster well clear of the cottage & fence
+        { ax: 0.85, ay: 4.05, az: 1.28, rx: 1.15, ry: 0.85, rz: 1.08, cards: 95, tint: 0.15 },
       ]
     : [
         { ax: 0, ay: trunkH + 1.55, az: 0, rx: 1.68, ry: 1.28, rz: 1.62, cards: 72, tint: 0.4 },
@@ -622,41 +623,83 @@ export const GhibliMeadowTrees: React.FC<GhibliMeadowTreesProps> = ({
     };
     const allLobes: CanopyLobe[] = [];
 
-    // 1. Hero Ghibli Oak Tree framing the right side of the cottage (sized so full sunlit crown breathes under sky!)
+    // 1. Hero Ghibli Oak Tree framing the right-rear side of the cottage (intimate yet 100% zero-clipping!)
+    // Cliff-top tree is deeply seated into the mossy rock plateau at [-12.8, -6.5] so zero root gaps appear!
+    const cliffTopY = terrainHeight(-12.8, -6.5) + 3.85;
     const treePlacements: TreePlacement[] = [
-      { pos: [3.85, 0.0, -0.55], scale: 0.94, yaw: 0.12, isHero: true, seed: 1001 },
-      // 2. Distant rolling-hill companion Ghibli trees for Mondstadt open-world depth
+      { pos: [4.25, 0.0, -0.95], scale: 0.94, yaw: 0.06, isHero: true, seed: 1001 },
+      // 2. Iconic Cliff-Top Ghibli Tree firmly rooted on the mossy waterfall cliff plateau!
+      { pos: [-12.8, cliffTopY, -6.5], scale: 0.9, yaw: 0.85, isHero: false, seed: 1555 },
+      // 3. Full 360-degree Scenic Open-World Valley Groves (r >= 20m -> zero camera orbit collisions!)
+      // Front-left meadow knolls
       {
-        pos: [-11.5, terrainHeight(-11.5, -10.5) - 0.15, -10.5],
-        scale: 1.25,
-        yaw: 1.2,
+        pos: [-15.8, terrainHeight(-15.8, 14.2) - 0.15, 14.2],
+        scale: 1.32,
+        yaw: 1.9,
         isHero: false,
-        seed: 2002,
+        seed: 2101,
       },
       {
-        pos: [13.2, terrainHeight(13.2, -13.5) - 0.15, -13.5],
+        pos: [-21.5, terrainHeight(-21.5, 5.8) - 0.15, 5.8],
+        scale: 1.42,
+        yaw: 0.4,
+        isHero: false,
+        seed: 2102,
+      },
+      {
+        pos: [-5.2, terrainHeight(-5.2, 22.5) - 0.15, 22.5],
+        scale: 1.38,
+        yaw: 2.8,
+        isHero: false,
+        seed: 2103,
+      },
+      // Front-right & right wide valley (outside orbit ring r=14.3)
+      {
+        pos: [17.8, terrainHeight(17.8, 12.2) - 0.15, 12.2],
+        scale: 1.34,
+        yaw: 3.6,
+        isHero: false,
+        seed: 2104,
+      },
+      {
+        pos: [21.2, terrainHeight(21.2, -1.5) - 0.15, -1.5],
+        scale: 1.45,
+        yaw: 1.1,
+        isHero: false,
+        seed: 2105,
+      },
+      {
+        pos: [10.2, terrainHeight(10.2, 23.2) - 0.15, 23.2],
+        scale: 1.48,
+        yaw: 5.1,
+        isHero: false,
+        seed: 2106,
+      },
+      // Back & ridge companions
+      {
+        pos: [14.2, terrainHeight(14.2, -15.2) - 0.15, -15.2],
         scale: 1.38,
         yaw: 2.5,
         isHero: false,
         seed: 3003,
       },
       {
-        pos: [-19.5, terrainHeight(-19.5, -18.0) - 0.15, -18.0],
+        pos: [-21.5, terrainHeight(-21.5, -17.5) - 0.15, -17.5],
         scale: 1.55,
         yaw: 4.1,
         isHero: false,
         seed: 4004,
       },
       {
-        pos: [4.8, terrainHeight(4.8, -21.5) - 0.15, -21.5],
+        pos: [5.4, terrainHeight(5.4, -22.0) - 0.15, -22.0],
         scale: 1.48,
         yaw: 0.7,
         isHero: false,
         seed: 5005,
       },
       {
-        pos: [-5.4, terrainHeight(-5.4, -24.5) - 0.15, -24.5],
-        scale: 1.62,
+        pos: [-5.8, terrainHeight(-5.8, -24.2) - 0.15, -24.2],
+        scale: 1.58,
         yaw: 3.3,
         isHero: false,
         seed: 6006,
@@ -668,14 +711,14 @@ export const GhibliMeadowTrees: React.FC<GhibliMeadowTreesProps> = ({
       allLobes.push(...lobes);
     }
 
-    // 3. Lush Ghibli Flowering Garden Shrubs tucked organically around the cottage & fence!
+    // 4. Lush Ghibli Flowering Garden Shrubs placed cleanly OUTSIDE picket fence & stone walls (zero clipping!)
     const shrubSites: [number, number, number, number][] = [
-      [-2.35, 0.38, 1.92, 0.66],
-      [-2.62, 0.34, 0.35, 0.58],
-      [2.45, 0.36, 1.72, 0.62],
-      [2.85, 0.34, 0.62, 0.56],
-      [-1.78, 0.32, 2.72, 0.48],
-      [1.92, 0.32, 2.58, 0.46],
+      [-2.85, 0.34, 2.38, 0.56],
+      [-2.95, 0.32, 0.55, 0.52],
+      [2.85, 0.34, 2.28, 0.54],
+      [3.12, 0.32, 0.72, 0.5],
+      [-7.0, terrainHeight(-7.0, -3.8) + 0.32, -3.8, 0.58],
+      [-11.2, terrainHeight(-11.2, 0.3) + 0.3, 0.3, 0.54],
     ];
 
     const blossomPts: { pos: [number, number, number]; color: string; scale: number }[] = [];
@@ -758,9 +801,28 @@ export const GhibliMeadowTrees: React.FC<GhibliMeadowTreesProps> = ({
         const ny = Math.cos(phi);
         const nz = Math.sin(phi) * Math.sin(theta);
 
-        offsets[idx * 3] = lobe.center.x + nx * lobe.rx * radial;
-        offsets[idx * 3 + 1] = lobe.center.y + ny * lobe.ry * radial;
-        offsets[idx * 3 + 2] = lobe.center.z + nz * lobe.rz * radial;
+        let px = lobe.center.x + nx * lobe.rx * radial;
+        let py = lobe.center.y + ny * lobe.ry * radial;
+        let pz = lobe.center.z + nz * lobe.rz * radial;
+
+        // Strict 3D Cottage + Sloped Roof + Dormer Volume Guard -> mathematically ZERO leaf clipping!
+        if (px > -2.95 && px < 2.98 && pz > -2.55 && pz < 2.65) {
+          const roofPlaneY = 4.95 - Math.abs(pz) * 0.72;
+          const dormerClearY = px > 0.0 && pz > -0.1 ? 4.88 : 0;
+          const minClearY = Math.max(roofPlaneY, dormerClearY, 3.15);
+          if (py > 1.2 && py < minClearY) {
+            // Lift canopy leaves gently above the roof slope & nudge slightly outward
+            py = minClearY + 0.12 + cardRand() * 0.35;
+            if (px > 1.4) px += 0.32;
+          } else if (py <= 1.2 && Math.abs(px) < 2.62 && Math.abs(pz) < 2.15) {
+            // Keep shrub cards cleanly outside the cottage walls
+            px = px >= 0 ? 2.75 + cardRand() * 0.25 : -2.75 - cardRand() * 0.25;
+          }
+        }
+
+        offsets[idx * 3] = px;
+        offsets[idx * 3 + 1] = py;
+        offsets[idx * 3 + 2] = pz;
 
         // Transferred spherical lobe normal biased gently upward for studio anime shading!
         tmpN.set(nx, ny * 0.85 + 0.35, nz).normalize();
