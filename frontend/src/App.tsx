@@ -56,8 +56,9 @@ import {
   updateMyNickname,
   updateRoom,
   updateRoomItem,
+  uploadBlobToOss,
 } from './utils/api';
-import { downloadRoomPostcard } from './utils/postcard';
+import { captureRoomCoverBlob, downloadRoomPostcard } from './utils/postcard';
 import { FurnitureInteractionType, RoomScene } from './components/RoomScene';
 import { MeadowHomeScene, MeadowMood } from './components/MeadowHomeScene';
 import { LandingOverlay } from './components/LandingOverlay';
@@ -131,6 +132,8 @@ export default function App() {
 
   const itemSaveTimerRef = useRef<number | null>(null);
   const furnSaveTimerRef = useRef<number | null>(null);
+  const coverSyncTimerRef = useRef<number | null>(null);
+  const coverUploadingRef = useRef(false);
   const roomActionsRef = useRef<HTMLDivElement | null>(null);
 
   // Close floating room popovers when tapping outside (works on both touch and mouse)
@@ -394,6 +397,9 @@ export default function App() {
     const updated = await updateRoom(roomId, patch);
     if (activeRoom.id === roomId) {
       setActiveRoom(updated);
+      if (view === 'room' && cameraMode === 'global') {
+        scheduleAutoCoverSync(roomId, 900);
+      }
     }
     await refreshCloudLists(user);
     notify(`房间「${updated.name}」与门牌设置已保存`);
@@ -475,6 +481,52 @@ export default function App() {
     notify(ok ? '纪念明信片已保存到本地！' : '场景还在加载中，请稍候再试');
   };
 
+  // Silently captures the live 3D room WebGL view (640x400 WebP ~30KB) and syncs it to OSS as real room cover
+  const syncRoomCoverNow = useCallback(
+    async (roomId: string) => {
+      if (coverUploadingRef.current) return;
+      coverUploadingRef.current = true;
+      try {
+        const blob = await captureRoomCoverBlob();
+        if (!blob) return;
+        const { objectKey } = await uploadBlobToOss(blob, 'cover');
+        const updated = await updateRoom(roomId, { coverKey: objectKey });
+        setActiveRoom((cur) => (cur.id === roomId ? { ...cur, coverKey: updated.coverKey, coverUrl: updated.coverUrl } : cur));
+        setMyRooms((prev) =>
+          prev.map((r) => (r.id === roomId ? { ...r, coverUrl: updated.coverUrl } : r)),
+        );
+        setPublicRooms((prev) =>
+          prev.map((r) => (r.id === roomId ? { ...r, coverUrl: updated.coverUrl } : r)),
+        );
+      } catch (err) {
+        console.warn('[Lovory] Background cover capture skipped:', err);
+      } finally {
+        coverUploadingRef.current = false;
+      }
+    },
+    [],
+  );
+
+  const scheduleAutoCoverSync = useCallback(
+    (roomId: string, delayMs = 950) => {
+      if (coverSyncTimerRef.current) window.clearTimeout(coverSyncTimerRef.current);
+      coverSyncTimerRef.current = window.setTimeout(() => {
+        void syncRoomCoverNow(roomId);
+      }, delayMs);
+    },
+    [syncRoomCoverNow],
+  );
+
+  // Auto-generate initial real 3D cover the first time an owner opens a room that has no cover yet
+  useEffect(() => {
+    if (view !== 'room' || !canEdit || isEditMode || cameraMode !== 'global') return;
+    if (activeRoom.coverUrl) return;
+    const t = window.setTimeout(() => {
+      void syncRoomCoverNow(activeRoom.id);
+    }, 2800);
+    return () => window.clearTimeout(t);
+  }, [view, canEdit, isEditMode, cameraMode, activeRoom.id, activeRoom.coverUrl, syncRoomCoverNow]);
+
   const handleCreateRoom = async (payload: {
     name: string;
     subtitle: string;
@@ -519,6 +571,9 @@ export default function App() {
     if (canEdit) {
       try {
         await updateRoom(activeRoom.id, { themeId });
+        if (cameraMode === 'global') {
+          scheduleAutoCoverSync(activeRoom.id, 900);
+        }
       } catch {
         // ignore transient errors
       }
@@ -736,19 +791,42 @@ export default function App() {
         )}
       </AnimatePresence>
 
-      {/* === FULL-PAGE LOBBY VIEW === */}
-      {view === 'lobby' && (
-        <LobbyView
+      {/* === OPEN-WORLD GHIBLI MEADOW BACKGROUND (Stays alive seamlessly behind both Landing AND World!) === */}
+      {(view === 'landing' || view === 'lobby') && (
+        <MeadowHomeScene mood={meadowMood} />
+      )}
+
+      {/* === LANDING OVERLAY === */}
+      {view === 'landing' && (
+        <LandingOverlay
           user={user}
-          rooms={publicRooms}
-          likedIds={likedIds}
-          onOpenRoom={(id) => void openRoomById(id, true)}
-          onLikeRoom={(id) => void handleLikeRoom(id)}
-          onGoLanding={() => navigateTo('landing')}
-          onGoMyHouse={() => (user ? navigateTo('house') : setAuthOpen(true))}
-          onOpenAuth={() => setAuthOpen(true)}
+          publicCount={publicRooms.length}
+          meadowMood={meadowMood}
+          guestEntering={guestEntering}
+          onSelectMood={(m) => setMeadowMood(m)}
+          onEnterMyHouse={() => (user ? setView('house') : setAuthOpen(true))}
+          onQuickGuestEnter={() => void handleQuickGuestEnter()}
+          onEnterLobby={() => setView('lobby')}
+          onPlayShowcase={() => setView('room')}
         />
       )}
+
+      {/* === WORLD BULLETIN BOARD OVERLAY (Floats over blurred 3D meadow!) === */}
+      <AnimatePresence>
+        {view === 'lobby' && (
+          <LobbyView
+            user={user}
+            rooms={publicRooms}
+            likedIds={likedIds}
+            meadowMood={meadowMood}
+            onOpenRoom={(id) => void openRoomById(id, true)}
+            onLikeRoom={(id) => void handleLikeRoom(id)}
+            onGoLanding={() => navigateTo('landing')}
+            onGoMyHouse={() => (user ? navigateTo('house') : setAuthOpen(true))}
+            onOpenAuth={() => setAuthOpen(true)}
+          />
+        )}
+      </AnimatePresence>
 
       {/* === FULL-PAGE MY HOUSE VIEW === */}
       {view === 'house' && (
@@ -778,24 +856,6 @@ export default function App() {
           onOpenAuth={() => setAuthOpen(true)}
           onLogout={() => void handleLogout()}
         />
-      )}
-
-      {/* === OPEN-WORLD GHIBLI MEADOW COTTAGE HOMEPAGE === */}
-      {view === 'landing' && (
-        <>
-          <MeadowHomeScene mood={meadowMood} />
-          <LandingOverlay
-            user={user}
-            publicCount={publicRooms.length}
-            meadowMood={meadowMood}
-            guestEntering={guestEntering}
-            onSelectMood={(m) => setMeadowMood(m)}
-            onEnterMyHouse={() => (user ? setView('house') : setAuthOpen(true))}
-            onQuickGuestEnter={() => void handleQuickGuestEnter()}
-            onEnterLobby={() => setView('lobby')}
-            onPlayShowcase={() => setView('room')}
-          />
-        </>
       )}
 
       {/* === INTERACTIVE 3D INTERIOR ROOM VIEW === */}
@@ -1239,6 +1299,9 @@ export default function App() {
                       setIsEditMode(false);
                       setSelectedItemId(null);
                       setSelectedFurnitureId(null);
+                      if (canEdit && cameraMode === 'global') {
+                        scheduleAutoCoverSync(activeRoom.id, 650);
+                      }
                     }}
                   />
                 )}

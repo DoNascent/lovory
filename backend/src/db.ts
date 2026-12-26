@@ -161,9 +161,23 @@ export async function initDatabase(): Promise<Database> {
     "doorplate_style TEXT NOT NULL DEFAULT 'wood'",
   );
   ensureColumn(dbInstance, 'rooms', 'closing_note', "closing_note TEXT NOT NULL DEFAULT ''");
+  ensureColumn(dbInstance, 'rooms', 'cover_key', 'cover_key TEXT');
 
   seedShowcaseRooms(dbInstance);
   seedAmaoShowcaseRoom(dbInstance);
+
+  // Bind official real-rendered 3D WebP covers for showcase rooms (idempotent)
+  const officialCovers: [string, string][] = [
+    ['showcase-amao-room', 'assets/covers/showcase-amao-room.webp'],
+    ['showcase-warm-couple', 'assets/covers/showcase-warm-couple.webp'],
+    ['showcase-starlight-base', 'assets/covers/showcase-starlight-base.webp'],
+  ];
+  for (const [roomId, key] of officialCovers) {
+    dbInstance.run(
+      `UPDATE rooms SET cover_key = ? WHERE id = ? AND (cover_key IS NULL OR cover_key = '')`,
+      [key, roomId],
+    );
+  }
   flushToDisk();
   return dbInstance;
 }

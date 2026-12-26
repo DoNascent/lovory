@@ -80,3 +80,58 @@ export function downloadRoomPostcard(room: RoomData): boolean {
   link.click();
   return true;
 }
+
+/**
+ * Captures a lightweight 640x400 (16:10) WebP cover thumbnail (~25-40 KB)
+ * directly from the live 3D room WebGL canvas for real room previews in World & My House.
+ */
+export async function captureRoomCoverBlob(): Promise<Blob | null> {
+  const sourceCanvas = document.querySelector('#lovory-room-canvas canvas') as HTMLCanvasElement | null;
+  if (!sourceCanvas || sourceCanvas.width < 100 || sourceCanvas.height < 100) {
+    return null;
+  }
+
+  const targetW = 640;
+  const targetH = 400;
+  const targetRatio = targetW / targetH;
+  const srcW = sourceCanvas.width;
+  const srcH = sourceCanvas.height;
+  const srcRatio = srcW / srcH;
+
+  // Center-crop cleanly to 16:10 so the miniature room stays balanced regardless of portrait/desktop viewport
+  let sx = 0;
+  let sy = 0;
+  let sw = srcW;
+  let sh = srcH;
+  if (srcRatio > targetRatio) {
+    sw = Math.round(srcH * targetRatio);
+    sx = Math.round((srcW - sw) / 2);
+  } else {
+    sh = Math.round(srcW / targetRatio);
+    sy = Math.round((srcH - sh) / 2);
+  }
+
+  const out = document.createElement('canvas');
+  out.width = targetW;
+  out.height = targetH;
+  const ctx = out.getContext('2d');
+  if (!ctx) return null;
+
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(sourceCanvas, sx, sy, sw, sh, 0, 0, targetW, targetH);
+
+  return new Promise((resolve) => {
+    out.toBlob(
+      (blob) => {
+        if (blob && blob.size > 500) {
+          resolve(blob);
+          return;
+        }
+        out.toBlob((jpgBlob) => resolve(jpgBlob), 'image/jpeg', 0.84);
+      },
+      'image/webp',
+      0.82,
+    );
+  });
+}

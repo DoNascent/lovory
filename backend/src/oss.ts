@@ -60,7 +60,8 @@ export function validateUploadRequest(
   if (!Number.isFinite(sizeBytes) || sizeBytes <= 0 || sizeBytes > MAX_UPLOAD_BYTES) {
     throw new Error('文件大小超出限制（单文件最大 10MB）');
   }
-  const prefix = purpose === 'avatar' ? 'avatars' : 'uploads';
+  const prefix =
+    purpose === 'avatar' ? 'avatars' : purpose === 'cover' ? 'uploads/covers' : 'uploads';
   return { ext, prefix };
 }
 

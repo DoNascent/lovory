@@ -60,6 +60,7 @@ interface RoomRow {
   likes_count: number;
   doorplate_style?: string;
   closing_note?: string;
+  cover_key?: string | null;
   created_at: number;
   updated_at: number;
   owner_nickname?: string;
@@ -227,12 +228,24 @@ async function hydrateAsset(row: AssetRow) {
   };
 }
 
+async function signCoverUrlIfPresent(coverKey: string | null | undefined): Promise<string | undefined> {
+  if (!coverKey || !isValidObjectKey(coverKey)) return undefined;
+  try {
+    return await signGetUrl(coverKey, 86400);
+  } catch {
+    return undefined;
+  }
+}
+
 async function hydrateRoom(row: RoomRow, viewerId?: string) {
   const items = queryAll<ItemRow>(
     'SELECT * FROM room_items WHERE room_id = ? ORDER BY created_at ASC',
     [row.id],
   );
-  const hydratedItems = await Promise.all(items.map(hydrateItem));
+  const [hydratedItems, coverUrl] = await Promise.all([
+    Promise.all(items.map(hydrateItem)),
+    signCoverUrlIfPresent(row.cover_key),
+  ]);
   return {
     id: row.id,
     ownerId: row.owner_id,
@@ -246,6 +259,8 @@ async function hydrateRoom(row: RoomRow, viewerId?: string) {
     likesCount: Number(row.likes_count || 0),
     doorplateStyle: sanitizeDoorplate(row.doorplate_style, 'wood'),
     closingNote: row.closing_note || '',
+    coverKey: row.cover_key || undefined,
+    coverUrl,
     furniture: parseFurnitureJson(row.furniture_json),
     customGlbUrl: row.custom_glb_url || undefined,
     items: hydratedItems,
@@ -741,22 +756,25 @@ async function bootstrap() {
        LIMIT 60`,
     );
 
-    const rooms = rows.map((r) => ({
-      id: r.id,
-      ownerId: r.owner_id,
-      ownerNickname: r.owner_nickname || '屋主',
-      isOwner: req.user ? r.owner_id === req.user.id : false,
-      name: r.name,
-      subtitle: r.subtitle,
-      loveTarget: r.love_target,
-      themeId: r.theme_id,
-      isPublic: true,
-      likesCount: Number(r.likes_count || 0),
-      doorplateStyle: sanitizeDoorplate(r.doorplate_style, 'wood'),
-      closingNote: r.closing_note || '',
-      itemCount: Number(r.item_count || 0),
-      createdAt: r.created_at,
-    }));
+    const rooms = await Promise.all(
+      rows.map(async (r) => ({
+        id: r.id,
+        ownerId: r.owner_id,
+        ownerNickname: r.owner_nickname || '屋主',
+        isOwner: req.user ? r.owner_id === req.user.id : false,
+        name: r.name,
+        subtitle: r.subtitle,
+        loveTarget: r.love_target,
+        themeId: r.theme_id,
+        isPublic: true,
+        likesCount: Number(r.likes_count || 0),
+        doorplateStyle: sanitizeDoorplate(r.doorplate_style, 'wood'),
+        closingNote: r.closing_note || '',
+        coverUrl: await signCoverUrlIfPresent(r.cover_key),
+        itemCount: Number(r.item_count || 0),
+        createdAt: r.created_at,
+      })),
+    );
 
     res.json({ rooms });
   });
@@ -773,22 +791,25 @@ async function bootstrap() {
       [req.user!.id],
     );
 
-    const rooms = rows.map((r) => ({
-      id: r.id,
-      ownerId: r.owner_id,
-      ownerNickname: r.owner_nickname || req.user!.nickname,
-      isOwner: true,
-      name: r.name,
-      subtitle: r.subtitle,
-      loveTarget: r.love_target,
-      themeId: r.theme_id,
-      isPublic: r.is_public === 1,
-      likesCount: Number(r.likes_count || 0),
-      doorplateStyle: sanitizeDoorplate(r.doorplate_style, 'wood'),
-      closingNote: r.closing_note || '',
-      itemCount: Number(r.item_count || 0),
-      createdAt: r.created_at,
-    }));
+    const rooms = await Promise.all(
+      rows.map(async (r) => ({
+        id: r.id,
+        ownerId: r.owner_id,
+        ownerNickname: r.owner_nickname || req.user!.nickname,
+        isOwner: true,
+        name: r.name,
+        subtitle: r.subtitle,
+        loveTarget: r.love_target,
+        themeId: r.theme_id,
+        isPublic: r.is_public === 1,
+        likesCount: Number(r.likes_count || 0),
+        doorplateStyle: sanitizeDoorplate(r.doorplate_style, 'wood'),
+        closingNote: r.closing_note || '',
+        coverUrl: await signCoverUrlIfPresent(r.cover_key),
+        itemCount: Number(r.item_count || 0),
+        createdAt: r.created_at,
+      })),
+    );
 
     res.json({ rooms });
   });
@@ -909,8 +930,25 @@ async function bootstrap() {
     const nextFurniture = sanitizeFurnitureList(req.body?.furniture);
     const furnitureJson = nextFurniture ? JSON.stringify(nextFurniture) : existing.furniture_json;
 
+    let coverKey = existing.cover_key || null;
+    if (typeof req.body?.coverKey === 'string') {
+      const candidate = req.body.coverKey.trim();
+      if (!isValidObjectKey(candidate)) {
+        res.status(400).json({ error: '无效封面对象键' });
+        return;
+      }
+      if (
+        existing.cover_key &&
+        existing.cover_key !== candidate &&
+        existing.cover_key.startsWith('uploads/')
+      ) {
+        void deleteObjectBestEffort(existing.cover_key);
+      }
+      coverKey = candidate;
+    }
+
     runExec(
-      `UPDATE rooms SET name = ?, subtitle = ?, love_target = ?, theme_id = ?, is_public = ?, doorplate_style = ?, closing_note = ?, furniture_json = ?, updated_at = ? WHERE id = ?`,
+      `UPDATE rooms SET name = ?, subtitle = ?, love_target = ?, theme_id = ?, is_public = ?, doorplate_style = ?, closing_note = ?, cover_key = ?, furniture_json = ?, updated_at = ? WHERE id = ?`,
       [
         name,
         subtitle,
@@ -919,6 +957,7 @@ async function bootstrap() {
         isPublic,
         doorplateStyle,
         closingNote,
+        coverKey,
         furnitureJson,
         Date.now(),
         existing.id,
@@ -949,6 +988,10 @@ async function bootstrap() {
     ]);
     runExec('DELETE FROM room_items WHERE room_id = ?', [existing.id]);
     runExec('DELETE FROM rooms WHERE id = ?', [existing.id]);
+
+    if (existing.cover_key && existing.cover_key.startsWith('uploads/')) {
+      void deleteObjectBestEffort(existing.cover_key);
+    }
 
     for (const it of items) {
       if (it.image_key && !isMediaKeyReferencedAnywhere(it.image_key)) {

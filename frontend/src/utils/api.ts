@@ -99,7 +99,7 @@ export async function dataUrlToBlob(dataUrl: string): Promise<Blob> {
 
 export async function uploadBlobToOss(
   blob: Blob,
-  purpose: 'sticker' | 'audio' | 'avatar' = 'sticker',
+  purpose: 'sticker' | 'audio' | 'avatar' | 'cover' = 'sticker',
 ): Promise<{ objectKey: string }> {
   const contentType = (blob.type || 'image/webp').split(';')[0].trim().toLowerCase();
   const presign = await apiFetch<{
@@ -246,7 +246,15 @@ export async function updateRoom(
   patch: Partial<
     Pick<
       RoomData,
-      'name' | 'subtitle' | 'loveTarget' | 'themeId' | 'isPublic' | 'doorplateStyle' | 'closingNote' | 'furniture'
+      | 'name'
+      | 'subtitle'
+      | 'loveTarget'
+      | 'themeId'
+      | 'isPublic'
+      | 'doorplateStyle'
+      | 'closingNote'
+      | 'coverKey'
+      | 'furniture'
     >
   >,
 ): Promise<RoomData> {

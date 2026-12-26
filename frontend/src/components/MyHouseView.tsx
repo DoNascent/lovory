@@ -372,10 +372,21 @@ export const MyHouseView: React.FC<MyHouseViewProps> = ({
                     >
                       <div
                         onClick={() => onOpenRoom(room.id)}
-                        className="relative flex h-32 cursor-pointer flex-col justify-between p-4"
+                        className="relative flex h-36 cursor-pointer flex-col justify-between overflow-hidden p-4"
                         style={{ background: theme.bgGradient }}
                       >
-                        <div className="flex items-center justify-between">
+                        {room.coverUrl && (
+                          <>
+                            <img
+                              src={room.coverUrl}
+                              alt={`${room.name} 预览图`}
+                              loading="lazy"
+                              className="pointer-events-none absolute inset-0 h-full w-full object-cover"
+                            />
+                            <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-black/20 via-transparent to-black/45" />
+                          </>
+                        )}
+                        <div className="relative z-10 flex items-center justify-between">
                           <span className="rounded-full bg-[#3A2E28]/80 px-2.5 py-0.5 font-mono text-[11px] font-bold text-[#FFF8EE]">
                             {index + 1}F
                           </span>
@@ -386,10 +397,14 @@ export const MyHouseView: React.FC<MyHouseViewProps> = ({
                           </span>
                         </div>
 
-                        <div className="flex items-end justify-between">
+                        <div className="relative z-10 flex items-end justify-between">
                           <span
-                            className={`text-[11px] font-medium ${
-                              theme.isDark ? 'text-[#E5D7E4]' : 'text-[#5A4A40]'
+                            className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${
+                              room.coverUrl
+                                ? 'bg-black/45 text-white backdrop-blur-sm'
+                                : theme.isDark
+                                  ? 'text-[#E5D7E4]'
+                                  : 'text-[#5A4A40]'
                             }`}
                           >
                             {room.itemCount} 件爱物 · ❤️ {room.likesCount || 0}
