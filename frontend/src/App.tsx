@@ -801,8 +801,14 @@ export default function App() {
     notify(`房间「${updated.name}」与门牌设置已保存`);
   };
 
-  // === KEEPSAKE COLLECTION & REAL DWELL-TIME RECEIPT ===
+  // === KEEPSAKE COLLECTION & REAL DWELL-TIME RECEIPT (Visitors only — owners don't "discover" their own room!) ===
   const handleOpenMemoryCard = (item: RoomItem) => {
+    if (canEdit) {
+      setViewingItemIsNew(false);
+      setViewingItem(item);
+      cardOpenAtRef.current = null;
+      return;
+    }
     const isNew = !collectedItemIds.has(item.id);
     setViewingItemIsNew(isNew);
     setViewingItem(item);
@@ -818,6 +824,11 @@ export default function App() {
   };
 
   const handleCloseMemoryCard = () => {
+    if (canEdit) {
+      cardOpenAtRef.current = null;
+      setViewingItem(null);
+      return;
+    }
     const closedItemId = viewingItem?.id || cardOpenAtRef.current?.id || null;
     // Accumulate authentic viewing dwell time on this keepsake card
     if (cardOpenAtRef.current) {
@@ -959,6 +970,7 @@ export default function App() {
   };
 
   const handleSelectTrack = (id: string) => {
+    if (!canEdit) return;
     if (id === CUSTOM_TRACK_ID && !customSong) return;
     setMusicTrackId(id);
     setVinylPlaying(true);
@@ -971,6 +983,7 @@ export default function App() {
   };
 
   const stepTrack = (dir: 1 | -1) => {
+    if (!canEdit) return;
     const list = [...BUILTIN_TRACKS.map((t) => t.id), ...(customSong ? [CUSTOM_TRACK_ID] : [])];
     const idx = list.indexOf(musicTrackId);
     const nextId = list[(idx + dir + list.length) % list.length];
@@ -978,6 +991,7 @@ export default function App() {
   };
 
   const handlePickCustomSong = async (file: File) => {
+    if (!canEdit) return;
     const mime = resolveSongMime(file);
     if (!mime) {
       notify('这个格式放不了，换 mp3 / m4a / wav / ogg 试试');
@@ -1036,6 +1050,7 @@ export default function App() {
   };
 
   const handleSelectOnlineSong = async (track: OnlineMusicTrack) => {
+    if (!canEdit) return;
     if (localSongUrlRef.current) {
       URL.revokeObjectURL(localSongUrlRef.current);
       localSongUrlRef.current = null;
@@ -1092,7 +1107,7 @@ export default function App() {
   };
 
   const handleRemoveCustomSong = async () => {
-    if (songUploading) return;
+    if (!canEdit || songUploading) return;
     const wasActive = musicTrackId === CUSTOM_TRACK_ID;
     if (canEdit && (activeRoom.musicKey || activeRoom.musicMeta)) {
       try {
@@ -1228,6 +1243,7 @@ export default function App() {
   };
 
   const handleThemeChange = async (themeId: RoomThemeId) => {
+    if (!canEdit) return;
     const targetRoomId = activeRoom.id;
     setActiveRoom((r) => ({ ...r, themeId }));
     setMyRooms((prev) => prev.map((r) => (r.id === targetRoomId ? { ...r, themeId } : r)));
@@ -1617,10 +1633,15 @@ export default function App() {
           onQuickGuestEnter={() => void handleQuickGuestEnter()}
           onEnterLobby={() => navigateTo('lobby')}
           onPlayShowcase={() => {
-            if (publicRooms[0]) {
-              void openRoomById(publicRooms[0].id, true);
+            // Featured real user showcase room (爱物屋主5133 · 10 keepsakes) with fallback to richest public room
+            const FEATURED_ROOM_ID = 'room-6c9c3fb2';
+            const featured =
+              publicRooms.find((r) => r.id === FEATURED_ROOM_ID) ||
+              [...publicRooms].sort((a, b) => (b.itemCount || 0) - (a.itemCount || 0))[0];
+            if (featured) {
+              void openRoomById(featured.id, true);
             } else {
-              navigateTo('room');
+              void openRoomById(FEATURED_ROOM_ID, true);
             }
           }}
         />
@@ -1941,8 +1962,8 @@ export default function App() {
                         <Lock className="h-2.5 w-2.5" /> 私密
                       </span>
                     )}
-                    {/* Dynamic Keepsake Collection Light-Bar */}
-                    {activeRoom.items.length > 0 && !isEditMode && (
+                    {/* Dynamic Keepsake Collection Light-Bar (Visitors only — owners don't collect in their own room) */}
+                    {!canEdit && activeRoom.items.length > 0 && !isEditMode && (
                       <span
                         className="inline-flex items-center gap-1"
                         title={`已点亮 ${activeRoom.items.filter((it) => collectedItemIds.has(it.id)).length} / ${activeRoom.items.length} 件屋内珍藏`}
@@ -2115,44 +2136,48 @@ export default function App() {
                           </button>
                         </div>
 
-                        {/* Inline Theme Switcher */}
-                        <div className="mt-1 px-1.5 pb-2">
-                          <div className={`mb-1.5 flex items-center gap-1 text-[10px] font-medium ${hudSubtleText}`}>
-                            <Palette className="h-3 w-3 text-[#D97B66]" />
-                            <span>房间主题色</span>
-                          </div>
-                          <div className="grid grid-cols-3 gap-1">
-                            {THEME_LIST.map((t) => {
-                              const active = t.id === theme.id;
-                              return (
-                                <button
-                                  key={t.id}
-                                  type="button"
-                                  onClick={() => {
-                                    void handleThemeChange(t.id);
-                                  }}
-                                  className={`flex flex-col items-center gap-1 rounded-xl border px-1.5 py-2 text-[10px] font-semibold transition ${
-                                    active
-                                      ? 'border-[#D97B66] bg-[#D97B66]/20 text-[#E88C75]'
-                                      : isRoomDark
-                                        ? 'border-white/10 bg-white/5 hover:bg-white/10'
-                                        : 'border-black/10 bg-black/[0.03] hover:bg-black/[0.06]'
-                                  }`}
-                                >
-                                  <span
-                                    className="h-3.5 w-3.5 rounded-full border border-white/60 shadow-sm"
-                                    style={{ backgroundColor: t.badgeColor }}
-                                  />
-                                  <span className="truncate">{t.name.replace('屋', '')}</span>
-                                </button>
-                              );
-                            })}
-                          </div>
-                        </div>
+                        {/* Inline Theme Switcher (Owner only) */}
+                        {canEdit && (
+                          <>
+                            <div className="mt-1 px-1.5 pb-2">
+                              <div className={`mb-1.5 flex items-center gap-1 text-[10px] font-medium ${hudSubtleText}`}>
+                                <Palette className="h-3 w-3 text-[#D97B66]" />
+                                <span>房间主题色</span>
+                              </div>
+                              <div className="grid grid-cols-3 gap-1">
+                                {THEME_LIST.map((t) => {
+                                  const active = t.id === theme.id;
+                                  return (
+                                    <button
+                                      key={t.id}
+                                      type="button"
+                                      onClick={() => {
+                                        void handleThemeChange(t.id);
+                                      }}
+                                      className={`flex flex-col items-center gap-1 rounded-xl border px-1.5 py-2 text-[10px] font-semibold transition ${
+                                        active
+                                          ? 'border-[#D97B66] bg-[#D97B66]/20 text-[#E88C75]'
+                                          : isRoomDark
+                                            ? 'border-white/10 bg-white/5 hover:bg-white/10'
+                                            : 'border-black/10 bg-black/[0.03] hover:bg-black/[0.06]'
+                                      }`}
+                                    >
+                                      <span
+                                        className="h-3.5 w-3.5 rounded-full border border-white/60 shadow-sm"
+                                        style={{ backgroundColor: t.badgeColor }}
+                                      />
+                                      <span className="truncate">{t.name.replace('屋', '')}</span>
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
 
-                        <div
-                          className={`my-1 border-t ${isRoomDark ? 'border-white/10' : 'border-black/10'}`}
-                        />
+                            <div
+                              className={`my-1 border-t ${isRoomDark ? 'border-white/10' : 'border-black/10'}`}
+                            />
+                          </>
+                        )}
 
                         <div className="space-y-0.5">
                           {canEdit && (

@@ -90,17 +90,7 @@ export const VinylPanel: React.FC<VinylPanelProps> = ({
       : '';
   const title = isCustomActive ? customSong!.name : builtin?.title || BUILTIN_TRACKS[0].title;
   const subtitle = isCustomActive
-    ? [
-        customSong!.artist || '',
-        customSong!.source === 'online' ? '30秒正版试听循环' : '',
-        customSong!.isLocal
-          ? isOwner
-            ? '仅本机播放'
-            : '访客试听 · 不改屋主房间'
-          : '屋主已存云端 · 访客可听',
-      ]
-        .filter(Boolean)
-        .join(' · ')
+    ? customSong!.artist || (customSong!.source === 'online' ? '在线歌曲' : '自选曲目')
     : builtin?.subtitle || '';
   const accent = isCustomActive ? '#D97B66' : builtin?.accent || '#E0A46C';
   const emoji = isCustomActive ? '💿' : builtin?.emoji || '🎵';
@@ -231,14 +221,16 @@ export const VinylPanel: React.FC<VinylPanelProps> = ({
 
           {/* Transport */}
           <div className="mt-3 flex items-center justify-center gap-4">
-            <button
-              onClick={onPrev}
-              className={`flex h-9 w-9 items-center justify-center rounded-full transition active:scale-95 ${rowIdle}`}
-              title="上一首"
-              aria-label="上一首"
-            >
-              <SkipBack className="h-4 w-4" />
-            </button>
+            {isOwner && (
+              <button
+                onClick={onPrev}
+                className={`flex h-9 w-9 items-center justify-center rounded-full transition active:scale-95 ${rowIdle}`}
+                title="上一首"
+                aria-label="上一首"
+              >
+                <SkipBack className="h-4 w-4" />
+              </button>
+            )}
             <button
               onClick={onTogglePlay}
               className="flex h-12 w-12 items-center justify-center rounded-full text-white shadow-[0_8px_18px_rgba(60,35,25,0.28)] transition hover:brightness-105 active:scale-95"
@@ -248,17 +240,22 @@ export const VinylPanel: React.FC<VinylPanelProps> = ({
             >
               {playing ? <Pause className="h-5 w-5" /> : <Play className="ml-0.5 h-5 w-5" />}
             </button>
-            <button
-              onClick={onNext}
-              className={`flex h-9 w-9 items-center justify-center rounded-full transition active:scale-95 ${rowIdle}`}
-              title="下一首"
-              aria-label="下一首"
-            >
-              <SkipForward className="h-4 w-4" />
-            </button>
+            {isOwner && (
+              <button
+                onClick={onNext}
+                className={`flex h-9 w-9 items-center justify-center rounded-full transition active:scale-95 ${rowIdle}`}
+                title="下一首"
+                aria-label="下一首"
+              >
+                <SkipForward className="h-4 w-4" />
+              </button>
+            )}
           </div>
 
-          {/* Source Switch Tabs */}
+          {/* Owner-only track selector, online song search & local upload */}
+          {isOwner && (
+            <>
+              {/* Source Switch Tabs */}
           <div className={`mt-3 grid grid-cols-3 gap-1 rounded-2xl p-1 ${tabBarBg}`}>
             {(
               [
@@ -631,13 +628,11 @@ export const VinylPanel: React.FC<VinylPanelProps> = ({
                 </button>
               )}
               <p className={`mt-2 px-1 text-[10px] leading-relaxed ${subInk}`}>
-                {isOwner
-                  ? customSong && customSong.source === 'upload' && !customSong.isLocal
-                    ? '这首歌已经存在云端，所有来参观的人都能听到完整版。'
-                    : '上传后存在云端，所有来参观的人都能听到完整版。'
-                  : '访客上传的歌只在当前设备播放，不会改动屋主的房间。'}
+                支持上传 mp3 / m4a / wav / ogg 完整音频（≤10MB）。
               </p>
             </div>
+          )}
+            </>
           )}
 
           {/* 旋转与律动动画 */}

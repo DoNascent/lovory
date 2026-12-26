@@ -240,13 +240,18 @@ export async function initDatabase(): Promise<Database> {
   ensureColumn(dbInstance, 'rooms', 'music_key', 'music_key TEXT');
   ensureColumn(dbInstance, 'rooms', 'music_meta_json', 'music_meta_json TEXT');
 
-  // Retire deprecated official showcase rooms (阿毛的屋 & early cartoon demo rooms); keep 《我的》 & all user rooms intact!
-  for (const retiredId of ['showcase-amao-room', 'showcase-starlight-base', 'showcase-warm-couple']) {
+  // Retire all synthetic official showcase rooms; use real user-crafted rooms (e.g. 爱物屋主5133's room-6c9c3fb2) instead!
+  for (const retiredId of [
+    'showcase-amao-room',
+    'showcase-starlight-base',
+    'showcase-warm-couple',
+    'showcase-my-room',
+  ]) {
+    dbInstance.run(`DELETE FROM room_messages WHERE room_id = ?`, [retiredId]);
     dbInstance.run(`DELETE FROM room_completions WHERE room_id = ?`, [retiredId]);
     dbInstance.run(`DELETE FROM room_items WHERE room_id = ?`, [retiredId]);
     dbInstance.run(`DELETE FROM rooms WHERE id = ? AND owner_id = 'system-showcase'`, [retiredId]);
   }
-  seedMyShowcaseRoom(dbInstance);
   seedShowcaseGuestbook(dbInstance);
 
   // Clean up legacy tutorial-style placeholder subtitle on existing default rooms
@@ -302,6 +307,14 @@ export async function initDatabase(): Promise<Database> {
     );
     CREATE INDEX IF NOT EXISTS idx_capsules_room ON room_capsules(room_id, unlock_at);
   `);
+  for (const retiredId of [
+    'showcase-amao-room',
+    'showcase-starlight-base',
+    'showcase-warm-couple',
+    'showcase-my-room',
+  ]) {
+    dbInstance.run(`DELETE FROM room_capsules WHERE room_id = ?`, [retiredId]);
+  }
   seedShowcaseTimeCapsules(dbInstance);
 
   flushToDisk();
