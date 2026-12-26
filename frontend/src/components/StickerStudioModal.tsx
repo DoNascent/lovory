@@ -649,7 +649,7 @@ export const StickerStudioModal: React.FC<StickerStudioModalProps> = ({
                 </div>
 
                 <div className="rounded-xl border border-[#EADBC8] bg-[#FAF4EB]/70 px-3 py-2 text-[11px] leading-relaxed text-[#7E6C60]">
-                  点击「放入房间」后，直接在 3D 房间里点选墙面、书桌、展架或地面即可放下它。
+                  点击「放入爱物集屋」后，按住物体上方的「按住拖动」即可自由摆放到墙面、桌面或地面。
                 </div>
 
                 {uploadError && (
@@ -666,8 +666,8 @@ export const StickerStudioModal: React.FC<StickerStudioModalProps> = ({
                 {cutoutBlocked
                   ? '自动抠图还没有成功，暂时不能放入：可点上方「重试抠图」，或关闭「本地 AI 自动抠图」改用原图贴纸。'
                   : isProcessing
-                    ? '后台正在处理照片，可先填写右侧名称和故事…'
-                    : '放入后可在 3D 房间里点击墙面、桌面或地面自由摆放'}
+                    ? '后台正在处理照片，可先填写物件信息…'
+                    : '放入后按住物体上方的「按住拖动」即可摆放到墙面、桌面或地面'}
               </span>
               <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
                 <button

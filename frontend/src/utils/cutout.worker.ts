@@ -40,8 +40,8 @@ self.onmessage = async (event: MessageEvent<CutoutRequest>) => {
           const stage = key.includes('fetch')
             ? `首次需下载 AI 模型（约 10～20 秒，之后缓存免等）· ${pct}%`
             : useGpu
-              ? `正在显卡加速智能抠图（预计 1～4 秒，可先填写右侧信息）...`
-              : `正在后台智能抠图（预计 3～8 秒，可先填写右侧信息）...`;
+              ? `正在显卡加速智能抠图（预计 1～4 秒，可先填写物件信息）...`
+              : `正在后台智能抠图（预计 3～8 秒，可先填写物件信息）...`;
           self.postMessage({ id, type: 'progress', stage, ratio: 0.14 + p * 0.68 });
         }
       },

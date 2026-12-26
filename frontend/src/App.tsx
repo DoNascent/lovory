@@ -366,6 +366,9 @@ export default function App() {
           setThemeDrawerOpen(false);
         } else if (inspectorOpen) {
           setInspectorOpen(false);
+        } else if (isEditMode && (selectedItemId || selectedFurnitureId)) {
+          setSelectedItemId(null);
+          setSelectedFurnitureId(null);
         } else if (isEditMode) {
           flushPendingSaves();
           setIsEditMode(false);
@@ -422,6 +425,8 @@ export default function App() {
     themeDrawerOpen,
     vinylPanelOpen,
     inspectorOpen,
+    selectedItemId,
+    selectedFurnitureId,
     isEditMode,
     cameraMode,
     activeRoom.id,
@@ -1191,6 +1196,7 @@ export default function App() {
       scale: 1,
     };
     commitFurnitureChange([...currentFurniture, newInst]);
+    setSelectedItemId(null);
     setSelectedFurnitureId(newInst.id);
     notify(`已添置 ${cat.emoji} ${cat.name}`);
   };
@@ -1222,6 +1228,7 @@ export default function App() {
     setActiveRoom((prev) => ({ ...prev, items: [...prev.items, item] }));
     setFinaleTriggered(false);
     setCameraMode('global');
+    setSelectedFurnitureId(null);
     setSelectedItemId(item.id);
     setEditTab('stickers');
     setIsEditMode(true);
@@ -1249,9 +1256,10 @@ export default function App() {
       });
       setActiveRoom((prev) => ({ ...prev, items: [...prev.items, created] }));
       setFinaleTriggered(false);
+      setSelectedFurnitureId(null);
       setSelectedItemId(created.id);
       void refreshCloudLists(user);
-      notify(`已将「${asset.title}」放入房间，点场景任意处即可摆放`);
+      notify(`已将「${asset.title}」放入房间，按住上方「按住拖动」即可自由移动`);
     } catch (err) {
       notify((err as Error).message || '放入失败');
     }
@@ -1322,21 +1330,8 @@ export default function App() {
   };
 
   const handleSurfacePlace = (zone: SurfaceZone, localPos: [number, number, number]) => {
-    if (!isEditMode || !canEdit) return;
-    if (editTab === 'stickers' && selectedItem) {
-      handleTransformSticker(selectedItem.id, { zone, position: localPos });
-    } else if (editTab === 'furniture' && selectedFurniture) {
-      const cat = FURNITURE_BY_ID[selectedFurniture.catalogId];
-      if (cat?.category === 'floor') {
-        handleUpdateFurniture(selectedFurniture.id, {
-          position: [
-            Math.max(-2.1, Math.min(2.1, localPos[0])),
-            0,
-            Math.max(-2.0, Math.min(2.0, localPos[2])),
-          ],
-        });
-      }
-    }
+    if (!isEditMode || !canEdit || !selectedItem) return;
+    handleTransformSticker(selectedItem.id, { zone, position: localPos });
   };
 
   const handleOpenStickerStudio = () => {
@@ -1655,11 +1650,10 @@ export default function App() {
               selectedFurnitureId={selectedFurnitureId}
               celebratingItem={celebratingItem}
               isEditMode={isEditMode && canEdit}
-              editTab={editTab}
               autoRotate={false}
               onSelectItem={(item) => {
                 if (isEditMode && canEdit) {
-                  setEditTab('stickers');
+                  setSelectedFurnitureId(null);
                   setSelectedItemId(item.id);
                 } else {
                   handleOpenMemoryCard(item);
@@ -1667,9 +1661,14 @@ export default function App() {
               }}
               onSelectFurniture={(furn) => {
                 if (isEditMode && canEdit) {
-                  setEditTab('furniture');
+                  setSelectedItemId(null);
                   setSelectedFurnitureId(furn.id);
                 }
+              }}
+              onClearSelection={() => {
+                setSelectedItemId(null);
+                setSelectedFurnitureId(null);
+                setInspectorOpen(false);
               }}
               onFurnitureInteract={handleFurnitureInteract}
               onDoorplateClick={() => {
@@ -2148,7 +2147,6 @@ export default function App() {
                       editTab={editTab}
                       onTabChange={(t) => {
                         setEditTab(t);
-                        setInspectorOpen(false);
                       }}
                       isDark={theme.isDark || timeOfDay === 'night'}
                       hudSubtleText={hudSubtleText}

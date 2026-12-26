@@ -33,13 +33,13 @@ export function computeItemWorldTransform(
   switch (zone) {
     case 'back-wall':
       return {
-        position: [THREE.MathUtils.clamp(lx, -2.05, 0.35), THREE.MathUtils.clamp(ly, 0.85, 2.75), -2.31],
+        position: [THREE.MathUtils.clamp(lx, -2.12, 2.10), THREE.MathUtils.clamp(ly, 0.45, 2.78), -2.31],
         rotation: [0, 0, rotation],
         isWall: true,
       };
     case 'left-wall':
       return {
-        position: [-2.33, THREE.MathUtils.clamp(ly, 1.35, 2.75), THREE.MathUtils.clamp(lx, -1.65, 1.65)],
+        position: [-2.33, THREE.MathUtils.clamp(ly, 0.45, 2.78), THREE.MathUtils.clamp(lx, -2.10, 2.10)],
         rotation: [0, Math.PI / 2, rotation],
         isWall: true,
       };
@@ -87,9 +87,9 @@ export function computeItemWorldTransform(
     default:
       return {
         position: [
-          THREE.MathUtils.clamp(0.35 + lx * 1.15, -0.95, 1.75),
+          THREE.MathUtils.clamp(0.35 + lx * 1.15, -2.12, 2.12),
           0.02 + 0.035 + height / 2,
-          THREE.MathUtils.clamp(0.55 + lz * 1.1, -0.45, 1.75),
+          THREE.MathUtils.clamp(0.55 + lz * 1.1, -2.12, 2.12),
         ],
         rotation: [0, -Math.PI / 8 + rotation, 0],
         isWall: false,

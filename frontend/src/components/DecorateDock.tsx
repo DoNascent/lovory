@@ -87,9 +87,8 @@ export const DecorateDock: React.FC<DecorateDockProps> = ({
   const furnCatalog = selectedFurniture ? FURNITURE_BY_ID[selectedFurniture.catalogId] : null;
   const isWallFurn = furnCatalog?.category === 'wall';
 
-  const hasSelection =
-    (editTab === 'furniture' && Boolean(selectedFurniture && furnCatalog)) ||
-    (editTab === 'stickers' && Boolean(selectedItem));
+  // Decoupled from editTab: whichever single object (furniture OR keepsake) is selected drives the Inspector
+  const hasSelection = Boolean((selectedFurniture && furnCatalog) || selectedItem);
 
   useEffect(() => {
     if (!templateMenuOpen) return;
@@ -112,7 +111,7 @@ export const DecorateDock: React.FC<DecorateDockProps> = ({
     : 'border-[#E7D8C5]/90 bg-[#FFFDF9]/90 text-[#3A2E28]';
 
   const renderInspectorBody = () => {
-    if (editTab === 'furniture' && selectedFurniture && furnCatalog) {
+    if (selectedFurniture && furnCatalog) {
       return (
         <div className="space-y-3.5">
           <div className="flex items-center justify-between gap-2">
@@ -213,8 +212,8 @@ export const DecorateDock: React.FC<DecorateDockProps> = ({
                 <span className={`text-[10px] ${hudSubtleText}`}>左右微调 (X)</span>
                 <input
                   type="range"
-                  min={-2.1}
-                  max={2.1}
+                  min={-2.12}
+                  max={2.12}
                   step={0.05}
                   value={selectedFurniture.position[0]}
                   onChange={(e) =>
@@ -255,8 +254,8 @@ export const DecorateDock: React.FC<DecorateDockProps> = ({
                 ) : (
                   <input
                     type="range"
-                    min={-2.0}
-                    max={2.0}
+                    min={-2.12}
+                    max={2.12}
                     step={0.05}
                     value={selectedFurniture.position[2]}
                     onChange={(e) =>
@@ -301,7 +300,7 @@ export const DecorateDock: React.FC<DecorateDockProps> = ({
       );
     }
 
-    if (editTab === 'stickers' && selectedItem) {
+    if (selectedItem) {
       return (
         <div className="space-y-3.5">
           <div className="flex items-center justify-between gap-2">
@@ -387,8 +386,24 @@ export const DecorateDock: React.FC<DecorateDockProps> = ({
                 <span className={`text-[10px] ${hudSubtleText}`}>左右微调</span>
                 <input
                   type="range"
-                  min={selectedItem.zone === 'back-wall' ? -2.0 : -1.2}
-                  max={selectedItem.zone === 'back-wall' ? 0.3 : 1.2}
+                  min={
+                    selectedItem.zone === 'back-wall'
+                      ? -2.12
+                      : selectedItem.zone === 'left-wall'
+                        ? -2.1
+                        : selectedItem.zone === 'floor'
+                          ? -2.15
+                          : -1.1
+                  }
+                  max={
+                    selectedItem.zone === 'back-wall'
+                      ? 2.1
+                      : selectedItem.zone === 'left-wall'
+                        ? 2.1
+                        : selectedItem.zone === 'floor'
+                          ? 1.54
+                          : 1.1
+                  }
                   step={0.04}
                   value={selectedItem.position[0]}
                   onChange={(e) =>
@@ -411,8 +426,8 @@ export const DecorateDock: React.FC<DecorateDockProps> = ({
                 {SURFACE_ZONE_META[selectedItem.zone].isWall ? (
                   <input
                     type="range"
-                    min={1.15}
-                    max={2.65}
+                    min={0.45}
+                    max={2.78}
                     step={0.04}
                     value={selectedItem.position[1]}
                     onChange={(e) =>
@@ -429,8 +444,8 @@ export const DecorateDock: React.FC<DecorateDockProps> = ({
                 ) : (
                   <input
                     type="range"
-                    min={-1.0}
-                    max={1.0}
+                    min={selectedItem.zone === 'floor' ? -2.43 : -1.0}
+                    max={selectedItem.zone === 'floor' ? 1.43 : 1.0}
                     step={0.04}
                     value={selectedItem.position[2]}
                     onChange={(e) =>

@@ -43,10 +43,10 @@ interface RoomSceneProps {
   selectedFurnitureId: string | null;
   celebratingItem?: { id: string; at: number } | null;
   isEditMode: boolean;
-  editTab: 'furniture' | 'stickers';
   autoRotate?: boolean;
   onSelectItem: (item: RoomItem) => void;
   onSelectFurniture?: (furn: FurnitureInstance) => void;
+  onClearSelection?: () => void;
   onFurnitureInteract?: (type: FurnitureInteractionType) => void;
   onDoorplateClick?: () => void;
   onSurfacePlace?: (zone: SurfaceZone, localPos: [number, number, number]) => void;
@@ -403,10 +403,9 @@ const RoomShellModel: React.FC<{
   isNight: boolean;
   cameraMode: CameraMode;
   isEditMode: boolean;
-  editTab: 'furniture' | 'stickers';
-  onSurfacePlace?: (zone: SurfaceZone, localPos: [number, number, number]) => void;
+  onClearSelection?: () => void;
   onFloorWalkTarget?: (x: number, z: number) => void;
-}> = ({ theme, isNight, cameraMode, isEditMode, editTab, onSurfacePlace, onFloorWalkTarget }) => {
+}> = ({ theme, isNight, cameraMode, isEditMode, onClearSelection, onFloorWalkTarget }) => {
   const shellUrl = useMemo(() => getModelUrl('room_shell.glb'), []);
   const { scene } = useGLTF(shellUrl);
   const cloned = useMemo(() => cloneWithIsolatedMaterials(scene), [scene]);
@@ -439,24 +438,12 @@ const RoomShellModel: React.FC<{
     if (e.delta > 5) return;
     const hitName = e.object?.name || '';
     const p = e.point;
-    const localY = p.y + 1.05;
 
-    if (isEditMode && onSurfacePlace) {
-      if (editTab === 'stickers') {
-        if (hitName.startsWith('Wall_Back')) {
-          e.stopPropagation();
-          onSurfacePlace('back-wall', [p.x, localY, 0]);
-        } else if (hitName.startsWith('Wall_Left') || hitName.startsWith('Left_Wainscot')) {
-          e.stopPropagation();
-          onSurfacePlace('left-wall', [p.z, localY, 0]);
-        } else if (hitName.startsWith('Floor_Plank')) {
-          e.stopPropagation();
-          onSurfacePlace('floor', [(p.x - 0.35) / 1.15, 0, (p.z - 0.55) / 1.1]);
-        }
-      } else if (editTab === 'furniture' && hitName.startsWith('Floor_Plank')) {
-        e.stopPropagation();
-        onSurfacePlace('floor', [p.x, 0, p.z]);
-      }
+    // Unified Edit Mode (Sims / Genshin / Figma standard):
+    // Clicking empty floor or walls deselects the active object instead of teleporting it!
+    if (isEditMode) {
+      e.stopPropagation();
+      onClearSelection?.();
       return;
     }
 
@@ -504,10 +491,8 @@ const ModularFurniturePiece: React.FC<{
   isNight?: boolean;
   isSelected: boolean;
   isEditMode: boolean;
-  editTab: 'furniture' | 'stickers';
   onSelectFurniture?: (furn: FurnitureInstance) => void;
   onFurnitureInteract?: (type: FurnitureInteractionType) => void;
-  onSurfacePlace?: (zone: SurfaceZone, localPos: [number, number, number]) => void;
   onFloorWalkTarget?: (x: number, z: number) => void;
 }> = ({
   instance,
@@ -518,10 +503,8 @@ const ModularFurniturePiece: React.FC<{
   isNight = false,
   isSelected,
   isEditMode,
-  editTab,
   onSelectFurniture,
   onFurnitureInteract,
-  onSurfacePlace,
   onFloorWalkTarget,
 }) => {
   const catalog = FURNITURE_BY_ID[instance.catalogId];
@@ -568,46 +551,11 @@ const ModularFurniturePiece: React.FC<{
   const handleClick = (e: ThreeEvent<MouseEvent>) => {
     if (e.delta > 5) return;
 
+    // Unified Edit Mode: clicking ANY furniture ALWAYS selects it, even if a keepsake was previously selected!
     if (isEditMode) {
-      if (editTab === 'furniture' && onSelectFurniture) {
+      if (onSelectFurniture) {
         e.stopPropagation();
         onSelectFurniture(instance);
-        return;
-      }
-
-      if (editTab === 'stickers' && onSurfacePlace) {
-        const p = e.point;
-        const localY = p.y + 1.05;
-        if (instance.catalogId === 'furn_desk') {
-          e.stopPropagation();
-          const dx = p.x - instance.position[0];
-          const dz = p.z - instance.position[2];
-          const cosR = Math.cos(instance.rotation);
-          const sinR = Math.sin(instance.rotation);
-          const s = instance.scale || 1;
-          const localX = (dx * cosR - dz * sinR) / s;
-          const localZ = (dx * sinR + dz * cosR) / s;
-          onSurfacePlace('desk', [localX / 0.34, 0, localZ / 0.72]);
-        } else if (instance.catalogId === 'furn_shelf') {
-          e.stopPropagation();
-          const dx = p.x - instance.position[0];
-          const dz = p.z - instance.position[2];
-          const cosR = Math.cos(instance.rotation);
-          const sinR = Math.sin(instance.rotation);
-          const s = instance.scale || 1;
-          const localZ = (dx * sinR + dz * cosR) / s;
-          onSurfacePlace('shelf', [localZ / 0.65, 0, 0]);
-        } else if (instance.catalogId === 'furn_corkboard') {
-          e.stopPropagation();
-          onSurfacePlace('back-wall', [p.x, localY, 0]);
-        } else if (instance.catalogId === 'furn_rug') {
-          e.stopPropagation();
-          onSurfacePlace('floor', [(p.x - 0.35) / 1.15, 0, (p.z - 0.55) / 1.1]);
-        } else {
-          // Clicking any other floor furniture in sticker placement mode places smoothly on the floor/surface nearby
-          e.stopPropagation();
-          onSurfacePlace('floor', [(p.x - 0.35) / 1.15, 0, (p.z - 0.55) / 1.1]);
-        }
       }
       return;
     }
@@ -651,7 +599,7 @@ const ModularFurniturePiece: React.FC<{
         const hoverIsInteractive =
           !isEditMode &&
           (instance.catalogId === 'furn_desk' ? deskHoverOnLamp : isInteractiveProp);
-        if (hoverIsInteractive || (isEditMode && editTab === 'furniture')) {
+        if (hoverIsInteractive || isEditMode) {
           e.stopPropagation();
           document.body.style.cursor = 'pointer';
         }
@@ -696,8 +644,8 @@ const ModularFurniturePiece: React.FC<{
         />
       )}
 
-      {/* Soft selection halo in Furniture Edit Mode */}
-      {isSelected && isEditMode && editTab === 'furniture' && (
+      {/* Soft selection halo in Edit Mode */}
+      {isSelected && isEditMode && (
         <mesh
           position={[0, catalog?.category === 'wall' ? 0 : 0.04, 0]}
           rotation={catalog?.category === 'wall' ? [0, 0, 0] : [-Math.PI / 2, 0, 0]}
@@ -1268,17 +1216,23 @@ const DragRaycastController: React.FC<{
           }
         } else if (raycaster.ray.intersectPlane(FLOOR_DRAG_PLANE, hitPoint)) {
           onDragFurnRef.current(furn.id, [
-            THREE.MathUtils.clamp(hitPoint.x, -2.1, 2.1),
+            THREE.MathUtils.clamp(hitPoint.x, -2.12, 2.12),
             0,
-            THREE.MathUtils.clamp(hitPoint.z, -2.0, 2.0),
+            THREE.MathUtils.clamp(hitPoint.z, -2.12, 2.12),
           ]);
         }
         return;
       }
 
-      // Sticker dragging: raycast directly against room walls, floor, desk, shelf, corkboard, rug
+      // Sticker dragging: raycast smoothly across room floor (wall-to-wall, zero air wall!), desk, shelf & upper walls
       if (dragTarget.kind === 'sticker' && interactiveGroupRef.current && onSurfaceRef.current) {
         const hits = raycaster.intersectObjects(interactiveGroupRef.current.children, true);
+        const toFloorLocal = (wx: number, wz: number): [number, number, number] => [
+          (THREE.MathUtils.clamp(wx, -2.12, 2.12) - 0.35) / 1.15,
+          0,
+          (THREE.MathUtils.clamp(wz, -2.12, 2.12) - 0.55) / 1.1,
+        ];
+
         for (const h of hits) {
           if (!h.object.visible) continue;
           const p = h.point;
@@ -1325,18 +1279,37 @@ const DragRaycastController: React.FC<{
               return;
             }
           }
-          if (hitCatalogId === 'furn_corkboard' || hitName.startsWith('Wall_Back')) {
-            onSurfaceRef.current('back-wall', [p.x, localY, 0]);
+          if (
+            hitCatalogId === 'furn_corkboard' ||
+            hitName.startsWith('Wall_Back') ||
+            hitName.startsWith('Back_Wainscot')
+          ) {
+            // Only snap vertically onto the back wall when clearly dragged up onto the wall (or corkboard);
+            // dragging low near the baseboard slides smoothly along the floor edge instead of jumping!
+            if (hitCatalogId === 'furn_corkboard' || localY >= 0.85) {
+              onSurfaceRef.current('back-wall', [p.x, localY, 0]);
+            } else {
+              onSurfaceRef.current('floor', toFloorLocal(p.x, -2.08));
+            }
             return;
           }
           if (hitName.startsWith('Wall_Left') || hitName.startsWith('Left_Wainscot')) {
-            onSurfaceRef.current('left-wall', [p.z, localY, 0]);
+            if (localY >= 0.85) {
+              onSurfaceRef.current('left-wall', [p.z, localY, 0]);
+            } else {
+              onSurfaceRef.current('floor', toFloorLocal(-2.08, p.z));
+            }
             return;
           }
           if (hitCatalogId === 'furn_rug' || hitName.startsWith('Floor_Plank') || hitCatalogId) {
-            onSurfaceRef.current('floor', [(p.x - 0.35) / 1.15, 0, (p.z - 0.55) / 1.1]);
+            onSurfaceRef.current('floor', toFloorLocal(p.x, p.z));
             return;
           }
+        }
+
+        // Seamless floor-plane fallback when pointer sweeps slightly past the front-right diorama edges
+        if (raycaster.ray.intersectPlane(FLOOR_DRAG_PLANE, hitPoint)) {
+          onSurfaceRef.current('floor', toFloorLocal(hitPoint.x, hitPoint.z));
         }
       }
     };
@@ -1413,10 +1386,10 @@ export const RoomScene: React.FC<RoomSceneProps> = ({
   selectedFurnitureId,
   celebratingItem = null,
   isEditMode,
-  editTab,
   autoRotate = false,
   onSelectItem,
   onSelectFurniture,
+  onClearSelection,
   onFurnitureInteract,
   onDoorplateClick,
   onSurfacePlace,
@@ -1437,11 +1410,12 @@ export const RoomScene: React.FC<RoomSceneProps> = ({
 
   useEffect(() => {
     if (!isEditMode) setDragTarget(null);
-  }, [isEditMode, editTab, room.id]);
+  }, [isEditMode, room.id]);
 
+  // Unified selection handle: decoupled from editTab so whichever single object is selected gets [按住拖动] + [设置]
   const activeDragHandle = useMemo(() => {
     if (!isEditMode || cameraMode !== 'global') return null;
-    if (editTab === 'furniture' && selectedFurnitureId) {
+    if (selectedFurnitureId) {
       const furn = furnitureList.find((f) => f.id === selectedFurnitureId);
       if (!furn) return null;
       const offsetY = getFurnitureHandleOffsetY(furn.catalogId) * (furn.scale || 1);
@@ -1450,7 +1424,7 @@ export const RoomScene: React.FC<RoomSceneProps> = ({
         position: [furn.position[0], furn.position[1] + offsetY, furn.position[2]] as [number, number, number],
       };
     }
-    if (editTab === 'stickers' && selectedItemId) {
+    if (selectedItemId) {
       const item = room.items.find((it) => it.id === selectedItemId);
       if (!item) return null;
       const baseHeight = item.zone === 'shelf' ? 0.68 : item.zone === 'floor' ? 1.05 : 0.86;
@@ -1464,7 +1438,7 @@ export const RoomScene: React.FC<RoomSceneProps> = ({
       };
     }
     return null;
-  }, [isEditMode, cameraMode, editTab, selectedFurnitureId, selectedItemId, furnitureList, room.items]);
+  }, [isEditMode, cameraMode, selectedFurnitureId, selectedItemId, furnitureList, room.items]);
 
   const handleEndDrag = useCallback(() => {
     setDragTarget(null);
@@ -1554,6 +1528,9 @@ export const RoomScene: React.FC<RoomSceneProps> = ({
         id="lovory-room-canvas"
         shadows
         dpr={isMobile ? [1, 1.5] : [1, 2]}
+        onPointerMissed={() => {
+          if (isEditMode && !dragTarget) onClearSelection?.();
+        }}
         camera={{
           position: isPortrait ? [8.4, 6.4, 8.9] : [5.7, 4.6, 6.1],
           fov: isPortrait ? 42 : 35,
@@ -1588,8 +1565,7 @@ export const RoomScene: React.FC<RoomSceneProps> = ({
                 isNight={isNight}
                 cameraMode={cameraMode}
                 isEditMode={isEditMode}
-                editTab={editTab}
-                onSurfacePlace={onSurfacePlace}
+                onClearSelection={onClearSelection}
                 onFloorWalkTarget={handleFloorWalkTarget}
               />
 
@@ -1604,10 +1580,8 @@ export const RoomScene: React.FC<RoomSceneProps> = ({
                   isNight={isNight}
                   isSelected={furn.id === selectedFurnitureId}
                   isEditMode={isEditMode}
-                  editTab={editTab}
                   onSelectFurniture={onSelectFurniture}
                   onFurnitureInteract={onFurnitureInteract}
-                  onSurfacePlace={onSurfacePlace}
                   onFloorWalkTarget={handleFloorWalkTarget}
                 />
               ))}
@@ -1655,7 +1629,7 @@ export const RoomScene: React.FC<RoomSceneProps> = ({
                 key={item.id}
                 item={item}
                 furniture={furnitureList}
-                isSelected={item.id === selectedItemId && editTab === 'stickers'}
+                isSelected={item.id === selectedItemId}
                 isEditMode={isEditMode}
                 celebrateAt={celebratingItem?.id === item.id ? celebratingItem.at : 0}
                 onSelect={onSelectItem}

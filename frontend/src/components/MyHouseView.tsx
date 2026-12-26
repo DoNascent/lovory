@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import {
   ArrowRight,
@@ -73,6 +73,19 @@ export const MyHouseView: React.FC<MyHouseViewProps> = ({
   const [isPublic, setIsPublic] = useState(true);
   const [formError, setFormError] = useState('');
   const [failedCovers, setFailedCovers] = useState<Record<string, string>>({});
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const createFormRef = useRef<HTMLFormElement | null>(null);
+
+  useEffect(() => {
+    if (!creating) return;
+    const raf = window.requestAnimationFrame(() => {
+      if (scrollContainerRef.current) {
+        scrollContainerRef.current.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+      createFormRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [creating]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -131,6 +144,7 @@ export const MyHouseView: React.FC<MyHouseViewProps> = ({
 
   return (
     <motion.div
+      ref={scrollContainerRef}
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
@@ -190,6 +204,7 @@ export const MyHouseView: React.FC<MyHouseViewProps> = ({
             {/* Inline Create New Room Panel */}
             {creating && (
               <motion.form
+                ref={createFormRef}
                 onSubmit={handleCreate}
                 initial={{ opacity: 0, y: -10 }}
                 animate={{ opacity: 1, y: 0 }}
