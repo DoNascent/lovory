@@ -32,11 +32,28 @@ interface LobbyViewProps {
   onOpenAuth: () => void;
 }
 
+const PREVIEW_TILE_POSES: Record<number, { r: number; y: number }[]> = {
+  1: [{ r: -3, y: 0 }],
+  2: [
+    { r: -6, y: 4 },
+    { r: 5, y: -2 },
+  ],
+  3: [
+    { r: -8, y: 6 },
+    { r: -1, y: -5 },
+    { r: 8, y: 6 },
+  ],
+};
+
 const RoomPreviewMedia: React.FC<{ room: RoomSummary }> = ({ room }) => {
   const [imgFailed, setImgFailed] = useState(false);
+  const [failedPreviews, setFailedPreviews] = useState<Record<string, boolean>>({});
   const theme = ROOM_THEMES[room.themeId] || ROOM_THEMES['cream-wood'];
   const targetMeta = LOVE_TARGET_META[room.loveTarget] || LOVE_TARGET_META.partner;
   const showRealCover = Boolean(room.coverUrl && !imgFailed);
+  const previews = (room.previewItems || []).filter((src) => !failedPreviews[src]).slice(0, 3);
+  const hasPreviews = !showRealCover && previews.length > 0;
+  const poses = PREVIEW_TILE_POSES[previews.length] || PREVIEW_TILE_POSES[3];
 
   return (
     <div className="relative aspect-[16/10] w-full overflow-hidden bg-[#ECE1D2]">
@@ -48,6 +65,40 @@ const RoomPreviewMedia: React.FC<{ room: RoomSummary }> = ({ room }) => {
           onError={() => setImgFailed(true)}
           className="h-full w-full object-cover transition duration-500 group-hover:scale-[1.04]"
         />
+      ) : hasPreviews ? (
+        <div
+          className="relative flex h-full w-full flex-col items-center justify-center gap-2.5 p-4"
+          style={{ background: theme.bgGradient }}
+        >
+          <div className="flex items-center justify-center">
+            {previews.map((src, i) => (
+              <div
+                key={`${src}-${i}`}
+                className="relative flex h-[88px] w-[88px] shrink-0 items-center justify-center overflow-hidden rounded-2xl border border-white/90 bg-white p-2 shadow-[0_10px_22px_rgba(60,40,25,0.22)] sm:h-[102px] sm:w-[102px]"
+                style={{
+                  marginLeft: i === 0 ? 0 : -14,
+                  transform: `rotate(${poses[i]?.r ?? 0}deg) translateY(${poses[i]?.y ?? 0}px)`,
+                  zIndex: previews.length === 3 ? [1, 3, 2][i] : i + 1,
+                }}
+              >
+                <img
+                  src={src}
+                  alt=""
+                  loading="lazy"
+                  onError={() => setFailedPreviews((prev) => ({ ...prev, [src]: true }))}
+                  className="h-full w-full object-contain"
+                />
+              </div>
+            ))}
+          </div>
+          <span
+            className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold backdrop-blur-md ${
+              theme.isDark ? 'bg-white/15 text-[#F8EFE6]' : 'bg-white/80 text-[#5A4A40]'
+            }`}
+          >
+            {theme.name} · 3D 微缩小屋
+          </span>
+        </div>
       ) : (
         <div
           className="relative flex h-full w-full flex-col items-center justify-center gap-2 p-4"

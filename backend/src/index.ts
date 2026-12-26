@@ -233,10 +233,49 @@ async function signCoverUrlIfPresent(coverKey: string | null | undefined): Promi
   // Bundled static covers (shipped inside frontend/public, e.g. official showcase rooms) need no OSS signing.
   if (coverKey.startsWith('public:')) return '/' + coverKey.slice('public:'.length).replace(/^\/+/, '');
   if (!isValidObjectKey(coverKey)) return undefined;
+  // Official showcase covers are also bundled under frontend/public/assets/covers.
+  // Prefer the bundled copy when it exists so covers never depend on OSS signing (local dev, expiry, outages).
+  if (coverKey.startsWith('assets/covers/')) {
+    try {
+      if (fs.existsSync(path.join(config.staticDir, coverKey))) return '/' + coverKey;
+    } catch {
+      // fall through to OSS signing
+    }
+  }
   try {
     return await signGetUrl(coverKey, 86400);
   } catch {
     return undefined;
+  }
+}
+
+/**
+ * For rooms without a cover image, return a few signed item images so the lobby card can
+ * show a real preview of what is inside instead of a blank placeholder.
+ */
+async function signRoomPreviewItems(roomId: string, limit = 3): Promise<string[]> {
+  try {
+    const rows = queryAll<{ image_key: string }>(
+      'SELECT image_key FROM room_items WHERE room_id = ? ORDER BY created_at ASC LIMIT ?',
+      [roomId, limit],
+    );
+    const urls: string[] = [];
+    for (const row of rows) {
+      const key = row.image_key;
+      if (!key) continue;
+      if (isValidObjectKey(key)) {
+        try {
+          urls.push(await signGetUrl(key, 86400));
+        } catch {
+          // skip unsignable image
+        }
+      } else if (key.startsWith('/') || key.startsWith('http')) {
+        urls.push(key);
+      }
+    }
+    return urls;
+  } catch {
+    return [];
   }
 }
 
@@ -776,23 +815,27 @@ async function bootstrap() {
     );
 
     const rooms = await Promise.all(
-      rows.map(async (r) => ({
-        id: r.id,
-        ownerId: r.owner_id,
-        ownerNickname: r.owner_nickname || '屋主',
-        isOwner: req.user ? r.owner_id === req.user.id : false,
-        name: r.name,
-        subtitle: r.subtitle,
-        loveTarget: r.love_target,
-        themeId: r.theme_id,
-        isPublic: true,
-        likesCount: Number(r.likes_count || 0),
-        doorplateStyle: sanitizeDoorplate(r.doorplate_style, 'wood'),
-        closingNote: r.closing_note || '',
-        coverUrl: await signCoverUrlIfPresent(r.cover_key),
-        itemCount: Number(r.item_count || 0),
-        createdAt: r.created_at,
-      })),
+      rows.map(async (r) => {
+        const coverUrl = await signCoverUrlIfPresent(r.cover_key);
+        return {
+          id: r.id,
+          ownerId: r.owner_id,
+          ownerNickname: r.owner_nickname || '屋主',
+          isOwner: req.user ? r.owner_id === req.user.id : false,
+          name: r.name,
+          subtitle: r.subtitle,
+          loveTarget: r.love_target,
+          themeId: r.theme_id,
+          isPublic: true,
+          likesCount: Number(r.likes_count || 0),
+          doorplateStyle: sanitizeDoorplate(r.doorplate_style, 'wood'),
+          closingNote: r.closing_note || '',
+          coverUrl,
+          ...(coverUrl ? {} : { previewItems: await signRoomPreviewItems(r.id) }),
+          itemCount: Number(r.item_count || 0),
+          createdAt: r.created_at,
+        };
+      }),
     );
 
     res.json({ rooms });

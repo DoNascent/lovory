@@ -81,6 +81,8 @@ export interface RoomSummary {
   doorplateStyle?: DoorplateStyle;
   closingNote?: string;
   coverUrl?: string;
+  /** Only present in the public lobby feed when a room has no cover yet: a few item images to preview. */
+  previewItems?: string[];
   itemCount: number;
   createdAt: number;
 }
