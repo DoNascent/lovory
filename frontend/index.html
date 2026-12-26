@@ -39,8 +39,136 @@
       content="把关于「我爱你」的每一件小物，珍藏进这栋 3D 小屋。"
     />
     <meta name="twitter:image" content="https://aw.rcc320.com/og-cover.png" />
+    <style>
+      #lovory-boot-splash {
+        position: fixed;
+        inset: 0;
+        z-index: 9999;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        background:
+          radial-gradient(circle at 52% 42%, rgba(255, 222, 166, 0.34) 0%, rgba(255, 222, 166, 0) 48%),
+          linear-gradient(180deg, #2D3866 0%, #6D5372 36%, #BC7471 68%, #E9AE88 100%);
+        color: #FFF9F2;
+        font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+        transition: opacity 0.55s cubic-bezier(0.22, 1, 0.36, 1), transform 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+      }
+      #lovory-boot-splash.is-leaving {
+        opacity: 0;
+        transform: scale(1.025);
+        pointer-events: none;
+      }
+      .lovory-boot-orb {
+        position: relative;
+        width: 68px;
+        height: 68px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        border-radius: 22px;
+        background: rgba(255, 250, 242, 0.14);
+        border: 1px solid rgba(255, 245, 232, 0.32);
+        box-shadow: 0 12px 36px rgba(42, 24, 34, 0.22), 0 0 28px rgba(255, 206, 146, 0.25);
+        backdrop-filter: blur(12px);
+        animation: lovoryBootFloat 2.4s ease-in-out infinite;
+      }
+      .lovory-boot-ring {
+        position: absolute;
+        inset: -8px;
+        border-radius: 28px;
+        border: 1px solid rgba(255, 232, 198, 0.28);
+        animation: lovoryBootPulse 2.2s ease-out infinite;
+      }
+      .lovory-boot-kicker {
+        margin-top: 20px;
+        font-size: 10px;
+        font-weight: 600;
+        letter-spacing: 0.34em;
+        color: rgba(255, 245, 234, 0.8);
+      }
+      .lovory-boot-title {
+        margin-top: 6px;
+        font-size: 24px;
+        font-weight: 700;
+        letter-spacing: 0.14em;
+        text-shadow: 0 4px 18px rgba(34, 18, 28, 0.28);
+      }
+      .lovory-boot-bar {
+        margin-top: 22px;
+        width: 148px;
+        height: 3px;
+        border-radius: 999px;
+        background: rgba(255, 248, 240, 0.22);
+        overflow: hidden;
+      }
+      .lovory-boot-bar > i {
+        display: block;
+        height: 100%;
+        width: 48%;
+        border-radius: 999px;
+        background: linear-gradient(90deg, rgba(255, 224, 178, 0.3), #FFF4DE, rgba(255, 224, 178, 0.3));
+        animation: lovoryBootSlide 1.35s ease-in-out infinite;
+      }
+      .lovory-boot-tip {
+        margin-top: 12px;
+        font-size: 12px;
+        color: rgba(255, 246, 236, 0.82);
+        letter-spacing: 0.06em;
+      }
+      @keyframes lovoryBootFloat {
+        0%, 100% { transform: translateY(0); }
+        50% { transform: translateY(-5px); }
+      }
+      @keyframes lovoryBootPulse {
+        0% { opacity: 0.7; transform: scale(0.96); }
+        70% { opacity: 0; transform: scale(1.14); }
+        100% { opacity: 0; transform: scale(1.14); }
+      }
+      @keyframes lovoryBootSlide {
+        0% { transform: translateX(-110%); }
+        100% { transform: translateX(240%); }
+      }
+    </style>
   </head>
-  <body class="bg-[#F6EFE6] text-[#3A2E28] antialiased selection:bg-[#E89B93]/30">
+  <body class="bg-[#3E4D85] text-[#3A2E28] antialiased selection:bg-[#E89B93]/30">
+    <div id="lovory-boot-splash" aria-live="polite">
+      <div class="lovory-boot-orb">
+        <span class="lovory-boot-ring"></span>
+        <svg width="34" height="34" viewBox="0 0 36 36" fill="none" aria-hidden="true">
+          <path d="M6 17.5L18 7.5L30 17.5" stroke="#FFF6E8" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
+          <path d="M10 15.5V27.5C10 28.33 10.67 29 11.5 29H24.5C25.33 29 26 28.33 26 27.5V15.5" stroke="#FFF6E8" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
+          <rect x="15.2" y="19.2" width="5.6" height="5.6" rx="1.4" fill="#FFD38A" />
+        </svg>
+      </div>
+      <div class="lovory-boot-kicker">LOVORY</div>
+      <div class="lovory-boot-title">爱物集屋</div>
+      <div class="lovory-boot-bar"><i></i></div>
+      <div class="lovory-boot-tip" id="lovory-boot-tip">正在点亮草原与小屋…</div>
+    </div>
+    <script>
+      (function () {
+        var hidden = false;
+        if (window.location.search.indexOf('room=') !== -1) {
+          var tip = document.getElementById('lovory-boot-tip');
+          if (tip) tip.textContent = '正在为你推开小屋的门…';
+        }
+        window.__LOVORY_HIDE_BOOT__ = function () {
+          if (hidden) return;
+          hidden = true;
+          var el = document.getElementById('lovory-boot-splash');
+          if (!el) return;
+          el.classList.add('is-leaving');
+          window.setTimeout(function () {
+            if (el.parentNode) el.parentNode.removeChild(el);
+          }, 620);
+        };
+        window.setTimeout(function () {
+          window.__LOVORY_HIDE_BOOT__();
+        }, 5200);
+      })();
+    </script>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

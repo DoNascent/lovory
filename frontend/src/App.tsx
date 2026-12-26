@@ -493,6 +493,10 @@ export default function App() {
       setVinylPlaying(false);
       setVinylPanelOpen(false);
     }
+    // Direct share link (?room=...) skips MeadowHomeScene, so dismiss the HTML boot splash immediately
+    if (view === 'room') {
+      (window as unknown as { __LOVORY_HIDE_BOOT__?: () => void }).__LOVORY_HIDE_BOOT__?.();
+    }
   }, [view]);
 
   const notify = (msg: string) => {

@@ -1,4 +1,4 @@
-import React, { Suspense, useCallback, useEffect, useMemo, useRef } from 'react';
+import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Canvas, useFrame } from '@react-three/fiber';
 import { OrbitControls, useGLTF, useProgress } from '@react-three/drei';
 import { Bloom, EffectComposer, ToneMapping, Vignette } from '@react-three/postprocessing';
@@ -550,7 +550,7 @@ const VelvetGrassSea: React.FC<{ mood: MeadowMood; sunDir: THREE.Vector3; isMobi
     const segs = 4;
     const positions: number[] = [];
     const indices: number[] = [];
-    const baseHalfW = isMobile ? 0.082 : 0.064;
+    const baseHalfW = isMobile ? 0.084 : 0.070;
 
     for (let i = 0; i <= segs; i++) {
       const t = i / segs;
@@ -573,7 +573,7 @@ const VelvetGrassSea: React.FC<{ mood: MeadowMood; sunDir: THREE.Vector3; isMobi
     instGeo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
     instGeo.setIndex(indices);
 
-    const TARGET = isMobile ? 13500 : 30000;
+    const TARGET = isMobile ? 11500 : 22000;
     const offsets = new Float32Array(TARGET * 3);
     const scales = new Float32Array(TARGET * 2);
     const rotations = new Float32Array(TARGET);
@@ -1296,9 +1296,16 @@ const ChimneySmoke: React.FC = () => {
 // ==============================================================================
 // 8. HERO BLENDER COTTAGE (Zero Door/Window Z-Fighting!)
 // ==============================================================================
-const HeroCottageModel: React.FC<{ mood: MeadowMood }> = ({ mood }) => {
+const HeroCottageModel: React.FC<{ mood: MeadowMood; onReady?: () => void }> = ({
+  mood,
+  onReady,
+}) => {
   const url = useMemo(() => getModelUrl('lovory_cottage.glb'), []);
   const { scene } = useGLTF(url);
+
+  useEffect(() => {
+    onReady?.();
+  }, [onReady]);
 
   const cloned = useMemo(() => {
     const c = scene.clone(true);
@@ -1432,12 +1439,48 @@ const HeroCottageModel: React.FC<{ mood: MeadowMood }> = ({ mood }) => {
 };
 
 /**
- * Non-blocking subtle status pill: never covers the procedural anime sky & grass meadow,
- * so first paint appears immediately while the compressed 68KB cottage streams in!
+ * Fires after WebGL has compiled shaders and actually painted real frames to the screen,
+ * so the boot splash glides away directly into the living 3D meadow with zero flat-color flash.
  */
-const MeadowLoadingPill: React.FC = () => {
+const SceneReadyBeacon: React.FC<{ cottageReady: boolean; onReady: () => void }> = ({
+  cottageReady,
+  onReady,
+}) => {
+  const firedRef = useRef(false);
+  const framesAfterCottageRef = useRef(0);
+  const totalFramesRef = useRef(0);
+  const mountTimeRef = useRef(typeof performance !== 'undefined' ? performance.now() : 0);
+
+  useFrame(() => {
+    if (firedRef.current) return;
+    totalFramesRef.current += 1;
+    if (cottageReady) {
+      framesAfterCottageRef.current += 1;
+      if (framesAfterCottageRef.current >= 2) {
+        firedRef.current = true;
+        onReady();
+      }
+    } else if (
+      totalFramesRef.current >= 3 &&
+      typeof performance !== 'undefined' &&
+      performance.now() - mountTimeRef.current > 2100
+    ) {
+      // Slow network fallback: reveal the rendered swaying grassland while cottage finishes streaming
+      firedRef.current = true;
+      onReady();
+    }
+  });
+
+  return null;
+};
+
+/**
+ * Non-blocking subtle status pill: only shown if the cottage GLB is still streaming
+ * after the boot curtain has already lifted on very slow connections.
+ */
+const MeadowLoadingPill: React.FC<{ splashVisible: boolean }> = ({ splashVisible }) => {
   const { active, progress } = useProgress();
-  if (!active || progress >= 100) return null;
+  if (splashVisible || !active || progress >= 100) return null;
 
   return (
     <div className="pointer-events-none fixed inset-x-0 top-5 z-20 flex justify-center">
@@ -1458,6 +1501,17 @@ export const MeadowHomeScene: React.FC<MeadowHomeSceneProps> = ({ mood }) => {
       window.innerWidth < 768,
     [],
   );
+  const [cottageReady, setCottageReady] = useState(false);
+  const [splashVisible, setSplashVisible] = useState(true);
+
+  const handleCottageReady = useCallback(() => {
+    setCottageReady(true);
+  }, []);
+
+  const handleSceneReady = useCallback(() => {
+    setSplashVisible(false);
+    (window as unknown as { __LOVORY_HIDE_BOOT__?: () => void }).__LOVORY_HIDE_BOOT__?.();
+  }, []);
 
   const sunDir = useMemo(() => {
     if (mood === 'night') return new THREE.Vector3(-0.38, 0.42, -0.82).normalize();
@@ -1466,19 +1520,24 @@ export const MeadowHomeScene: React.FC<MeadowHomeSceneProps> = ({ mood }) => {
   }, [mood]);
 
   const fogColor = mood === 'night' ? '#2B4268' : mood === 'golden' ? '#FFDAB0' : '#DDF3FF';
-  const shadowSize = isMobile ? 1024 : 2048;
+  const shadowSize = isMobile ? 1024 : 1536;
+  const fallbackBg =
+    mood === 'night'
+      ? 'linear-gradient(180deg, #0B122B 0%, #182852 55%, #314B75 100%)'
+      : mood === 'golden'
+        ? 'linear-gradient(180deg, #2D3866 0%, #6D5372 36%, #BC7471 68%, #E9AE88 100%)'
+        : 'linear-gradient(180deg, #2B7BE4 0%, #7CC8FA 58%, #E3F6FF 100%)';
 
   return (
     <div
-      className={`relative h-full w-full select-none ${
-        mood === 'night' ? 'bg-[#182852]' : mood === 'golden' ? 'bg-[#D9877C]' : 'bg-[#5EB4F5]'
-      }`}
+      className="relative h-full w-full select-none"
+      style={{ background: fallbackBg }}
     >
-      <MeadowLoadingPill />
+      <MeadowLoadingPill splashVisible={splashVisible} />
 
       <Canvas
         shadows
-        dpr={isMobile ? [1, 1.5] : [1, 2]}
+        dpr={isMobile ? [1, 1.5] : [1, 1.75]}
         camera={{
           position: isPortrait ? [9.2, 4.4, 15.0] : [7.6, 3.8, 12.2],
           fov: isPortrait ? 44 : 39,
@@ -1493,6 +1552,7 @@ export const MeadowHomeScene: React.FC<MeadowHomeSceneProps> = ({ mood }) => {
         }}
       >
         <fog attach="fog" args={[fogColor, 32, 92]} />
+        <SceneReadyBeacon cottageReady={cottageReady} onReady={handleSceneReady} />
 
         <AnimeSkyDome mood={mood} sunDir={sunDir} />
 
@@ -1544,10 +1604,10 @@ export const MeadowHomeScene: React.FC<MeadowHomeSceneProps> = ({ mood }) => {
         <ChimneySmoke />
 
         <Suspense fallback={null}>
-          <HeroCottageModel mood={mood} />
+          <HeroCottageModel mood={mood} onReady={handleCottageReady} />
         </Suspense>
 
-        <EffectComposer multisampling={isMobile ? 0 : 4}>
+        <EffectComposer multisampling={isMobile ? 0 : 2}>
           <Bloom
             mipmapBlur
             luminanceThreshold={mood === 'night' ? 0.85 : 0.96}
