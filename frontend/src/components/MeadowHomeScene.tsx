@@ -1398,7 +1398,11 @@ export const MeadowHomeScene: React.FC<MeadowHomeSceneProps> = ({ mood }) => {
   const shadowSize = isMobile ? 1024 : 2048;
 
   return (
-    <div className="relative h-full w-full select-none bg-[#5EB4F5]">
+    <div
+      className={`relative h-full w-full select-none ${
+        mood === 'night' ? 'bg-[#182852]' : mood === 'golden' ? 'bg-[#D9877C]' : 'bg-[#5EB4F5]'
+      }`}
+    >
       <MeadowLoadingPill />
 
       <Canvas

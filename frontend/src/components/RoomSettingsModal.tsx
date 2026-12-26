@@ -113,14 +113,19 @@ export const RoomSettingsModal: React.FC<RoomSettingsModalProps> = ({
                 <SlidersHorizontal className="h-5 w-5" />
               </span>
               <div>
-                <h2 className="font-serif text-lg font-bold text-[#3A2E28]">房间设置与门牌</h2>
-                <p className="text-[11px] text-[#8C7A6E]">定制挂墙门牌、寄语、看完后的信笺落款与权限</p>
+                <h2 className="font-serif text-lg font-bold text-[#3A2E28]">房间设置</h2>
+                <p className="text-[11px] text-[#8C7A6E]">修改门牌名、简介、分类、落款和公开状态</p>
               </div>
             </div>
 
             <form onSubmit={handleSubmit} className="space-y-3.5">
               <div>
-                <label className="mb-1 block text-xs font-medium text-[#6C584C]">房间门牌名</label>
+                <label className="mb-1 flex items-center gap-1.5 text-xs font-medium text-[#6C584C]">
+                  <span>房间门牌名</span>
+                  <span className="rounded bg-rose-50 px-1.5 py-0.5 text-[10px] font-semibold text-rose-600">
+                    必填
+                  </span>
+                </label>
                 <input
                   value={name}
                   maxLength={32}
@@ -131,8 +136,11 @@ export const RoomSettingsModal: React.FC<RoomSettingsModalProps> = ({
               </div>
 
               <div>
-                <label className="mb-1.5 block text-xs font-medium text-[#6C584C]">
-                  3D 挂墙门牌材质
+                <label className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-[#6C584C]">
+                  <span>3D 挂墙门牌材质</span>
+                  <span className="rounded bg-stone-100 px-1.5 py-0.5 text-[10px] font-medium text-stone-500">
+                    选填
+                  </span>
                 </label>
                 <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-6">
                   {DOORPLATE_STYLES.map((dp) => {
@@ -160,32 +168,45 @@ export const RoomSettingsModal: React.FC<RoomSettingsModalProps> = ({
               </div>
 
               <div>
-                <label className="mb-1 block text-xs font-medium text-[#6C584C]">一句话简介</label>
+                <label className="mb-1 flex items-center gap-1.5 text-xs font-medium text-[#6C584C]">
+                  <span>一句话简介</span>
+                  <span className="rounded bg-stone-100 px-1.5 py-0.5 text-[10px] font-medium text-stone-500">
+                    选填
+                  </span>
+                </label>
                 <input
                   value={subtitle}
                   maxLength={80}
                   onChange={(e) => setSubtitle(e.target.value)}
-                  placeholder="推开门，看见关于「我爱你」的珍藏…"
+                  placeholder="简单介绍一下这间房里放了什么（可留空）"
                   className="w-full rounded-xl border border-[#E2CEB3] bg-white px-3.5 py-2 text-sm text-[#3A2E28] outline-none focus:border-[#D97B66]"
                 />
               </div>
 
               <div>
-                <label className="mb-1 block text-xs font-medium text-[#6C584C]">
-                  全屋看完后的信笺落款（可选）
+                <label className="mb-1 flex items-center gap-1.5 text-xs font-medium text-[#6C584C]">
+                  <span>全屋看完后的信笺落款</span>
+                  <span className="rounded bg-stone-100 px-1.5 py-0.5 text-[10px] font-medium text-stone-500">
+                    选填
+                  </span>
                 </label>
                 <textarea
                   rows={2}
                   value={closingNote}
                   maxLength={160}
                   onChange={(e) => setClosingNote(e.target.value)}
-                  placeholder="当访客点亮屋里每一件爱物后，浮现这句温暖落款…（留空将使用默认温柔落款）"
+                  placeholder="访客看完屋里全部物件后显示的留言（留空则使用默认文案）"
                   className="w-full resize-none rounded-xl border border-[#E2CEB3] bg-white px-3.5 py-2 text-xs leading-relaxed text-[#3A2E28] outline-none focus:border-[#D97B66]"
                 />
               </div>
 
               <div>
-                <label className="mb-1.5 block text-xs font-medium text-[#6C584C]">这间房献给谁？</label>
+                <label className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-[#6C584C]">
+                  <span>房间分类</span>
+                  <span className="rounded bg-rose-50 px-1.5 py-0.5 text-[10px] font-semibold text-rose-600">
+                    必填
+                  </span>
+                </label>
                 <div className="flex flex-wrap gap-1.5">
                   {(Object.keys(LOVE_TARGET_META) as LoveTarget[]).map((t) => (
                     <button
@@ -219,8 +240,8 @@ export const RoomSettingsModal: React.FC<RoomSettingsModalProps> = ({
                       </div>
                       <div className="text-[11px] text-[#8C7A6E]">
                         {isPublic
-                          ? '朋友和访客可以通过链接参观并送心'
-                          : '隐藏在个人房子里，随时可重新公开'}
+                          ? '别人可以通过「世界」或链接参观并点赞'
+                          : '仅在「我的房子」里可见，随时可重新公开'}
                       </div>
                     </div>
                   </div>

@@ -4,7 +4,15 @@ export type DoorplateStyle = 'wood' | 'brass' | 'enamel' | 'slate' | 'blue' | 't
 
 export type CameraMode = 'global' | 'first-person';
 
-export type LoveTarget = 'partner' | 'self' | 'family' | 'pet' | 'idol' | 'friend';
+export type LoveTarget =
+  | 'partner'
+  | 'self'
+  | 'family'
+  | 'pet'
+  | 'idol'
+  | 'character'
+  | 'friend'
+  | 'other';
 
 export type StickerStyle = 'diecut' | 'acrylic' | 'polaroid';
 
@@ -133,34 +141,44 @@ export const LOVE_TARGET_META: Record<
   { label: string; emoji: string; chipClass: string }
 > = {
   partner: {
-    label: '致爱人',
-    emoji: '💌',
+    label: '爱人',
+    emoji: '❤️',
     chipClass: 'bg-rose-100/90 text-rose-700 border-rose-200',
   },
   self: {
-    label: '爱自己',
+    label: '老己',
     emoji: '🌿',
     chipClass: 'bg-emerald-100/90 text-emerald-700 border-emerald-200',
   },
   family: {
-    label: '致家人',
+    label: '家人',
     emoji: '🏡',
     chipClass: 'bg-amber-100/90 text-amber-800 border-amber-200',
   },
   pet: {
-    label: '致毛孩子',
+    label: '宠物',
     emoji: '🐾',
     chipClass: 'bg-orange-100/90 text-orange-700 border-orange-200',
   },
   idol: {
-    label: '致星光',
+    label: '偶像',
     emoji: '✨',
     chipClass: 'bg-violet-100/90 text-violet-700 border-violet-200',
   },
+  character: {
+    label: '虚拟角色',
+    emoji: '🎮',
+    chipClass: 'bg-indigo-100/90 text-indigo-700 border-indigo-200',
+  },
   friend: {
-    label: '致挚友',
+    label: '朋友',
     emoji: '🎈',
     chipClass: 'bg-sky-100/90 text-sky-700 border-sky-200',
+  },
+  other: {
+    label: '其他',
+    emoji: '📦',
+    chipClass: 'bg-stone-100/90 text-stone-700 border-stone-200',
   },
 };
 

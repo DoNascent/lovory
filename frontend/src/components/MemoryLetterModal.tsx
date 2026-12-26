@@ -110,7 +110,7 @@ export const MemoryLetterModal: React.FC<MemoryLetterModalProps> = ({
                   }`}
                 >
                   <Heart className={`h-3.5 w-3.5 ${hasLiked ? 'fill-current' : ''}`} />
-                  <span>{hasLiked ? '已送出心意' : '送出一颗心意'}</span>
+                  <span>{hasLiked ? '已点赞' : '点个赞'}</span>
                 </button>
               )}
 

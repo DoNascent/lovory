@@ -36,16 +36,16 @@ const MOOD_OPTIONS: {
   icon: React.ReactNode;
 }[] = [
   {
+    id: 'golden',
+    label: '蒙德黄昏（默认）',
+    desc: '日落余晖 · 金色麦浪',
+    icon: <Sunset className="h-4 w-4 text-[#E37A59]" />,
+  },
+  {
     id: 'sunny',
     label: '云野晴空',
     desc: '通透蔚蓝 · 流动云海',
     icon: <Sun className="h-4 w-4 text-[#F2A93B]" />,
-  },
-  {
-    id: 'golden',
-    label: '蒙德黄昏',
-    desc: '日落余晖 · 金色麦浪',
-    icon: <Sunset className="h-4 w-4 text-[#E37A59]" />,
   },
   {
     id: 'night',
@@ -109,8 +109,8 @@ export const LandingOverlay: React.FC<LandingOverlayProps> = ({
             title="切换天色"
             className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-2 shadow-soft backdrop-blur-md transition hover:scale-[1.03] ${
               isNight
-                ? 'border-white/20 bg-[#141D35]/72 text-white hover:bg-[#1C2847]/85'
-                : 'border-white/65 bg-white/75 text-[#3A2E28] hover:bg-white/92'
+                ? 'border-white/20 bg-[#141D35]/75 text-white hover:bg-[#1C2847]/85'
+                : 'border-white/65 bg-white/80 text-[#3A2E28] hover:bg-white/95'
             }`}
           >
             {currentMood.icon}
@@ -128,10 +128,10 @@ export const LandingOverlay: React.FC<LandingOverlayProps> = ({
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 exit={{ opacity: 0, y: -6, scale: 0.96 }}
                 transition={{ duration: 0.16 }}
-                className={`absolute right-0 top-12 w-48 overflow-hidden rounded-2xl border p-1.5 shadow-paper backdrop-blur-xl ${
+                className={`absolute right-0 top-12 w-52 overflow-hidden rounded-2xl border p-1.5 shadow-paper backdrop-blur-xl ${
                   isNight
                     ? 'border-white/15 bg-[#151E36]/90 text-[#F4F7FF]'
-                    : 'border-white/80 bg-[#FFFDF9]/92 text-[#3A2E28]'
+                    : 'border-white/80 bg-[#FFFDF9]/95 text-[#3A2E28]'
                 }`}
               >
                 <div className="flex items-center justify-between px-2.5 py-1">
@@ -220,8 +220,8 @@ export const LandingOverlay: React.FC<LandingOverlayProps> = ({
             把关于「我爱你」的每一件小物，珍藏进这栋房子
           </p>
 
-          <p className="mt-1.5 text-xs leading-relaxed text-white/75 drop-shadow-[0_1px_6px_rgba(0,0,0,0.35)] sm:text-[13px]">
-            实拍自动抠图，化作贴纸与立牌——珍藏给爱人、家人、毛孩子、星光与自己的 3D 记忆
+          <p className="mt-1.5 text-xs leading-relaxed text-white/80 drop-shadow-[0_1px_6px_rgba(0,0,0,0.35)] sm:text-[13px]">
+            拍照自动抠图做成贴纸和立牌，摆进给爱人、家人、宠物、偶像、虚拟角色与老己的 3D 小屋
           </p>
         </motion.div>
 
@@ -245,7 +245,7 @@ export const LandingOverlay: React.FC<LandingOverlayProps> = ({
 
                 <button
                   onClick={onEnterLobby}
-                  className="inline-flex items-center gap-2 rounded-2xl border border-white/40 bg-white/18 px-5 py-3 text-sm font-semibold text-white backdrop-blur-md transition hover:bg-white/28"
+                  className="inline-flex items-center gap-2 rounded-2xl border border-white/35 bg-black/25 px-5 py-3 text-sm font-semibold text-white backdrop-blur-md transition hover:bg-black/35"
                 >
                   <Compass className="h-4 w-4" />
                   <span>世界 ({publicCount})</span>
@@ -272,7 +272,7 @@ export const LandingOverlay: React.FC<LandingOverlayProps> = ({
               <button
                 disabled={guestEntering}
                 onClick={onQuickGuestEnter}
-                className="inline-flex items-center gap-1.5 rounded-2xl border border-white/45 bg-white/18 px-5 py-3 text-sm font-semibold text-white backdrop-blur-md transition hover:bg-white/28 disabled:opacity-60"
+                className="inline-flex items-center gap-1.5 rounded-2xl border border-white/40 bg-black/25 px-5 py-3 text-sm font-semibold text-white backdrop-blur-md transition hover:bg-black/35 disabled:opacity-60"
               >
                 {guestEntering ? (
                   <Loader2 className="h-4 w-4 animate-spin" />

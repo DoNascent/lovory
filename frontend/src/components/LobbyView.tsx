@@ -120,7 +120,6 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
       if (!q) return true;
       return (
         r.name.toLowerCase().includes(q) ||
-        (r.subtitle || '').toLowerCase().includes(q) ||
         (r.ownerNickname || '').toLowerCase().includes(q)
       );
     });
@@ -145,62 +144,52 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
       transition={{ duration: 0.24 }}
       className={`lovory-scroll fixed inset-0 z-30 h-full w-full overflow-y-auto backdrop-blur-md ${backdropStyle}`}
     >
-      {/* Minimal Frameless Floating Top Bar */}
+      {/* Clean Aligned Top Bar (No awkward floating brand badge on top-left!) */}
       <header className="sticky top-0 z-20 px-4 py-4 sm:px-8 sm:py-5">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-2">
+        <div className="mx-auto flex max-w-6xl items-center justify-end gap-2">
+          <button
+            onClick={onGoMyHouse}
+            className="inline-flex items-center gap-1.5 rounded-full border border-white/25 bg-black/25 px-3.5 py-2 text-xs font-semibold text-white shadow-sm backdrop-blur-xl transition hover:bg-black/35"
+          >
+            <Home className="h-3.5 w-3.5" />
+            <span>我的房子</span>
+          </button>
+          {!user && (
+            <button
+              onClick={onOpenAuth}
+              className="inline-flex items-center gap-1.5 rounded-full bg-gradient-to-r from-[#E2856D] to-[#D46755] px-3.5 py-2 text-xs font-semibold text-white shadow-soft transition hover:brightness-105"
+            >
+              <User className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">登录 / 体验</span>
+              <span className="sm:hidden">登录</span>
+            </button>
+          )}
           <button
             onClick={onGoLanding}
-            className="inline-flex items-center gap-2 rounded-full border border-white/25 bg-black/25 px-3.5 py-1.5 text-white shadow-sm backdrop-blur-xl transition hover:bg-black/35"
+            className="flex h-9 w-9 items-center justify-center rounded-full border border-white/25 bg-black/25 text-white shadow-sm backdrop-blur-xl transition hover:bg-black/35"
+            title="返回首页"
+            aria-label="关闭世界页面返回首页"
           >
-            <span className="h-1.5 w-1.5 rounded-full bg-[#F29F80] shadow-[0_0_8px_#F29F80]" />
-            <span className="text-[11px] font-semibold tracking-[0.22em]">LOVORY</span>
+            <X className="h-4 w-4" />
           </button>
-
-          <div className="flex items-center gap-2">
-            <button
-              onClick={onGoMyHouse}
-              className="inline-flex items-center gap-1.5 rounded-full border border-white/25 bg-black/25 px-3.5 py-2 text-xs font-semibold text-white shadow-sm backdrop-blur-xl transition hover:bg-black/35"
-            >
-              <Home className="h-3.5 w-3.5" />
-              <span>我的房子</span>
-            </button>
-            {!user && (
-              <button
-                onClick={onOpenAuth}
-                className="inline-flex items-center gap-1.5 rounded-full bg-gradient-to-r from-[#E2856D] to-[#D46755] px-3.5 py-2 text-xs font-semibold text-white shadow-soft transition hover:brightness-105"
-              >
-                <User className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">登录 / 体验</span>
-                <span className="sm:hidden">登录</span>
-              </button>
-            )}
-            <button
-              onClick={onGoLanding}
-              className="flex h-9 w-9 items-center justify-center rounded-full border border-white/25 bg-black/25 text-white shadow-sm backdrop-blur-xl transition hover:bg-black/35"
-              title="返回首页草原"
-              aria-label="关闭世界页面返回首页"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          </div>
         </div>
       </header>
 
-      <main className="mx-auto max-w-6xl px-4 pb-16 pt-2 sm:px-8 sm:pt-4">
-        {/* Frameless Editorial Hero (Zero box! Same typographic language as Meadow Homepage) */}
+      <main className="mx-auto max-w-6xl px-4 pb-16 pt-1 sm:px-8 sm:pt-2">
+        {/* Frameless Editorial Hero (Plain, direct copy) */}
         <section className="mb-7 flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
           <div>
             <div className="flex items-center gap-2">
               <span className="h-1.5 w-1.5 rounded-full bg-[#F29F80] shadow-[0_0_8px_#F29F80]" />
-              <span className="text-[11px] font-semibold tracking-[0.24em] text-white/90 drop-shadow-[0_1px_6px_rgba(0,0,0,0.35)]">
-                WORLD · {rooms.length} 间公开小屋
+              <span className="text-[11px] font-semibold tracking-[0.2em] text-white/90 drop-shadow-[0_1px_6px_rgba(0,0,0,0.35)]">
+                共 {rooms.length} 间公开房间
               </span>
             </div>
             <h1 className="mt-1.5 font-serif text-3xl font-bold tracking-wider text-white drop-shadow-[0_4px_18px_rgba(0,0,0,0.35)] sm:text-4xl">
               世界
             </h1>
             <p className="mt-1.5 text-xs leading-relaxed text-white/90 drop-shadow-[0_1px_8px_rgba(0,0,0,0.4)] sm:text-[13px]">
-              推门走进别人的 3D 记忆小屋，每一张预览都是屋主亲手布置的真实光影
+              在这里参观别人公开的房间，看看大家珍藏的物件
             </p>
           </div>
 
@@ -209,11 +198,11 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
             className="inline-flex items-center justify-center gap-1.5 self-start rounded-2xl bg-gradient-to-r from-[#E2856D] to-[#D46755] px-5 py-2.5 text-xs font-bold text-white shadow-[0_10px_28px_-6px_rgba(212,103,85,0.55)] transition hover:brightness-105 active:scale-95 sm:self-auto"
           >
             <Sparkles className="h-3.5 w-3.5" />
-            <span>布置我的小屋</span>
+            <span>布置我的房间</span>
           </button>
         </section>
 
-        {/* Floating Translucent Filter & Search Controls (Zero solid background card!) */}
+        {/* Floating Translucent Filter & Search Controls */}
         <section className="mb-7 space-y-3">
           <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
             <div className="relative flex-1 sm:max-w-sm">
@@ -221,7 +210,7 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
               <input
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="搜索屋名、寄语或屋主…"
+                placeholder="搜索屋名或屋主…"
                 className="w-full rounded-full border border-white/30 bg-black/25 py-2.5 pl-10 pr-9 text-xs text-white placeholder-white/75 shadow-sm backdrop-blur-xl outline-none transition focus:border-white/60 focus:bg-black/35"
               />
               {query && (
@@ -244,7 +233,7 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
                     : 'text-white/90 hover:text-white'
                 }`}
               >
-                <Flame className="h-3 w-3" /> 最多心意
+                <Flame className="h-3 w-3" /> 最多点赞
               </button>
               <button
                 onClick={() => setSortBy('latest')}

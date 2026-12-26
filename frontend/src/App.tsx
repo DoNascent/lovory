@@ -64,6 +64,7 @@ import { MeadowHomeScene, MeadowMood } from './components/MeadowHomeScene';
 import { LandingOverlay } from './components/LandingOverlay';
 import type { DwellReceipt } from './components/MemoryLetterModal';
 import type { EditableRoomMeta } from './components/RoomSettingsModal';
+import { ConfirmDialogState, ConfirmModal } from './components/ConfirmModal';
 
 // Route-level & modal-level code splitting: keeps landing initial bundle ultra-slim
 const RoomScene = React.lazy(() =>
@@ -135,7 +136,8 @@ export default function App() {
   const [authOpen, setAuthOpen] = useState(false);
   const [themeDrawerOpen, setThemeDrawerOpen] = useState(false);
   const [itemsDrawerOpen, setItemsDrawerOpen] = useState(false);
-  const [meadowMood, setMeadowMood] = useState<MeadowMood>('sunny');
+  const [meadowMood, setMeadowMood] = useState<MeadowMood>('golden');
+  const [confirmDialog, setConfirmDialog] = useState<ConfirmDialogState | null>(null);
   const [guestEntering, setGuestEntering] = useState(false);
   const [copiedShare, setCopiedShare] = useState(false);
   const [toastMsg, setToastMsg] = useState('');
@@ -189,6 +191,7 @@ export default function App() {
       const inField = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
 
       if (e.key === 'Escape') {
+        if (confirmDialog) return;
         if (finaleOpen) setFinaleOpen(false);
         else if (studioOpen) setStudioOpen(false);
         else if (authOpen) setAuthOpen(false);
@@ -231,6 +234,7 @@ export default function App() {
     editingRoom,
     viewingItem,
     finaleOpen,
+    confirmDialog,
     itemsDrawerOpen,
     themeDrawerOpen,
     isEditMode,
@@ -824,8 +828,8 @@ export default function App() {
         )}
       </AnimatePresence>
 
-      {/* === OPEN-WORLD GHIBLI MEADOW BACKGROUND (Stays alive seamlessly behind both Landing AND World!) === */}
-      {(view === 'landing' || view === 'lobby') && (
+      {/* === OPEN-WORLD GHIBLI MEADOW BACKGROUND (Stays alive seamlessly behind Landing, World, AND My House!) === */}
+      {(view === 'landing' || view === 'lobby' || view === 'house') && (
         <MeadowHomeScene mood={meadowMood} />
       )}
 
@@ -863,43 +867,41 @@ export default function App() {
         </AnimatePresence>
       </Suspense>
 
-      {/* === FULL-PAGE MY HOUSE VIEW === */}
-      {view === 'house' && (
-        <Suspense
-          fallback={
-            <div className="flex h-full w-full items-center justify-center bg-[#F6EFE6] text-xs text-[#8C7B70]">
-              正在推开你的房子…
-            </div>
-          }
-        >
-          <MyHouseView
-            user={user}
-            myRooms={myRooms}
-            myAssets={myAssets}
-            onOpenRoom={(id) => void openRoomById(id, true)}
-            onCreateRoom={handleCreateRoom}
-            onEditRoom={(r) =>
-              setEditingRoom({
-                id: r.id,
-                name: r.name,
-                subtitle: r.subtitle,
-                loveTarget: r.loveTarget,
-                isPublic: r.isPublic,
-                doorplateStyle: r.doorplateStyle,
-                closingNote: r.closingNote,
-              })
-            }
-            onUpdateNickname={handleUpdateNickname}
-            onTogglePublic={handleTogglePublic}
-            onDeleteRoom={handleDeleteRoom}
-            onDeleteAsset={handleDeleteAsset}
-            onGoLobby={() => navigateTo('lobby')}
-            onGoLanding={() => navigateTo('landing')}
-            onOpenAuth={() => setAuthOpen(true)}
-            onLogout={() => void handleLogout()}
-          />
-        </Suspense>
-      )}
+      {/* === MY HOUSE OVERLAY (Unified frosted gallery over blurred 3D meadow!) === */}
+      <Suspense fallback={null}>
+        <AnimatePresence>
+          {view === 'house' && (
+            <MyHouseView
+              user={user}
+              myRooms={myRooms}
+              myAssets={myAssets}
+              meadowMood={meadowMood}
+              onOpenRoom={(id) => void openRoomById(id, true)}
+              onCreateRoom={handleCreateRoom}
+              onEditRoom={(r) =>
+                setEditingRoom({
+                  id: r.id,
+                  name: r.name,
+                  subtitle: r.subtitle,
+                  loveTarget: r.loveTarget,
+                  isPublic: r.isPublic,
+                  doorplateStyle: r.doorplateStyle,
+                  closingNote: r.closingNote,
+                })
+              }
+              onUpdateNickname={handleUpdateNickname}
+              onTogglePublic={handleTogglePublic}
+              onDeleteRoom={handleDeleteRoom}
+              onDeleteAsset={handleDeleteAsset}
+              onGoLobby={() => navigateTo('lobby')}
+              onGoLanding={() => navigateTo('landing')}
+              onOpenAuth={() => setAuthOpen(true)}
+              onLogout={() => void handleLogout()}
+              onRequestConfirm={setConfirmDialog}
+            />
+          )}
+        </AnimatePresence>
+      </Suspense>
 
       {/* === INTERACTIVE 3D INTERIOR ROOM VIEW === */}
       {view === 'room' && (
@@ -1120,7 +1122,7 @@ export default function App() {
                           ? 'border-rose-300 bg-rose-50 text-rose-600'
                           : hudGlass
                       }`}
-                      title="给这间爱物集屋送心"
+                      title="给这间小屋点赞"
                     >
                       <Heart
                         className={`h-4 w-4 ${
@@ -1342,13 +1344,31 @@ export default function App() {
                       onUpdateFurniture={handleUpdateFurniture}
                       onRemoveFurniture={handleRemoveFurniture}
                       onDeselectFurniture={() => setSelectedFurnitureId(null)}
-                      onResetFurniture={handleResetFurniture}
+                      onResetFurniture={() =>
+                        setConfirmDialog({
+                          title: '确定恢复默认家具布局吗？',
+                          description: '当前房间内摆放的家具位置与配色将被重置为初始默认布局。',
+                          confirmLabel: '确认重置',
+                          tone: 'warning',
+                          onConfirm: () => handleResetFurniture(),
+                        })
+                      }
                       selectedItem={selectedItem}
                       myAssets={myAssets}
                       onOpenStickerStudio={handleOpenStickerStudio}
                       onReuseAsset={(a) => void handleReuseAsset(a)}
                       onUpdateItem={handleTransformSticker}
-                      onDeleteItem={(id) => void handleDeleteItem(id)}
+                      onDeleteItem={(id) => {
+                        const target = activeRoom.items.find((it) => it.id === id);
+                        setConfirmDialog({
+                          title: `确定移出「${target?.title || '该物件'}」吗？`,
+                          description:
+                            '移出后该物件会从当前房间消失，但原贴纸素材仍保留在你的素材库中。',
+                          confirmLabel: '确认移出',
+                          tone: 'danger',
+                          onConfirm: () => handleDeleteItem(id),
+                        });
+                      }}
                       onDeselectItem={() => setSelectedItemId(null)}
                       onDone={() => {
                         setIsEditMode(false);
@@ -1438,6 +1458,7 @@ export default function App() {
               setSelectedItemId(item.id);
               setIsEditMode(true);
             }}
+            onRequestConfirm={setConfirmDialog}
           />
         )}
 
@@ -1480,6 +1501,9 @@ export default function App() {
           />
         )}
       </Suspense>
+
+      {/* === UNIFIED SECONDARY CONFIRMATION DIALOG === */}
+      <ConfirmModal dialog={confirmDialog} onClose={() => setConfirmDialog(null)} />
     </div>
   );
 }

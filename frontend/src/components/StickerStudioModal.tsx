@@ -582,8 +582,11 @@ export const StickerStudioModal: React.FC<StickerStudioModalProps> = ({
               {/* Right Column: Memory Details & Placement Zone */}
               <div className="flex flex-col gap-3">
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-[#6C584C]">
-                    物件名称
+                  <label className="mb-1 flex items-center gap-1.5 text-xs font-medium text-[#6C584C]">
+                    <span>物件名称</span>
+                    <span className="rounded bg-rose-50 px-1.5 py-0.5 text-[10px] font-semibold text-rose-600">
+                      必填
+                    </span>
                   </label>
                   <input
                     value={title}
@@ -594,8 +597,11 @@ export const StickerStudioModal: React.FC<StickerStudioModalProps> = ({
                 </div>
 
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-[#6C584C]">
-                    这份爱写给谁？
+                  <label className="mb-1 flex items-center gap-1.5 text-xs font-medium text-[#6C584C]">
+                    <span>物件分类</span>
+                    <span className="rounded bg-rose-50 px-1.5 py-0.5 text-[10px] font-semibold text-rose-600">
+                      必填
+                    </span>
                   </label>
                   <div className="flex flex-wrap gap-1.5">
                     {(Object.keys(LOVE_TARGET_META) as LoveTarget[]).map((t) => (
@@ -618,8 +624,11 @@ export const StickerStudioModal: React.FC<StickerStudioModalProps> = ({
 
                 <div className="grid grid-cols-2 gap-2.5">
                   <div>
-                    <label className="mb-1 block text-xs font-medium text-[#6C584C]">
-                      纪念日期
+                    <label className="mb-1 flex items-center gap-1.5 text-xs font-medium text-[#6C584C]">
+                      <span>纪念日期</span>
+                      <span className="rounded bg-stone-100 px-1.5 py-0.5 text-[10px] font-medium text-stone-500">
+                        选填
+                      </span>
                     </label>
                     <input
                       type="date"
@@ -629,8 +638,11 @@ export const StickerStudioModal: React.FC<StickerStudioModalProps> = ({
                     />
                   </div>
                   <div>
-                    <label className="mb-1 block text-xs font-medium text-[#6C584C]">
-                      摆放在哪里？
+                    <label className="mb-1 flex items-center gap-1.5 text-xs font-medium text-[#6C584C]">
+                      <span>摆放位置</span>
+                      <span className="rounded bg-rose-50 px-1.5 py-0.5 text-[10px] font-semibold text-rose-600">
+                        必填
+                      </span>
                     </label>
                     <select
                       value={zone}
@@ -647,8 +659,11 @@ export const StickerStudioModal: React.FC<StickerStudioModalProps> = ({
                 </div>
 
                 <div className="flex-1">
-                  <label className="mb-1 block text-xs font-medium text-[#6C584C]">
-                    物件背后的记忆故事
+                  <label className="mb-1 flex items-center gap-1.5 text-xs font-medium text-[#6C584C]">
+                    <span>物件背后的故事</span>
+                    <span className="rounded bg-stone-100 px-1.5 py-0.5 text-[10px] font-medium text-stone-500">
+                      选填
+                    </span>
                   </label>
                   <textarea
                     rows={4}

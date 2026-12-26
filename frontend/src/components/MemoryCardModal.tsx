@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { LOVE_TARGET_META, RoomItem, SURFACE_ZONE_META } from '../types/room';
 import { uploadBlobToOss } from '../utils/api';
+import { ConfirmDialogState } from './ConfirmModal';
 
 interface MemoryCardModalProps {
   item: RoomItem | null;
@@ -23,6 +24,7 @@ interface MemoryCardModalProps {
   onUpdateItem: (id: string, patch: Partial<RoomItem>) => Promise<void> | void;
   onDeleteItem: (id: string) => Promise<void> | void;
   onStartAdjust: (item: RoomItem) => void;
+  onRequestConfirm: (dialog: ConfirmDialogState) => void;
 }
 
 export const MemoryCardModal: React.FC<MemoryCardModalProps> = ({
@@ -32,11 +34,13 @@ export const MemoryCardModal: React.FC<MemoryCardModalProps> = ({
   onUpdateItem,
   onDeleteItem,
   onStartAdjust,
+  onRequestConfirm,
 }) => {
   const [isEditingText, setIsEditingText] = useState(false);
   const [draftTitle, setDraftTitle] = useState('');
   const [draftDate, setDraftDate] = useState('');
   const [draftStory, setDraftStory] = useState('');
+  const [audioError, setAudioError] = useState('');
 
   // Voice memo recording & playback
   const [isRecording, setIsRecording] = useState(false);
@@ -55,6 +59,7 @@ export const MemoryCardModal: React.FC<MemoryCardModalProps> = ({
       setDraftStory(item.story);
       setIsEditingText(false);
       setIsPlaying(false);
+      setAudioError('');
     }
     return () => {
       if (audioElRef.current) {
@@ -95,11 +100,12 @@ export const MemoryCardModal: React.FC<MemoryCardModalProps> = ({
         const rawMime = (recorder.mimeType || 'audio/webm').split(';')[0].trim();
         const blob = new Blob(audioChunksRef.current, { type: rawMime || 'audio/webm' });
         setIsUploadingAudio(true);
+        setAudioError('');
         try {
           const { objectKey } = await uploadBlobToOss(blob, 'audio');
           await onUpdateItem(item.id, { audioKey: objectKey });
         } catch (err) {
-          alert((err as Error).message || '语音上传失败');
+          setAudioError((err as Error).message || '语音上传失败，请稍后重试');
         } finally {
           setIsUploadingAudio(false);
         }
@@ -112,7 +118,7 @@ export const MemoryCardModal: React.FC<MemoryCardModalProps> = ({
         setRecordSeconds((s) => s + 1);
       }, 1000);
     } catch {
-      alert('无法访问麦克风，请检查浏览器录音权限。');
+      setAudioError('无法访问麦克风，请检查浏览器录音权限');
     }
   };
 
@@ -176,10 +182,10 @@ export const MemoryCardModal: React.FC<MemoryCardModalProps> = ({
             <div className="lovory-scroll max-h-[48vh] overflow-y-auto px-6 pb-6 pt-4">
               <div className="mb-3 flex flex-wrap items-center gap-2">
                 <span
-                  className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-medium ${LOVE_TARGET_META[item.loveTarget].chipClass}`}
+                  className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-medium ${(LOVE_TARGET_META[item.loveTarget] || LOVE_TARGET_META.other).chipClass}`}
                 >
-                  <span>{LOVE_TARGET_META[item.loveTarget].emoji}</span>
-                  <span>{LOVE_TARGET_META[item.loveTarget].label}</span>
+                  <span>{(LOVE_TARGET_META[item.loveTarget] || LOVE_TARGET_META.other).emoji}</span>
+                  <span>{(LOVE_TARGET_META[item.loveTarget] || LOVE_TARGET_META.other).label}</span>
                 </span>
                 <span className="inline-flex items-center gap-1 text-xs text-[#8C7A6E]">
                   <Calendar className="h-3.5 w-3.5" />
@@ -293,6 +299,12 @@ export const MemoryCardModal: React.FC<MemoryCardModalProps> = ({
                 </div>
               )}
 
+              {audioError && (
+                <div className="mt-2 rounded-xl bg-rose-50 px-3 py-1.5 text-xs text-rose-600">
+                  {audioError}
+                </div>
+              )}
+
               {/* Footer Actions (owner only) */}
               {canEdit && (
                 <div className="mt-5 flex items-center justify-between border-t border-[#EFE3D1] pt-4">
@@ -307,13 +319,20 @@ export const MemoryCardModal: React.FC<MemoryCardModalProps> = ({
                   </button>
 
                   <button
-                    onClick={async () => {
-                      if (window.confirm(`确定把「${item.title}」移出这间小屋吗？`)) {
-                        await onDeleteItem(item.id);
-                        onClose();
-                      }
-                    }}
-                    className="inline-flex items-center gap-1 rounded-xl px-3 py-2 text-xs text-rose-600/80 transition hover:bg-rose-50 hover:text-rose-700"
+                    onClick={() =>
+                      onRequestConfirm({
+                        title: `确定移出「${item.title}」吗？`,
+                        description:
+                          '移出后该物件会从这间房间消失，但原贴纸素材仍保留在你的素材库中。',
+                        confirmLabel: '确认移出',
+                        tone: 'danger',
+                        onConfirm: async () => {
+                          await onDeleteItem(item.id);
+                          onClose();
+                        },
+                      })
+                    }
+                    className="inline-flex items-center gap-1 rounded-xl px-3 py-2 text-xs font-medium text-rose-600 transition hover:bg-rose-50 hover:text-rose-700"
                   >
                     <Trash2 className="h-3.5 w-3.5" /> 移出房间
                   </button>
