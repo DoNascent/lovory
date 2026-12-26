@@ -4,6 +4,7 @@ import { OrbitControls, useGLTF, useProgress } from '@react-three/drei';
 import { Bloom, EffectComposer, Vignette } from '@react-three/postprocessing';
 import * as THREE from 'three';
 import { getModelUrl } from '../data/furnitureCatalog';
+import { GhibliMeadowTrees } from './GhibliFoliage';
 
 // Preload hero cottage immediately so it arrives in parallel with shader compilation
 useGLTF.preload(getModelUrl('lovory_cottage.glb'));
@@ -26,7 +27,7 @@ function terrainHeight(x: number, z: number): number {
 
 function isClearedForCottageOrPath(x: number, z: number): boolean {
   if (x > -2.55 && x < 2.55 && z > -2.15 && z < 3.55) return true;
-  if (Math.hypot(x - 3.97, z + 0.45) < 0.72) return true;
+  if (Math.hypot(x - 3.85, z + 0.55) < 0.92) return true;
   if (z >= 3.2 && z <= 6.4) {
     const pathX = -0.68 + THREE.MathUtils.smoothstep(z, 3.4, 6.2) * 0.92;
     if (Math.abs(x - pathX) < 0.66) return true;
@@ -1259,6 +1260,19 @@ const HeroCottageModel: React.FC<{ mood: MeadowMood }> = ({ mood }) => {
     c.traverse((obj) => {
       if ((obj as THREE.Mesh).isMesh) {
         const m = obj as THREE.Mesh;
+
+        // Replace old plastic sphere tree & balloon bushes with GhibliMeadowTrees shader foliage!
+        if (
+          m.name.startsWith('Tree_') ||
+          m.name.startsWith('Garden_Bush_') ||
+          m.name.startsWith('Bush_Blossom_')
+        ) {
+          m.visible = false;
+          m.castShadow = false;
+          m.receiveShadow = false;
+          return;
+        }
+
         m.castShadow = true;
         m.receiveShadow = true;
 
@@ -1455,6 +1469,12 @@ export const MeadowHomeScene: React.FC<MeadowHomeSceneProps> = ({ mood }) => {
         <DistantMountains mood={mood} />
         <RollingAnimeTerrain mood={mood} sunDir={sunDir} />
         <VelvetGrassSea mood={mood} sunDir={sunDir} isMobile={isMobile} />
+        <GhibliMeadowTrees
+          mood={mood}
+          sunDir={sunDir}
+          isMobile={isMobile}
+          terrainHeight={terrainHeight}
+        />
         <SwayingWildflowers isMobile={isMobile} />
         <WindRibbons mood={mood} />
         <LuminousLightMotes mood={mood} />
