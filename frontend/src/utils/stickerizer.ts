@@ -515,49 +515,29 @@ export async function processPhotoToSticker(
   let outCanvas: HTMLCanvasElement;
 
   if (style === 'polaroid') {
-    const framePad = Math.round(Math.max(sw, sh) * 0.065);
-    const bottomPad = Math.round(Math.max(sw, sh) * 0.22);
-    const shadowPad = 24;
-    const cardW = sw + framePad * 2;
-    const cardH = sh + framePad + bottomPad;
+    // "原图" mode: crisp full original photo with subtle rounded corners & soft shadow (ZERO baked text/numbers, ZERO white frame!)
+    const shadowPad = 18;
+    const radius = Math.max(8, Math.round(Math.min(sw, sh) * 0.035));
 
     outCanvas = document.createElement('canvas');
-    outCanvas.width = cardW + shadowPad * 2;
-    outCanvas.height = cardH + shadowPad * 2;
+    outCanvas.width = sw + shadowPad * 2;
+    outCanvas.height = sh + shadowPad * 2;
     const ctx = outCanvas.getContext('2d')!;
 
     ctx.save();
-    ctx.shadowColor = 'rgba(58, 42, 30, 0.24)';
-    ctx.shadowBlur = 20;
-    ctx.shadowOffsetY = 8;
-    ctx.fillStyle = '#FFFDF9';
-    drawRoundRect(ctx, shadowPad, shadowPad, cardW, cardH, 12);
+    ctx.shadowColor = 'rgba(42, 30, 22, 0.24)';
+    ctx.shadowBlur = 16;
+    ctx.shadowOffsetY = 6;
+    ctx.fillStyle = '#FFFFFF';
+    drawRoundRect(ctx, shadowPad, shadowPad, sw, sh, radius);
     ctx.fill();
     ctx.restore();
 
-    ctx.strokeStyle = 'rgba(180, 156, 134, 0.25)';
-    ctx.lineWidth = 2;
-    drawRoundRect(ctx, shadowPad, shadowPad, cardW, cardH, 12);
-    ctx.stroke();
-
-    applyWarmHarmony(ctx, subjectCanvas, shadowPad + framePad, shadowPad + framePad, warmth);
-
-    ctx.strokeStyle = 'rgba(60, 45, 35, 0.08)';
-    ctx.lineWidth = 1.5;
-    ctx.strokeRect(shadowPad + framePad, shadowPad + framePad, sw, sh);
-
-    if (polaroidCaption) {
-      ctx.fillStyle = '#6B574B';
-      const fontSize = Math.max(16, Math.round(bottomPad * 0.26));
-      ctx.font = `500 ${fontSize}px Georgia, "Noto Serif SC", serif`;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(
-        polaroidCaption.slice(0, 18),
-        shadowPad + cardW / 2,
-        shadowPad + framePad + sh + bottomPad * 0.52,
-      );
-    }
+    ctx.save();
+    drawRoundRect(ctx, shadowPad, shadowPad, sw, sh, radius);
+    ctx.clip();
+    applyWarmHarmony(ctx, subjectCanvas, shadowPad, shadowPad, warmth);
+    ctx.restore();
   } else {
     // borderSize 0 => pure 0px border (no white outline at all!); 100 => bold ~58px die-cut outline
     const baseOutline =

@@ -195,9 +195,12 @@ export async function initDatabase(): Promise<Database> {
   ensureColumn(dbInstance, 'rooms', 'music_key', 'music_key TEXT');
   ensureColumn(dbInstance, 'rooms', 'music_meta_json', 'music_meta_json TEXT');
 
-  seedShowcaseRooms(dbInstance);
-  seedAmaoShowcaseRoom(dbInstance);
-  upgradeAmaoShowcaseItems(dbInstance);
+  // Retire deprecated official showcase rooms (阿毛的屋 & early cartoon demo rooms); keep 《我的》 & all user rooms intact!
+  for (const retiredId of ['showcase-amao-room', 'showcase-starlight-base', 'showcase-warm-couple']) {
+    dbInstance.run(`DELETE FROM room_completions WHERE room_id = ?`, [retiredId]);
+    dbInstance.run(`DELETE FROM room_items WHERE room_id = ?`, [retiredId]);
+    dbInstance.run(`DELETE FROM rooms WHERE id = ? AND owner_id = 'system-showcase'`, [retiredId]);
+  }
   seedMyShowcaseRoom(dbInstance);
 
   // Clean up legacy tutorial-style placeholder subtitle on existing default rooms
@@ -233,26 +236,6 @@ export async function initDatabase(): Promise<Database> {
     ]);
   }
 
-  // Seed warm example rewards for demo couple/idol rooms (keep Amao memorial room pure)
-  dbInstance.run(
-    `UPDATE rooms SET reward_text = '一起去吃一顿热乎乎的火锅' WHERE id = 'showcase-warm-couple' AND reward_text = ''`,
-  );
-  dbInstance.run(
-    `UPDATE rooms SET reward_text = '下次一起去看一场演唱会' WHERE id = 'showcase-starlight-base' AND reward_text = ''`,
-  );
-
-  // Bind official real-rendered 3D WebP covers for showcase rooms (idempotent)
-  const officialCovers: [string, string][] = [
-    ['showcase-amao-room', 'assets/covers/showcase-amao-room.webp'],
-    ['showcase-warm-couple', 'assets/covers/showcase-warm-couple.webp'],
-    ['showcase-starlight-base', 'assets/covers/showcase-starlight-base.webp'],
-  ];
-  for (const [roomId, key] of officialCovers) {
-    dbInstance.run(
-      `UPDATE rooms SET cover_key = ? WHERE id = ? AND (cover_key IS NULL OR cover_key = '')`,
-      [key, roomId],
-    );
-  }
   flushToDisk();
   return dbInstance;
 }
