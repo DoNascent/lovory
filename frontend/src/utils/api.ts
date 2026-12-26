@@ -362,3 +362,31 @@ export async function deleteRoomItem(roomId: string, itemId: string): Promise<vo
     { method: 'DELETE' },
   );
 }
+
+// === TIME CAPSULES ===
+import type { RoomCapsule } from '../types/room';
+
+export async function fetchRoomCapsules(
+  roomId: string,
+  shareToken?: string | null,
+): Promise<{ capsules: RoomCapsule[]; total: number }> {
+  const qs = shareToken ? `?share=${encodeURIComponent(shareToken)}` : '';
+  return apiFetch(`/api/rooms/${encodeURIComponent(roomId)}/capsules${qs}`);
+}
+
+export async function createRoomCapsule(
+  roomId: string,
+  payload: { title: string; content: string; unlockAt: number },
+): Promise<{ capsule: RoomCapsule }> {
+  return apiFetch(`/api/rooms/${encodeURIComponent(roomId)}/capsules`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function deleteRoomCapsule(roomId: string, capsuleId: string): Promise<void> {
+  await apiFetch(
+    `/api/rooms/${encodeURIComponent(roomId)}/capsules/${encodeURIComponent(capsuleId)}`,
+    { method: 'DELETE' },
+  );
+}

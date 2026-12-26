@@ -125,6 +125,9 @@ const VinylPanel = React.lazy(() =>
 const SettingsModal = React.lazy(() =>
   import('./components/SettingsModal').then((m) => ({ default: m.SettingsModal })),
 );
+const TimeCapsulePanel = React.lazy(() =>
+  import('./components/TimeCapsulePanel').then((m) => ({ default: m.TimeCapsulePanel })),
+);
 
 const LIKED_ROOMS_KEY = 'lovory_liked_rooms_v1';
 const TIME_OF_DAY_KEY = 'lovory_timeofday_v1';
@@ -224,6 +227,7 @@ export default function App() {
   // Cozy in-room interactions: corkboard fairy lights + "good night" mode on bed/sofa
   const [fairyMode, setFairyMode] = useState<FairyMode>('warm');
   const [sleepMode, setSleepMode] = useState(false);
+  const [capsuleOpen, setCapsuleOpen] = useState(false);
   const sleepPrevRef = useRef<{ timeOfDay: TimeOfDay; lampOn: boolean } | null>(null);
   const toggleTimeOfDayRef = useRef<() => void>(() => {});
 
@@ -360,6 +364,7 @@ export default function App() {
           window.history.replaceState({}, '', url.toString());
         }
         setActiveShareToken(null);
+        setCapsuleOpen(false);
       }
     },
     [flushPendingSaves],
@@ -384,7 +389,8 @@ export default function App() {
         else if (itemsDrawerOpen || themeDrawerOpen) {
           setItemsDrawerOpen(false);
           setThemeDrawerOpen(false);
-        } else if (inspectorOpen) {
+        } else if (capsuleOpen) setCapsuleOpen(false);
+        else if (inspectorOpen) {
           setInspectorOpen(false);
         } else if (isEditMode && (selectedItemId || selectedFurnitureId)) {
           setSelectedItemId(null);
@@ -441,6 +447,7 @@ export default function App() {
     isEditMode,
     cameraMode,
     activeRoom.id,
+    capsuleOpen,
     flushPendingSaves,
     navigateTo,
   ]);
@@ -566,6 +573,7 @@ export default function App() {
         // Reset the record player for the newly opened room (prefer owner's uploaded song if present)
         setMusicTrackId(full.musicUrl ? CUSTOM_TRACK_ID : BUILTIN_TRACKS[0].id);
         setSongUploading(false);
+        setCapsuleOpen(false);
         if (localSongUrlRef.current) {
           URL.revokeObjectURL(localSongUrlRef.current);
           localSongUrlRef.current = null;
@@ -1935,7 +1943,7 @@ export default function App() {
                 {/* Row 2 (Mobile) / Right (Desktop): Heart Like, Items, Postcard, Share, Theme, Account */}
                 <div
                   ref={roomActionsRef}
-                  className="pointer-events-auto relative flex items-center justify-end gap-1.5 sm:gap-2"
+                  className="pointer-events-auto relative flex flex-wrap items-center justify-end gap-1.5 sm:gap-2"
                 >
                   {!isEditMode && (
                     <button
@@ -2062,6 +2070,22 @@ export default function App() {
                     <Palette className="h-4 w-4 text-[#D97B66]" />
                     <span className="hidden sm:inline">{theme.name}</span>
                   </button>
+
+                  {!isEditMode && (
+                    <button
+                      onClick={() => {
+                        setCapsuleOpen((o) => !o);
+                        setVinylPanelOpen(false);
+                        setItemsDrawerOpen(false);
+                        setThemeDrawerOpen(false);
+                      }}
+                      className={`inline-flex items-center gap-1 rounded-2xl border px-2.5 py-2 text-xs font-semibold shadow-soft backdrop-blur-md transition sm:gap-1.5 sm:px-3 sm:py-2.5 ${capsuleOpen ? 'border-[#C9813F] bg-[#C9813F] text-white' : hudGlass}`}
+                      title="时间胶囊 · 封存一封给未来的信"
+                    >
+                      <Lock className={`h-4 w-4 ${capsuleOpen ? 'text-white' : 'text-[#C9813F]'}`} />
+                      <span className="hidden lg:inline">胶囊</span>
+                    </button>
+                  )}
 
                   {user ? (
                     <button
@@ -2280,6 +2304,22 @@ export default function App() {
                   )}
                 </AnimatePresence>
               </Suspense>
+
+              {/* Anniversary Time Capsules (点右上「胶囊」打开) */}
+              {!isEditMode && capsuleOpen && (
+                <Suspense fallback={null}>
+                  <TimeCapsulePanel
+                    open={capsuleOpen}
+                    onClose={() => setCapsuleOpen(false)}
+                    roomId={activeRoom.id}
+                    roomName={activeRoom.name}
+                    shareToken={activeShareToken}
+                    isOwner={canEdit}
+                    isDark={theme.isDark || timeOfDay === 'night'}
+                    onNotify={notify}
+                  />
+                </Suspense>
+              )}
 
               {/* Bottom Main Floating Navigation Dock */}
               <AnimatePresence>

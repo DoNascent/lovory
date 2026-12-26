@@ -50,6 +50,60 @@ function ensureColumn(db: Database, table: string, column: string, ddl: string):
   }
 }
 
+/**
+ * Seeds anniversary time capsules on the official showcase rooms (idempotent by fixed id).
+ * One capsule on 阿毛的屋 is already unlocked so visitors can see what an opened letter feels like;
+ * the others are sealed for future dates and only expose their countdown until then.
+ */
+function seedShowcaseTimeCapsules(db: Database): void {
+  const now = Date.now();
+  const DAY = 24 * 60 * 60 * 1000;
+  const unlock = (iso: string) => new Date(iso).getTime();
+  // [id, room_id, title, content, unlock_at, created_at]
+  const capsules: [string, string, string, string, number, number][] = [
+    [
+      'capsule-seed-amao-1',
+      'showcase-amao-room',
+      '写给阿毛的一封信',
+      '阿毛：\n你走后的第一个夏天，我把你的红色牵引绳挂回了墙上。食盆每天还是盛着水，狗粮剩了半袋，没舍得扔。\n你大概一直没听懂过“我爱你”这三个字——没关系。你只要记得，钥匙一响，我就会回来。\n等我们再见面，你还认得门口的声音就好。',
+      unlock('2026-06-12T00:00:00+08:00'),
+      unlock('2025-06-12T00:00:00+08:00'),
+    ],
+    [
+      'capsule-seed-warm-1',
+      'showcase-warm-couple',
+      '一年后，再一起看这间屋',
+      '等明年情人节再拆这封信。\n想问问那时候的我们：有没有一起去看海？有没有把那盏暖光台灯搬进新家？还有——是不是还像现在这样，愿意把鸡毛蒜皮的小事，也认认真真收进贴纸里。',
+      unlock('2027-02-14T00:00:00+08:00'),
+      now - 2 * DAY,
+    ],
+    [
+      'capsule-seed-my-1',
+      'showcase-my-room',
+      '给一年后的老己',
+      '展信佳。\n一年前的你今天给自己盖了这间屋。不用变成很厉害的人，只要还愿意给自己留一盏灯、还肯把旧东西捡回来，就不算辜负。\n到那天再回来，拍拍现在的我。',
+      unlock('2027-06-01T00:00:00+08:00'),
+      now - 1 * DAY,
+    ],
+    [
+      'capsule-seed-star-1',
+      'showcase-starlight-base',
+      '下一次见面',
+      '等下一次站在台下的时候再拆开。\n愿那时的你，还举着同一束光，还记得今晚为什么出发。',
+      unlock('2027-01-01T00:00:00+08:00'),
+      now - 6 * 60 * 60 * 1000,
+    ],
+  ];
+  for (const [id, roomId, title, content, unlockAt, createdAt] of capsules) {
+    db.run(
+      `INSERT OR IGNORE INTO room_capsules
+        (id, room_id, title, content, unlock_at, author_id, author_name, created_at)
+       VALUES (?, ?, ?, ?, ?, 'system-showcase', '屋主', ?)`,
+      [id, roomId, title, content, unlockAt, createdAt],
+    );
+  }
+}
+
 export async function initDatabase(): Promise<Database> {
   if (dbInstance) return dbInstance;
   const SQL = await initSqlJs();
@@ -253,6 +307,24 @@ export async function initDatabase(): Promise<Database> {
       [key, roomId],
     );
   }
+
+  // Anniversary time capsules ("纪念日时间胶囊"): sealed letters that unlock on a chosen day
+  dbInstance.run(`
+    CREATE TABLE IF NOT EXISTS room_capsules (
+      id TEXT PRIMARY KEY,
+      room_id TEXT NOT NULL,
+      title TEXT NOT NULL,
+      content TEXT NOT NULL,
+      unlock_at INTEGER NOT NULL,
+      author_id TEXT NOT NULL DEFAULT '',
+      author_name TEXT NOT NULL DEFAULT '',
+      created_at INTEGER NOT NULL,
+      FOREIGN KEY (room_id) REFERENCES rooms(id) ON DELETE CASCADE
+    );
+    CREATE INDEX IF NOT EXISTS idx_capsules_room ON room_capsules(room_id, unlock_at);
+  `);
+  seedShowcaseTimeCapsules(dbInstance);
+
   flushToDisk();
   return dbInstance;
 }
