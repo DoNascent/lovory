@@ -8,13 +8,6 @@ import {
   UserAsset,
 } from '../types/room';
 import {
-  DEMO_AMAO_BALL,
-  DEMO_AMAO_CHEW,
-  DEMO_AMAO_COLLAR,
-  DEMO_AMAO_COMB,
-  DEMO_AMAO_FOOD,
-  DEMO_AMAO_LEASH,
-  DEMO_AMAO_PHOTO,
   DEMO_STICKER_BEAR,
   DEMO_STICKER_LIGHTSTICK,
   DEMO_STICKER_MUG,
@@ -44,13 +37,6 @@ const DEMO_ASSET_MAP: Record<string, string> = {
   'demo:mug': DEMO_STICKER_MUG,
   'demo:lightstick': DEMO_STICKER_LIGHTSTICK,
   'demo:paw': DEMO_STICKER_PAW,
-  'demo:amao_leash': DEMO_AMAO_LEASH,
-  'demo:amao_collar': DEMO_AMAO_COLLAR,
-  'demo:amao_comb': DEMO_AMAO_COMB,
-  'demo:amao_chew': DEMO_AMAO_CHEW,
-  'demo:amao_food': DEMO_AMAO_FOOD,
-  'demo:amao_ball': DEMO_AMAO_BALL,
-  'demo:amao_photo': DEMO_AMAO_PHOTO,
 };
 
 export function resolveMediaUrl(url: string): string {

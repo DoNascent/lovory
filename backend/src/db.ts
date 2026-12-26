@@ -196,6 +196,7 @@ export async function initDatabase(): Promise<Database> {
 
   seedShowcaseRooms(dbInstance);
   seedAmaoShowcaseRoom(dbInstance);
+  upgradeAmaoShowcaseItems(dbInstance);
   seedMyShowcaseRoom(dbInstance);
 
   // Clean up legacy tutorial-style placeholder subtitle on existing default rooms
@@ -527,6 +528,189 @@ function seedShowcaseRooms(db: Database): void {
  * official modular furniture + generic wall doorplate + user keepsake items + generic closing note.
  * Runs idempotently on existing production DBs without touching user data.
  */
+const AMAO_SHOWCASE_ASPECT = 862 / 973; // polaroid-frame WebP textures (862x973)
+
+/**
+ * 阿毛的屋 — 8 items, each using a real keepsake photo rendered through the
+ * app's built-in polaroid composition (frontend/public/assets/showcase/amao/*.webp).
+ */
+function buildAmaoShowcaseItemRows(): (string | number | null)[][] {
+  const roomId = 'showcase-amao-room';
+  const asset = (file: string) => `/assets/showcase/amao/${file}.webp`;
+  return [
+    [
+      'amao-item-leash',
+      roomId,
+      '红色牵引绳与钥匙',
+      'pet',
+      '2024-06-12',
+      '钥匙一响，你比我先到门口。这条褪了色的红绳，我一直挂在墙上没取下来。',
+      asset('amao-03-leash-keys'),
+      null,
+      AMAO_SHOWCASE_ASPECT,
+      'polaroid',
+      'left-wall',
+      0.85,
+      1.92,
+      0,
+      0.82,
+      -0.04,
+      '#F3B8A8',
+    ],
+    [
+      'amao-item-collar',
+      roomId,
+      '蓝项圈和铜名牌',
+      'pet',
+      '2024-09-03',
+      '牌子上的电话，我到现在都没换。铜边磨得很亮，是你每天摇尾巴蹭出来的。',
+      asset('amao-05-collar-tag'),
+      null,
+      AMAO_SHOWCASE_ASPECT,
+      'polaroid',
+      'desk',
+      0.22,
+      0,
+      -0.36,
+      0.68,
+      0.28,
+      null,
+    ],
+    [
+      'amao-item-comb',
+      roomId,
+      '木柄梳子（卡着一撮毛）',
+      'pet',
+      '2025-01-18',
+      '梳齿上还卡着一撮黄白毛，我一直舍不得清掉。',
+      asset('amao-07-comb'),
+      null,
+      AMAO_SHOWCASE_ASPECT,
+      'polaroid',
+      'shelf',
+      -0.35,
+      0,
+      0,
+      0.6,
+      0,
+      null,
+    ],
+    [
+      'amao-item-chew',
+      roomId,
+      '半根磨牙棒',
+      'pet',
+      '2025-02-26',
+      '你就啃到一半。另一半我一直放在桌边，好像你睡醒还会过来叼走。',
+      asset('amao-04-chew-stick'),
+      null,
+      AMAO_SHOWCASE_ASPECT,
+      'polaroid',
+      'desk',
+      -0.22,
+      0,
+      0.35,
+      0.62,
+      -0.16,
+      null,
+    ],
+    [
+      'amao-item-food',
+      roomId,
+      '剩半袋狗粮',
+      'pet',
+      '2025-03-04',
+      '只剩半袋了，袋口夹着木夹子。早过期了，还是放在墙角没舍得扔。',
+      asset('amao-08-dog-food'),
+      null,
+      AMAO_SHOWCASE_ASPECT,
+      'polaroid',
+      'floor',
+      -0.78,
+      0,
+      -0.65,
+      0.7,
+      0.2,
+      null,
+    ],
+    [
+      'amao-item-bowl',
+      roomId,
+      '满水的不锈钢碗',
+      'pet',
+      '2025-03-06',
+      '每天早上替你换满一碗清水。现在碗还是满的，水面上映着窗。',
+      asset('amao-01-water-bowl'),
+      null,
+      AMAO_SHOWCASE_ASPECT,
+      'polaroid',
+      'floor',
+      -0.18,
+      0,
+      0.72,
+      0.6,
+      0.08,
+      null,
+    ],
+    [
+      'amao-item-softspot',
+      roomId,
+      '沙发上的坑',
+      'pet',
+      '2025-03-12',
+      '沙发中间那个你趴出来的坑，我到现在都没坐回去。',
+      asset('amao-02-sofa-dent'),
+      null,
+      AMAO_SHOWCASE_ASPECT,
+      'polaroid',
+      'back-wall',
+      -1.72,
+      2.06,
+      0,
+      0.74,
+      -0.05,
+      '#F4D58D',
+    ],
+    [
+      'amao-item-bed',
+      roomId,
+      '塌下去的狗窝',
+      'pet',
+      '2025-03-15',
+      '窝中间塌下去的那一块，是你睡了很多年留下的形状。',
+      asset('amao-06-dog-bed'),
+      null,
+      AMAO_SHOWCASE_ASPECT,
+      'polaroid',
+      'back-wall',
+      0.05,
+      2.04,
+      0,
+      0.7,
+      0.04,
+      '#C8DEC8',
+    ],
+  ];
+}
+
+function insertShowcaseItemRows(db: Database, rows: (string | number | null)[][], now: number): void {
+  for (const row of rows) {
+    db.run(
+      `INSERT INTO room_items (
+        id, room_id, title, love_target, date, story, image_key, audio_key,
+        aspect_ratio, sticker_style, zone, pos_x, pos_y, pos_z, scale, rotation,
+        tape_color, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [...row, now, now] as (string | number | null)[],
+    );
+  }
+}
+
+/**
+ * Seeds Showcase Room #1 ("阿毛的屋") purely using our 100% generic platform primitives:
+ * official modular furniture + generic wall doorplate + real-photo keepsake items.
+ * Runs idempotently on existing production DBs without touching user data.
+ */
 function seedAmaoShowcaseRoom(db: Database): void {
   const existing = db.exec(`SELECT COUNT(*) FROM rooms WHERE id = 'showcase-amao-room'`);
   const count = Number(existing[0]?.values[0]?.[0] ?? 0);
@@ -572,152 +756,24 @@ function seedAmaoShowcaseRoom(db: Database): void {
     ],
   );
 
-  const amaoItems = [
-    [
-      'amao-item-leash',
-      'showcase-amao-room',
-      '红色牵引绳与钥匙',
-      'pet',
-      '2024-06-12',
-      '钥匙一响，你比我先到门口。这条褪了色的红绳，我一直挂在墙上没取下来。',
-      'demo:amao_leash',
-      null,
-      260 / 310,
-      'diecut',
-      'left-wall',
-      0.85,
-      1.92,
-      0,
-      0.82,
-      -0.04,
-      '#F3B8A8',
-    ],
-    [
-      'amao-item-collar',
-      'showcase-amao-room',
-      '蓝项圈和铜名牌',
-      'pet',
-      '2024-09-03',
-      '牌子上的电话，我到现在都没换。铜边磨得很亮，是你每天摇尾巴蹭出来的。',
-      'demo:amao_collar',
-      null,
-      260 / 260,
-      'acrylic',
-      'desk',
-      0.22,
-      0,
-      -0.36,
-      0.72,
-      0.32,
-      null,
-    ],
-    [
-      'amao-item-comb',
-      'showcase-amao-room',
-      '木柄梳子（卡着一撮毛）',
-      'pet',
-      '2025-01-18',
-      '梳齿上还卡着一撮黄白毛，我一直舍不得清掉。',
-      'demo:amao_comb',
-      null,
-      260 / 260,
-      'diecut',
-      'shelf',
-      -0.35,
-      0,
-      0,
-      0.64,
-      0,
-      null,
-    ],
-    [
-      'amao-item-chew',
-      'showcase-amao-room',
-      '半根磨牙棒',
-      'pet',
-      '2025-02-26',
-      '你就啃到一半。另一半我一直放在桌边，好像你睡醒还会过来叼走。',
-      'demo:amao_chew',
-      null,
-      280 / 220,
-      'diecut',
-      'desk',
-      -0.22,
-      0,
-      0.35,
-      0.66,
-      -0.18,
-      null,
-    ],
-    [
-      'amao-item-food',
-      'showcase-amao-room',
-      '剩半袋狗粮',
-      'pet',
-      '2025-03-04',
-      '剩半袋，夹着木夹子，早就过期了，还是放在墙角边上。',
-      'demo:amao_food',
-      null,
-      240 / 300,
-      'acrylic',
-      'floor',
-      -0.78,
-      0,
-      -0.65,
-      0.78,
-      0.22,
-      null,
-    ],
-    [
-      'amao-item-ball',
-      'showcase-amao-room',
-      '掉漆的小黄球',
-      'pet',
-      '2025-03-10',
-      '咬得掉了漆的那颗，你一直当宝贝。每次滚到沙发底都要趴着哼哼。',
-      'demo:amao_ball',
-      null,
-      1.0,
-      'diecut',
-      'floor',
-      -0.18,
-      0,
-      0.72,
-      0.56,
-      0.1,
-      null,
-    ],
-    [
-      'amao-item-photo',
-      'showcase-amao-room',
-      '午后斜阳里的阿毛',
-      'pet',
-      '2025-03-15',
-      '每天早上替你换满一碗清水。沙发中间那个你趴出来的坑，我到现在都没坐回去。',
-      'demo:amao_photo',
-      null,
-      260 / 310,
-      'polaroid',
-      'back-wall',
-      -0.94,
-      2.02,
-      0,
-      0.92,
-      -0.05,
-      '#F4D58D',
-    ],
-  ];
+  insertShowcaseItemRows(db, buildAmaoShowcaseItemRows(), now);
+}
 
-  for (const row of amaoItems) {
-    db.run(
-      `INSERT INTO room_items (
-        id, room_id, title, love_target, date, story, image_key, audio_key,
-        aspect_ratio, sticker_style, zone, pos_x, pos_y, pos_z, scale, rotation,
-        tape_color, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [...row, now, now] as (string | number | null)[],
-    );
-  }
+/**
+ * One-time upgrade for existing DBs: swap 阿毛的屋's old 2D cartoon stickers for the
+ * real-photo polaroid keepsakes. Idempotent (skips once the new item set is present).
+ */
+function upgradeAmaoShowcaseItems(db: Database): void {
+  const room = db.exec(`SELECT COUNT(*) FROM rooms WHERE id = 'showcase-amao-room'`);
+  if (Number(room[0]?.values[0]?.[0] ?? 0) === 0) return;
+  const done = db.exec(
+    `SELECT COUNT(*) FROM room_items WHERE room_id = 'showcase-amao-room' AND id = 'amao-item-bowl'`,
+  );
+  if (Number(done[0]?.values[0]?.[0] ?? 0) > 0) return;
+
+  const now = Date.now();
+  db.run(`DELETE FROM room_items WHERE room_id = 'showcase-amao-room'`);
+  insertShowcaseItemRows(db, buildAmaoShowcaseItemRows(), now);
 }
 
 /**
