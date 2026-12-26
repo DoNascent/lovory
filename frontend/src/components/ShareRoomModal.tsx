@@ -67,7 +67,8 @@ interface ShareRoomModalProps {
 export function buildRoomShareUrl(room: Pick<ShareableRoomInfo, 'id' | 'isPublic' | 'shareEnabled' | 'shareToken'>): string {
   const origin = typeof window !== 'undefined' ? window.location.origin : 'https://aw.rcc320.com';
   const base = `${origin}/?room=${encodeURIComponent(room.id)}`;
-  if (!room.isPublic && room.shareEnabled !== false && room.shareToken) {
+  // Always carry the owner's share token when available so the link/QR unlocks the link-bound completion reward
+  if (room.shareToken && (room.isPublic || room.shareEnabled !== false)) {
     return `${base}&share=${encodeURIComponent(room.shareToken)}`;
   }
   return base;
@@ -504,8 +505,8 @@ export const ShareRoomModal: React.FC<ShareRoomModalProps> = ({
 
                     <p className="mb-2.5 text-[11px] leading-relaxed text-[#8C7A6E]">
                       {room.itemCount > 0
-                        ? `访客找齐屋里全部 ${room.itemCount} 件物件后，会弹出专属兑奖券；对方可留名登记并保存兑奖凭证图找你兑现。`
-                        : '屋内暂时还没有物件，先添加至少 1 件爱物后，访客才能找齐触发通关奖励。'}
+                        ? `仅通过此分享链接 / 二维码进屋的访客，找齐屋里全部 ${room.itemCount} 件物件后才会解锁该奖励（从「世界」进入的陌生访客看不到奖励）。`
+                        : '屋内暂时还没有物件，先添加至少 1 件爱物后，凭分享链接进屋的访客才能找齐触发奖励。'}
                     </p>
 
                     <div className="flex items-center gap-2">

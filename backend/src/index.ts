@@ -330,7 +330,7 @@ function generateClaimCode(): string {
 }
 
 function hasValidShareAccess(row: RoomRow, shareTokenParam: unknown): boolean {
-  if (row.share_enabled === 0) return false;
+  if (row.is_public !== 1 && row.share_enabled === 0) return false;
   if (!row.share_token) return false;
   const candidate = String(shareTokenParam || '').trim();
   if (candidate.length === 0 || candidate.length !== row.share_token.length) return false;
@@ -347,7 +347,7 @@ async function signMusicUrlIfPresent(musicKey: string | null | undefined): Promi
   }
 }
 
-async function hydrateRoom(row: RoomRow, viewerId?: string) {
+async function hydrateRoom(row: RoomRow, viewerId?: string, viaShareLink = false) {
   const isOwner = viewerId ? row.owner_id === viewerId : false;
   const items = queryAll<ItemRow>(
     'SELECT * FROM room_items WHERE room_id = ? ORDER BY created_at ASC',
@@ -371,7 +371,9 @@ async function hydrateRoom(row: RoomRow, viewerId?: string) {
     likesCount: Number(row.likes_count || 0),
     doorplateStyle: sanitizeDoorplate(row.doorplate_style, 'wood'),
     closingNote: row.closing_note || '',
-    rewardText: row.reward_text || '',
+    // Reward is bound to the owner's share link/QR token: strangers from World never see it!
+    rewardText: isOwner || viaShareLink ? row.reward_text || '' : '',
+    viaShareLink,
     completionsCount: Number(row.completions_count || 0),
     shareEnabled: row.share_enabled !== 0,
     ...(isOwner
@@ -406,7 +408,7 @@ function ensureUserHasStarterRoom(userId: string, nickname: string, isGuest = fa
       roomId,
       userId,
       `${nickname}的暖光小屋`,
-      '把承载心意的物件摆进房间，点底部「布置房间」可自由挪动家具或添加贴纸',
+      '',
       isGuest ? 0 : 1,
       JSON.stringify(DEFAULT_ROOM_FURNITURE),
       generateShareToken(),
@@ -942,7 +944,7 @@ async function bootstrap() {
           likesCount: Number(r.likes_count || 0),
           doorplateStyle: sanitizeDoorplate(r.doorplate_style, 'wood'),
           closingNote: r.closing_note || '',
-          rewardText: r.reward_text || '',
+          rewardText: req.user && r.owner_id === req.user.id ? r.reward_text || '' : '',
           completionsCount: Number(r.completions_count || 0),
           shareEnabled: r.share_enabled !== 0,
           ...(req.user && r.owner_id === req.user.id ? { shareToken: r.share_token || '' } : {}),
@@ -1016,7 +1018,7 @@ async function bootstrap() {
         res.status(403).json({ error: '这是一间私密房间，需屋主开启链接分享或设为公开后方可参观' });
         return;
       }
-      const hydrated = await hydrateRoom(row, req.user?.id);
+      const hydrated = await hydrateRoom(row, req.user?.id, viaShare);
       res.json({ room: hydrated });
     } catch (err) {
       console.error('[Lovory] GET room error:', err);
@@ -1081,8 +1083,10 @@ async function bootstrap() {
     const note = String(req.body?.note || '').trim().slice(0, 100);
     const topItemTitle = String(req.body?.topItemTitle || '').trim().slice(0, 40);
     const topItemSeconds = Math.round(finiteNum(req.body?.topItemSeconds, 0, 0, 3600));
-    const rewardSnapshot = existing.reward_text || '';
-    const claimCode = generateClaimCode();
+    // Only visitors arriving through the owner's share link/QR token unlock the reward & claim code
+    const eligibleForReward = viaShare && Boolean(existing.reward_text?.trim());
+    const rewardSnapshot = eligibleForReward ? existing.reward_text || '' : '';
+    const claimCode = eligibleForReward ? generateClaimCode() : '';
     const compId = `comp-${crypto.randomUUID().slice(0, 10)}`;
 
     runExec(
@@ -1155,7 +1159,10 @@ async function bootstrap() {
     const rewardText = String(req.body?.rewardText || '').trim().slice(0, 60);
     const shareEnabled = req.body?.shareEnabled === false ? 0 : 1;
     const shareToken = generateShareToken();
-    const furniture = sanitizeFurnitureList(req.body?.furniture) || DEFAULT_ROOM_FURNITURE;
+    const layoutTemplate = req.body?.layoutTemplate === 'empty' ? 'empty' : 'classic';
+    const furniture =
+      sanitizeFurnitureList(req.body?.furniture) ||
+      (layoutTemplate === 'empty' ? [] : DEFAULT_ROOM_FURNITURE);
 
     runExec(
       `INSERT INTO rooms (id, owner_id, name, subtitle, love_target, theme_id, is_public, custom_glb_url, furniture_json, likes_count, doorplate_style, closing_note, reward_text, share_enabled, share_token, completions_count, created_at, updated_at)

@@ -8,6 +8,7 @@ interface Sticker3DProps {
   furniture?: FurnitureInstance[];
   isSelected: boolean;
   isEditMode: boolean;
+  celebrateAt?: number;
   onSelect: (item: RoomItem) => void;
 }
 
@@ -96,11 +97,86 @@ export function computeItemWorldTransform(
   }
 }
 
+const DISCOVERY_BURST_DIRS: [number, number, number][] = Array.from({ length: 16 }, (_, i) => {
+  const a = (i / 16) * Math.PI * 2;
+  const r = 0.65 + (i % 3) * 0.28;
+  return [Math.cos(a) * r, Math.sin(a) * r + 0.18, (i % 2 === 0 ? 1 : -1) * 0.22];
+});
+
+const DiscoverySparkleBurst: React.FC<{ triggerAt: number; radius: number }> = ({
+  triggerAt,
+  radius,
+}) => {
+  const meshRef = useRef<THREE.InstancedMesh>(null);
+  const ringRef = useRef<THREE.Mesh>(null);
+  const dummy = useMemo(() => new THREE.Object3D(), []);
+
+  useFrame(() => {
+    const elapsed = triggerAt > 0 ? (performance.now() - triggerAt) / 1000 : 99;
+    // Slight 0.24s arrival delay so the 3D burst erupts right as the card's edge starlight lands!
+    const t = elapsed - 0.24;
+    const dur = 0.95;
+
+    if (ringRef.current) {
+      if (t <= 0 || t >= dur) {
+        ringRef.current.visible = false;
+      } else {
+        ringRef.current.visible = true;
+        const p = t / dur;
+        const ease = 1 - Math.pow(1 - p, 3);
+        const s = 0.45 + ease * 1.65;
+        ringRef.current.scale.set(s, s, 1);
+        const mat = ringRef.current.material as THREE.MeshBasicMaterial;
+        mat.opacity = (1 - p) * 0.85;
+      }
+    }
+
+    if (!meshRef.current) return;
+    if (t <= 0 || t >= dur) {
+      meshRef.current.visible = false;
+      return;
+    }
+    meshRef.current.visible = true;
+    const p = t / dur;
+    const ease = 1 - Math.pow(1 - p, 3);
+    for (let i = 0; i < DISCOVERY_BURST_DIRS.length; i++) {
+      const [dx, dy, dz] = DISCOVERY_BURST_DIRS[i];
+      const spread = radius * (0.25 + ease * 1.15);
+      dummy.position.set(dx * spread, dy * spread + p * 0.14, dz * spread);
+      const starScale = Math.sin(p * Math.PI) * (0.036 + (i % 3) * 0.012);
+      dummy.scale.setScalar(Math.max(0.001, starScale));
+      dummy.rotation.set(p * 3, p * 4 + i, 0);
+      dummy.updateMatrix();
+      meshRef.current.setMatrixAt(i, dummy.matrix);
+    }
+    meshRef.current.instanceMatrix.needsUpdate = true;
+  });
+
+  return (
+    <group position={[0, 0, 0.04]}>
+      <mesh ref={ringRef} visible={false}>
+        <ringGeometry args={[radius * 0.42, radius * 0.5, 32]} />
+        <meshBasicMaterial color="#FFE29A" transparent opacity={0} side={THREE.DoubleSide} />
+      </mesh>
+      <instancedMesh
+        ref={meshRef}
+        args={[undefined, undefined, DISCOVERY_BURST_DIRS.length]}
+        visible={false}
+        frustumCulled={false}
+      >
+        <octahedronGeometry args={[1, 0]} />
+        <meshBasicMaterial color="#FFE6A3" toneMapped={false} />
+      </instancedMesh>
+    </group>
+  );
+};
+
 export const Sticker3D: React.FC<Sticker3DProps> = ({
   item,
   furniture,
   isSelected,
   isEditMode,
+  celebrateAt = 0,
   onSelect,
 }) => {
   const groupRef = useRef<THREE.Group>(null);
@@ -168,17 +244,23 @@ export const Sticker3D: React.FC<Sticker3DProps> = ({
     [item.zone, item.position, item.rotation, width, height, furniture],
   );
 
-  // Smooth tactile hover / selection float
+  // Smooth tactile hover / selection float + Stage-2 discovery bounce when starlight lands!
   useFrame((state, delta) => {
     if (!groupRef.current) return;
-    const targetScale = hovered ? 1.045 : isSelected && isEditMode ? 1.06 : 1.0;
+    const burstT = celebrateAt > 0 ? (performance.now() - celebrateAt) / 1000 - 0.24 : 99;
+    const celebrateBoost =
+      burstT > 0 && burstT < 0.72 ? Math.sin((burstT / 0.72) * Math.PI) * 0.14 : 0;
+    const targetScale =
+      (hovered ? 1.045 : isSelected && isEditMode ? 1.06 : 1.0) + celebrateBoost;
     const cur = groupRef.current.scale.x;
-    const next = THREE.MathUtils.lerp(cur, targetScale, Math.min(1, delta * 10));
+    const next = THREE.MathUtils.lerp(cur, targetScale, Math.min(1, delta * 12));
     groupRef.current.scale.setScalar(next);
 
     if (isSelected && isEditMode) {
       groupRef.current.position.y =
         transform.position[1] + Math.sin(state.clock.elapsedTime * 3.5) * 0.018;
+    } else if (celebrateBoost > 0.001) {
+      groupRef.current.position.y = transform.position[1] + celebrateBoost * 0.35;
     } else {
       groupRef.current.position.y = THREE.MathUtils.lerp(
         groupRef.current.position.y,
@@ -291,6 +373,11 @@ export const Sticker3D: React.FC<Sticker3DProps> = ({
             />
           </mesh>
         </group>
+      )}
+
+      {/* Stage-2 discovery 3D starlight burst when memory card closes */}
+      {celebrateAt > 0 && (
+        <DiscoverySparkleBurst triggerAt={celebrateAt} radius={Math.max(width, height) * 0.72} />
       )}
 
       {/* Soft glowing selection ring in Edit Mode */}

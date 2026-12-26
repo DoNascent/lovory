@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   Check,
+  Compass,
   Gift,
   Heart,
   ImageDown,
@@ -33,6 +34,7 @@ interface MemoryLetterModalProps {
   onClose: () => void;
   onLike: () => void;
   onReExplore: () => void;
+  onGoLobby: () => void;
   onNotify: (msg: string) => void;
 }
 
@@ -49,6 +51,7 @@ export const MemoryLetterModal: React.FC<MemoryLetterModalProps> = ({
   onClose,
   onLike,
   onReExplore,
+  onGoLobby,
   onNotify,
 }) => {
   const [visitorName, setVisitorName] = useState('');
@@ -71,7 +74,7 @@ export const MemoryLetterModal: React.FC<MemoryLetterModalProps> = ({
     room.closingNote?.trim() ||
     room.subtitle?.trim() ||
     '谢谢你认真看完了这间屋子里的每一件珍藏。';
-  const hasReward = Boolean(room.rewardText?.trim());
+  const hasReward = Boolean(room.rewardText?.trim() && (room.viaShareLink || room.isOwner));
   const receiptText = receipt
     ? `你来过这间屋子，在「${receipt.itemTitle}」前停留了 ${receipt.seconds} 秒`
     : undefined;
@@ -223,7 +226,11 @@ export const MemoryLetterModal: React.FC<MemoryLetterModalProps> = ({
                 <div className="flex items-center justify-between gap-2">
                   <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[#C85D48]">
                     <Gift className="h-3.5 w-3.5" />
-                    <span>屋主为你准备的通关奖励</span>
+                    <span>
+                      {room.isOwner && !room.viaShareLink
+                        ? '通关奖励预览（仅凭分享链接进屋可见）'
+                        : '屋主为你准备的通关奖励'}
+                    </span>
                   </span>
                   {completion?.claimCode && (
                     <span className="rounded-md bg-white px-2 py-0.5 font-mono text-[11px] font-bold text-[#C85D48] shadow-sm">
@@ -292,7 +299,7 @@ export const MemoryLetterModal: React.FC<MemoryLetterModalProps> = ({
                     已以「<strong>{completion.visitorName}</strong>」记入屋主访客榜
                   </span>
                 </div>
-                {completion.claimCode && (
+                {hasReward && completion.claimCode && (
                   <span className="font-mono text-[11px] font-bold text-emerald-700">
                     {completion.claimCode}
                   </span>
@@ -300,45 +307,60 @@ export const MemoryLetterModal: React.FC<MemoryLetterModalProps> = ({
               </div>
             )}
 
-            {/* Action Buttons */}
-            <div className="flex flex-wrap items-center justify-center gap-2">
-              <button
-                type="button"
-                disabled={isBusy}
-                onClick={() => void handleSaveVoucher()}
-                className="inline-flex items-center gap-1.5 rounded-2xl bg-[#3A2E28] px-4 py-2.5 text-xs font-bold text-white shadow-sm transition hover:bg-[#2B221E] disabled:opacity-50"
-              >
-                {savingVoucher ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                ) : (
-                  <ImageDown className="h-3.5 w-3.5 text-[#F29F80]" />
-                )}
-                <span>{hasReward ? '保存兑奖凭证图' : '保存纪念凭证图'}</span>
-              </button>
-
-              {canLike && (
+            {/* Two-Tier Balanced Action Layout */}
+            <div className="space-y-2.5">
+              {/* Row 1: Two symmetric primary buttons */}
+              <div className="grid grid-cols-2 gap-2.5">
                 <button
                   type="button"
-                  onClick={onLike}
-                  className={`inline-flex items-center gap-1.5 rounded-2xl border px-3.5 py-2.5 text-xs font-semibold transition ${
-                    hasLiked
-                      ? 'border-rose-200 bg-rose-50 text-rose-600'
-                      : 'border-[#E2CEB3] bg-white text-[#3A2E28] hover:bg-[#FAF2E8]'
-                  }`}
+                  disabled={isBusy}
+                  onClick={() => void handleSaveVoucher()}
+                  className="inline-flex items-center justify-center gap-1.5 rounded-2xl bg-[#3A2E28] px-3 py-2.5 text-xs font-bold text-white shadow-sm transition hover:bg-[#2B221E] disabled:opacity-50"
                 >
-                  <Heart className={`h-3.5 w-3.5 ${hasLiked ? 'fill-current text-rose-500' : 'text-[#D97B66]'}`} />
-                  <span>{hasLiked ? '已点赞' : '点个赞'}</span>
+                  {savingVoucher ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <ImageDown className="h-3.5 w-3.5 shrink-0 text-[#F29F80]" />
+                  )}
+                  <span className="truncate">{hasReward ? '保存兑奖凭证' : '保存纪念凭证'}</span>
                 </button>
-              )}
 
-              <button
-                type="button"
-                onClick={onReExplore}
-                className="inline-flex items-center gap-1 rounded-2xl px-3 py-2.5 text-xs font-medium text-[#7E6C60] transition hover:bg-[#EFE3D1]/70 hover:text-[#3A2E28]"
-              >
-                <RotateCcw className="h-3.5 w-3.5" />
-                <span>再逛一遍</span>
-              </button>
+                <button
+                  type="button"
+                  onClick={onGoLobby}
+                  className="inline-flex items-center justify-center gap-1.5 rounded-2xl border border-[#DFCBB3] bg-[#FAF4EB] px-3 py-2.5 text-xs font-bold text-[#3A2E28] transition hover:bg-[#F3E7D7]"
+                >
+                  <Compass className="h-3.5 w-3.5 shrink-0 text-[#D97B66]" />
+                  <span>返回世界</span>
+                </button>
+              </div>
+
+              {/* Row 2: Lightweight secondary utility bar */}
+              <div className="flex items-center justify-center gap-2 pt-0.5">
+                {canLike && (
+                  <button
+                    type="button"
+                    onClick={onLike}
+                    className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-semibold transition ${
+                      hasLiked
+                        ? 'border-rose-200 bg-rose-50 text-rose-600'
+                        : 'border-[#E6D6C2] bg-white text-[#5A4A40] hover:bg-[#FAF2E8]'
+                    }`}
+                  >
+                    <Heart className={`h-3.5 w-3.5 ${hasLiked ? 'fill-current text-rose-500' : 'text-[#D97B66]'}`} />
+                    <span>{hasLiked ? '已点赞' : '点个赞'}</span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={onReExplore}
+                  className="inline-flex items-center gap-1 rounded-full px-3.5 py-1.5 text-xs font-medium text-[#7E6C60] transition hover:bg-[#EFE3D1]/70 hover:text-[#3A2E28]"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  <span>再逛一遍</span>
+                </button>
+              </div>
             </div>
           </motion.div>
         </motion.div>

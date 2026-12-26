@@ -2,14 +2,12 @@ import React, { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 import {
   ArrowRight,
-  Compass,
   Globe,
   Heart,
   Home,
   Loader2,
   Lock,
   Plus,
-  Settings,
   Share2,
   SlidersHorizontal,
   Trash2,
@@ -26,7 +24,6 @@ import { ROOM_THEMES, THEME_LIST } from '../data/themes';
 import { OSS_IMG_CORS } from '../utils/api';
 import { MeadowMood } from './MeadowHomeScene';
 import { ConfirmDialogState } from './ConfirmModal';
-import { SettingsModal } from './SettingsModal';
 
 interface MyHouseViewProps {
   user: AuthUser | null;
@@ -40,16 +37,14 @@ interface MyHouseViewProps {
     loveTarget: LoveTarget;
     themeId: RoomThemeId;
     isPublic: boolean;
+    layoutTemplate: 'classic' | 'empty';
   }) => Promise<void>;
   onEditRoom: (room: RoomSummary) => void;
-  onUpdateNickname: (nickname: string) => Promise<void>;
   onTogglePublic: (room: RoomSummary) => Promise<void>;
   onDeleteRoom: (id: string) => Promise<void>;
   onShareRoom: (room: RoomSummary) => void;
-  onGoLobby: () => void;
   onGoLanding: () => void;
   onOpenAuth: () => void;
-  onLogout: () => void;
   onRequestConfirm: (dialog: ConfirmDialogState) => void;
 }
 
@@ -61,30 +56,27 @@ export const MyHouseView: React.FC<MyHouseViewProps> = ({
   onOpenRoom,
   onCreateRoom,
   onEditRoom,
-  onUpdateNickname,
   onTogglePublic,
   onDeleteRoom,
   onShareRoom,
-  onGoLobby,
   onGoLanding,
   onOpenAuth,
-  onLogout,
   onRequestConfirm,
 }) => {
   const [creating, setCreating] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [settingsOpen, setSettingsOpen] = useState(false);
   const [name, setName] = useState('');
   const [subtitle, setSubtitle] = useState('');
   const [loveTarget, setLoveTarget] = useState<LoveTarget>('partner');
   const [themeId, setThemeId] = useState<RoomThemeId>('cream-wood');
+  const [layoutTemplate, setLayoutTemplate] = useState<'classic' | 'empty'>('classic');
   const [isPublic, setIsPublic] = useState(true);
   const [formError, setFormError] = useState('');
   const [failedCovers, setFailedCovers] = useState<Record<string, string>>({});
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || hasExternalModal || settingsOpen) return;
+      if (e.key !== 'Escape' || hasExternalModal) return;
       if (creating) {
         setCreating(false);
         return;
@@ -92,15 +84,8 @@ export const MyHouseView: React.FC<MyHouseViewProps> = ({
       onGoLanding();
     };
     window.addEventListener('keydown', onKey);
-    const cardGlassClass =
-    meadowMood === 'night'
-      ? 'border-white/20 bg-[#10182B]/60 text-white'
-      : meadowMood === 'golden'
-        ? 'border-white/25 bg-[#1F1713]/50 text-white'
-        : 'border-white/30 bg-[#142228]/45 text-white';
-
-  return () => window.removeEventListener('keydown', onKey);
-  }, [onGoLanding, settingsOpen, creating, hasExternalModal]);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onGoLanding, creating, hasExternalModal]);
 
   const handleCreate = async (e?: React.FormEvent) => {
     e?.preventDefault();
@@ -118,6 +103,7 @@ export const MyHouseView: React.FC<MyHouseViewProps> = ({
         loveTarget,
         themeId,
         isPublic,
+        layoutTemplate,
       });
       setName('');
       setSubtitle('');
@@ -148,43 +134,10 @@ export const MyHouseView: React.FC<MyHouseViewProps> = ({
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
-      transition={{ duration: 0.24 }}
+      transition={{ duration: 0.2 }}
       className={`lovory-scroll fixed inset-0 z-30 h-full w-full overflow-y-auto backdrop-blur-md ${backdropStyle}`}
     >
-      {/* Clean Aligned Top Bar (Same unified style as World page, zero floating brand badge!) */}
-      <header className="sticky top-0 z-20 px-4 py-4 sm:px-8 sm:py-5">
-        <div className="mx-auto flex max-w-6xl items-center justify-end gap-2">
-          <button
-            onClick={onGoLobby}
-            className="inline-flex items-center gap-1.5 rounded-full border border-white/25 bg-black/25 px-3.5 py-2 text-xs font-semibold text-white shadow-sm backdrop-blur-xl transition hover:bg-black/35"
-          >
-            <Compass className="h-3.5 w-3.5" />
-            <span>世界</span>
-          </button>
-
-          {user && (
-            <button
-              onClick={() => setSettingsOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-full border border-white/25 bg-black/25 px-3.5 py-2 text-xs font-semibold text-white shadow-sm backdrop-blur-xl transition hover:bg-black/35"
-              title="个人档案与账号设置"
-            >
-              <Settings className="h-3.5 w-3.5" />
-              <span>设置</span>
-            </button>
-          )}
-
-          <button
-            onClick={onGoLanding}
-            className="flex h-9 w-9 items-center justify-center rounded-full border border-white/25 bg-black/25 text-white shadow-sm backdrop-blur-xl transition hover:bg-black/35"
-            title="返回首页"
-            aria-label="关闭我的房子返回首页"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-      </header>
-
-      <main className="mx-auto max-w-6xl px-4 pb-16 pt-1 sm:px-8 sm:pt-2">
+      <main className="mx-auto max-w-6xl px-4 pb-16 pt-20 sm:px-8 sm:pt-24">
         {!user ? (
           <div className="mx-auto mt-10 max-w-md rounded-3xl border border-white/50 bg-[#FFFDF9]/90 p-8 text-center text-[#3A2E28] shadow-2xl backdrop-blur-xl">
             <span className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-[#FBEAE2] text-[#D46B57]">
@@ -220,16 +173,18 @@ export const MyHouseView: React.FC<MyHouseViewProps> = ({
                 </p>
               </div>
 
-              <button
-                onClick={() => {
-                  setFormError('');
-                  setCreating(true);
-                }}
-                className="inline-flex shrink-0 items-center justify-center gap-1.5 self-start rounded-2xl bg-gradient-to-r from-[#E2856D] to-[#D46755] px-5 py-2.5 text-xs font-bold text-white shadow-[0_10px_28px_-6px_rgba(212,103,85,0.55)] transition hover:brightness-105 active:scale-95 sm:self-auto"
-              >
-                <Plus className="h-4 w-4" />
-                <span>创建房间</span>
-              </button>
+              {!creating && (
+                <button
+                  onClick={() => {
+                    setFormError('');
+                    setCreating(true);
+                  }}
+                  className="inline-flex shrink-0 items-center justify-center gap-1.5 self-start rounded-2xl bg-gradient-to-r from-[#E2856D] to-[#D46755] px-5 py-2.5 text-xs font-bold text-white shadow-[0_10px_28px_-6px_rgba(212,103,85,0.55)] transition hover:brightness-105 active:scale-95 sm:self-auto"
+                >
+                  <Plus className="h-4 w-4" />
+                  <span>创建房间</span>
+                </button>
+              )}
             </section>
 
             {/* Inline Create New Room Panel */}
@@ -316,7 +271,52 @@ export const MyHouseView: React.FC<MyHouseViewProps> = ({
 
                 <div className="mt-4">
                   <label className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-[#5A4A40]">
-                    <span>房间画风</span>
+                    <span>房间模板</span>
+                    <span className="rounded bg-rose-50 px-1.5 py-0.5 text-[10px] font-semibold text-rose-600">
+                      必填
+                    </span>
+                  </label>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <button
+                      type="button"
+                      onClick={() => setLayoutTemplate('classic')}
+                      className={`rounded-2xl border p-3 text-left transition ${
+                        layoutTemplate === 'classic'
+                          ? 'border-[#D97B66] bg-[#FDF1EC]'
+                          : 'border-[#E7D8C5] bg-white hover:bg-[#FAF4EB]'
+                      }`}
+                    >
+                      <div className="flex items-center gap-1.5 text-xs font-bold text-[#3A2E28]">
+                        <span>经典精装</span>
+                        <span className="rounded-full bg-[#D97B66]/15 px-1.5 py-0.5 text-[10px] font-semibold text-[#C85D48]">
+                          推荐
+                        </span>
+                      </div>
+                      <div className="mt-0.5 text-[10px] text-[#8C7A6E]">
+                        自带床、书桌、展示架与黑胶柜，进来就能摆物件，家具也可自由挪动
+                      </div>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setLayoutTemplate('empty')}
+                      className={`rounded-2xl border p-3 text-left transition ${
+                        layoutTemplate === 'empty'
+                          ? 'border-[#D97B66] bg-[#FDF1EC]'
+                          : 'border-[#E7D8C5] bg-white hover:bg-[#FAF4EB]'
+                      }`}
+                    >
+                      <div className="text-xs font-bold text-[#3A2E28]">空白房间</div>
+                      <div className="mt-0.5 text-[10px] text-[#8C7A6E]">
+                        纯净空房间，从零按自己想法挑选家具和贴纸自由搭配
+                      </div>
+                    </button>
+                  </div>
+                </div>
+
+                <div className="mt-4">
+                  <label className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-[#5A4A40]">
+                    <span>主题色</span>
                     <span className="rounded bg-rose-50 px-1.5 py-0.5 text-[10px] font-semibold text-rose-600">
                       必填
                     </span>
@@ -549,37 +549,13 @@ export const MyHouseView: React.FC<MyHouseViewProps> = ({
                   <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-white/15">
                     <Plus className="h-5 w-5" />
                   </span>
-                  <span className="font-serif text-sm font-bold">创建新房间</span>
-                  <span className="text-[11px] text-white/75">
-                    爱人 · 老己 · 宠物 · 偶像 · 虚拟角色
-                  </span>
+                  <span className="font-serif text-sm font-bold tracking-wider">- 创建新房间 -</span>
                 </button>
               </div>
             </section>
           </>
         )}
       </main>
-
-      {/* Dedicated Settings Modal (个人档案修改昵称 + 危险红色退出登录二次确认) */}
-      <SettingsModal
-        open={settingsOpen}
-        user={user}
-        disableEscape={hasExternalModal}
-        onClose={() => setSettingsOpen(false)}
-        onUpdateNickname={onUpdateNickname}
-        onRequestLogout={() =>
-          onRequestConfirm({
-            title: '确定退出当前账号吗？',
-            description: '退出后可以随时重新登录，你的房间和贴纸素材都会安全保留在云端。',
-            confirmLabel: '确认退出',
-            tone: 'danger',
-            onConfirm: () => {
-              setSettingsOpen(false);
-              onLogout();
-            },
-          })
-        }
-      />
     </motion.div>
   );
 };

@@ -16,6 +16,7 @@ import {
   Mic,
   Moon,
   Palette,
+  Settings,
   Share2,
   SlidersHorizontal,
   Sofa,
@@ -115,6 +116,9 @@ const ShareRoomModal = React.lazy(() =>
 const VinylPanel = React.lazy(() =>
   import('./components/VinylPanel').then((m) => ({ default: m.VinylPanel })),
 );
+const SettingsModal = React.lazy(() =>
+  import('./components/SettingsModal').then((m) => ({ default: m.SettingsModal })),
+);
 
 const LIKED_ROOMS_KEY = 'lovory_liked_rooms_v1';
 const TIME_OF_DAY_KEY = 'lovory_timeofday_v1';
@@ -172,7 +176,11 @@ export default function App() {
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
   const [selectedFurnitureId, setSelectedFurnitureId] = useState<string | null>(null);
   const [viewingItem, setViewingItem] = useState<RoomItem | null>(null);
+  const [viewingItemIsNew, setViewingItemIsNew] = useState(false);
+  const [celebratingItem, setCelebratingItem] = useState<{ id: string; at: number } | null>(null);
+  const [sparkleFlight, setSparkleFlight] = useState<{ x: number; y: number; at: number } | null>(null);
   const [editingRoom, setEditingRoom] = useState<EditableRoomMeta | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
 
   const [isEditMode, setIsEditMode] = useState(false);
   const [editTab, setEditTab] = useState<'furniture' | 'stickers'>('furniture');
@@ -340,6 +348,7 @@ export default function App() {
       if (e.key === 'Escape') {
         if (confirmDialog) return;
         if (shareModalRoom) setShareModalRoom(null);
+        else if (settingsOpen) setSettingsOpen(false);
         else if (finaleOpen) setFinaleOpen(false);
         else if (studioOpen) setStudioOpen(false);
         else if (authOpen) setAuthOpen(false);
@@ -398,6 +407,7 @@ export default function App() {
     viewingItem,
     finaleOpen,
     shareModalRoom,
+    settingsOpen,
     confirmDialog,
     itemsDrawerOpen,
     themeDrawerOpen,
@@ -713,17 +723,22 @@ export default function App() {
 
   // === KEEPSAKE COLLECTION & REAL DWELL-TIME RECEIPT ===
   const handleOpenMemoryCard = (item: RoomItem) => {
+    const isNew = !collectedItemIds.has(item.id);
+    setViewingItemIsNew(isNew);
     setViewingItem(item);
     cardOpenAtRef.current = { id: item.id, title: item.title, openedAt: Date.now() };
-    setCollectedItemIds((prev) => {
-      if (prev.has(item.id)) return prev;
-      const next = new Set(prev);
-      next.add(item.id);
-      return next;
-    });
+    if (isNew) {
+      setCollectedItemIds((prev) => {
+        if (prev.has(item.id)) return prev;
+        const next = new Set(prev);
+        next.add(item.id);
+        return next;
+      });
+    }
   };
 
   const handleCloseMemoryCard = () => {
+    const closedItemId = viewingItem?.id || cardOpenAtRef.current?.id || null;
     // Accumulate authentic viewing dwell time on this keepsake card
     if (cardOpenAtRef.current) {
       const { id, title, openedAt } = cardOpenAtRef.current;
@@ -737,6 +752,15 @@ export default function App() {
     }
 
     setViewingItem(null);
+
+    // Stage-2 discovery feedback: launch starlight from card edges onto the found 3D keepsake!
+    if (closedItemId && !isEditMode && !isEditModeRef.current) {
+      const at = performance.now();
+      setCelebratingItem({ id: closedItemId, at });
+      window.setTimeout(() => {
+        setCelebratingItem((cur) => (cur && cur.at === at ? null : cur));
+      }, 1450);
+    }
 
     // Check if ALL user-uploaded keepsakes in this room are now lit! (Never counts preset furniture)
     const totalKeepsakes = activeRoom.items.length;
@@ -969,6 +993,7 @@ export default function App() {
     loveTarget: LoveTarget;
     themeId: RoomThemeId;
     isPublic: boolean;
+    layoutTemplate: 'classic' | 'empty';
   }) => {
     const created = await createRoom(payload);
     readyRoomIdRef.current = null;
@@ -976,13 +1001,20 @@ export default function App() {
     setActiveRoom(created);
     setSelectedItemId(null);
     setSelectedFurnitureId(null);
-    setIsEditMode(false);
+    setIsEditMode(payload.layoutTemplate === 'empty');
+    if (payload.layoutTemplate === 'empty') {
+      setEditTab('furniture');
+    }
     setView('room');
     const url = new URL(window.location.href);
     url.searchParams.set('room', created.id);
     window.history.replaceState({}, '', url.toString());
     await refreshCloudLists(user);
-    notify(`新房间「${created.name}」已建好，自带默认精装，随时可自由挪家具！`);
+    notify(
+      payload.layoutTemplate === 'empty'
+        ? `空白房间「${created.name}」已建好，先挑几件喜欢的家具放进来吧！`
+        : `新房间「${created.name}」已建好，随时可点底部「布置房间」挪家具或贴爱物！`,
+    );
   };
 
   const handleTogglePublic = async (room: RoomSummary) => {
@@ -1364,20 +1396,97 @@ export default function App() {
         />
       )}
 
+      {/* === UNIFIED ANIMATED TOP NAV BAR FOR WORLD & MY HOUSE === */}
+      {(view === 'lobby' || view === 'house') && (
+        <header className="pointer-events-none fixed inset-x-0 top-0 z-40 px-4 py-4 sm:px-8 sm:py-5">
+          <div className="mx-auto flex max-w-6xl items-center justify-end gap-2">
+            {/* Shared segmented nav tabs with smooth sliding active underline */}
+            <nav
+              aria-label="页面导航"
+              className="pointer-events-auto flex items-center gap-0.5 rounded-full border border-white/25 bg-black/30 p-1 shadow-sm backdrop-blur-xl"
+            >
+              <button
+                type="button"
+                onClick={() => navigateTo('lobby')}
+                className={`relative inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
+                  view === 'lobby' ? 'text-white' : 'text-white/70 hover:text-white'
+                }`}
+              >
+                <Compass className="h-3.5 w-3.5" />
+                <span>世界</span>
+                {view === 'lobby' && (
+                  <motion.span
+                    layoutId="lovory-overlay-nav-underline"
+                    transition={{ type: 'spring', stiffness: 460, damping: 34 }}
+                    className="absolute inset-x-3 bottom-0.5 h-[2.5px] rounded-full bg-[#F29F80] shadow-[0_0_8px_rgba(242,159,128,0.85)]"
+                  />
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => (user ? navigateTo('house') : setAuthOpen(true))}
+                className={`relative inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
+                  view === 'house' ? 'text-white' : 'text-white/70 hover:text-white'
+                }`}
+              >
+                <Home className="h-3.5 w-3.5" />
+                <span>我的房子</span>
+                {view === 'house' && (
+                  <motion.span
+                    layoutId="lovory-overlay-nav-underline"
+                    transition={{ type: 'spring', stiffness: 460, damping: 34 }}
+                    className="absolute inset-x-3 bottom-0.5 h-[2.5px] rounded-full bg-[#F29F80] shadow-[0_0_8px_rgba(242,159,128,0.85)]"
+                  />
+                )}
+              </button>
+            </nav>
+
+            {user ? (
+              <button
+                type="button"
+                onClick={() => setSettingsOpen(true)}
+                className="pointer-events-auto inline-flex items-center gap-1.5 rounded-full border border-white/25 bg-black/30 px-3.5 py-2 text-xs font-semibold text-white shadow-sm backdrop-blur-xl transition hover:bg-black/40"
+                title="个人档案与账号设置"
+              >
+                <Settings className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">设置</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setAuthOpen(true)}
+                className="pointer-events-auto inline-flex items-center gap-1.5 rounded-full bg-gradient-to-r from-[#E2856D] to-[#D46755] px-3.5 py-2 text-xs font-semibold text-white shadow-soft transition hover:brightness-105"
+              >
+                <User className="h-3.5 w-3.5" />
+                <span>登录</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => navigateTo('landing')}
+              className="pointer-events-auto flex h-9 w-9 items-center justify-center rounded-full border border-white/25 bg-black/30 text-white shadow-sm backdrop-blur-xl transition hover:bg-black/40"
+              title="返回首页"
+              aria-label="返回首页"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        </header>
+      )}
+
       {/* === WORLD BULLETIN BOARD OVERLAY (Floats over blurred 3D meadow!) === */}
       <Suspense fallback={null}>
         <AnimatePresence>
           {view === 'lobby' && (
             <LobbyView
-              user={user}
               rooms={publicRooms}
               likedIds={likedIds}
               meadowMood={meadowMood}
               onOpenRoom={(id) => void openRoomById(id, true)}
               onLikeRoom={(id) => void handleLikeRoom(id)}
-              onGoLanding={() => navigateTo('landing')}
               onGoMyHouse={() => (user ? navigateTo('house') : setAuthOpen(true))}
-              onOpenAuth={() => setAuthOpen(true)}
             />
           )}
         </AnimatePresence>
@@ -1391,7 +1500,9 @@ export default function App() {
               user={user}
               myRooms={myRooms}
               meadowMood={meadowMood}
-              hasExternalModal={Boolean(shareModalRoom || confirmDialog || editingRoom || authOpen)}
+              hasExternalModal={Boolean(
+                shareModalRoom || settingsOpen || confirmDialog || editingRoom || authOpen,
+              )}
               onOpenRoom={(id) => void openRoomById(id, true)}
               onCreateRoom={handleCreateRoom}
               onEditRoom={(r) =>
@@ -1405,14 +1516,11 @@ export default function App() {
                   closingNote: r.closingNote,
                 })
               }
-              onUpdateNickname={handleUpdateNickname}
               onTogglePublic={handleTogglePublic}
               onDeleteRoom={handleDeleteRoom}
               onShareRoom={handleShareFromMyHouse}
-              onGoLobby={() => navigateTo('lobby')}
               onGoLanding={() => navigateTo('landing')}
               onOpenAuth={() => setAuthOpen(true)}
-              onLogout={() => void handleLogout()}
               onRequestConfirm={setConfirmDialog}
             />
           )}
@@ -1452,6 +1560,7 @@ export default function App() {
               isFinaleWarm={finaleTriggered}
               selectedItemId={selectedItemId}
               selectedFurnitureId={selectedFurnitureId}
+              celebratingItem={celebratingItem}
               isEditMode={isEditMode && canEdit}
               editTab={editTab}
               autoRotate={false}
@@ -1487,8 +1596,56 @@ export default function App() {
               onDragFurniture={(id, position) => handleUpdateFurniture(id, { position })}
               onDragEnd={flushPendingSaves}
               onRoomReady={handleRoomReady}
+              onProjectCelebrateTarget={(pos) => {
+                setSparkleFlight(pos);
+                window.setTimeout(() => {
+                  setSparkleFlight((cur) => (cur && cur.at === pos.at ? null : cur));
+                }, 900);
+              }}
             />
           </Suspense>
+
+          {/* Stage-2 Starlight Flight: glowing sparks sweep from closed card edges directly onto the found 3D keepsake */}
+          <AnimatePresence>
+            {sparkleFlight && (
+              <div
+                key={sparkleFlight.at}
+                className="pointer-events-none fixed inset-0 z-30 overflow-hidden"
+              >
+                {[
+                  { ox: -150, oy: -120, delay: 0.0, size: 15 },
+                  { ox: 150, oy: -115, delay: 0.03, size: 14 },
+                  { ox: -175, oy: 15, delay: 0.05, size: 12 },
+                  { ox: 175, oy: 20, delay: 0.02, size: 13 },
+                  { ox: -125, oy: 135, delay: 0.06, size: 14 },
+                  { ox: 125, oy: 130, delay: 0.04, size: 15 },
+                  { ox: 0, oy: -155, delay: 0.07, size: 12 },
+                  { ox: 0, oy: 155, delay: 0.08, size: 11 },
+                ].map((mote, i) => {
+                  const startX = (typeof window !== 'undefined' ? window.innerWidth / 2 : 640) + mote.ox;
+                  const startY = (typeof window !== 'undefined' ? window.innerHeight / 2 : 400) + mote.oy;
+                  return (
+                    <motion.span
+                      key={i}
+                      initial={{ opacity: 0, x: startX, y: startY, scale: 0.4, rotate: 0 }}
+                      animate={{
+                        opacity: [0, 1, 0.95, 0],
+                        x: [startX, (startX + sparkleFlight.x) / 2 + mote.ox * 0.22, sparkleFlight.x],
+                        y: [startY, (startY + sparkleFlight.y) / 2 - 42, sparkleFlight.y],
+                        scale: [0.4, 1.25, 0.85, 0.15],
+                        rotate: 160,
+                      }}
+                      transition={{ duration: 0.62, delay: mote.delay, ease: [0.22, 1, 0.36, 1] }}
+                      style={{ fontSize: mote.size }}
+                      className="absolute left-0 top-0 -translate-x-1/2 -translate-y-1/2 text-[#FFE199] drop-shadow-[0_0_10px_rgba(255,204,112,0.95)]"
+                    >
+                      ✦
+                    </motion.span>
+                  );
+                })}
+              </div>
+            )}
+          </AnimatePresence>
 
           {/* === INTERACTIVE 3D ROOM HUD === */}
           {(
@@ -1737,7 +1894,7 @@ export default function App() {
                       setItemsDrawerOpen(false);
                     }}
                     className={`inline-flex items-center gap-1.5 rounded-2xl border px-2.5 py-2 text-xs font-semibold shadow-soft backdrop-blur-md transition sm:px-3 sm:py-2.5 ${hudGlass}`}
-                    title="切换房间画风"
+                    title="切换房间主题色"
                   >
                     <Palette className="h-4 w-4 text-[#D97B66]" />
                     <span className="hidden sm:inline">{theme.name}</span>
@@ -1845,12 +2002,12 @@ export default function App() {
                       >
                         <div className="flex items-center justify-between px-2 py-1">
                           <span className={`text-[11px] font-medium ${hudSubtleText}`}>
-                            实时切换房间氛围
+                            切换房间主题色
                           </span>
                           <button
                             onClick={() => setThemeDrawerOpen(false)}
                             className="flex h-6 w-6 items-center justify-center rounded-lg opacity-70 transition hover:bg-black/5 hover:opacity-100"
-                            aria-label="关闭房间画风菜单"
+                            aria-label="关闭主题色菜单"
                           >
                             <X className="h-3.5 w-3.5" />
                           </button>
@@ -2076,6 +2233,7 @@ export default function App() {
         {viewingItem && (
           <MemoryCardModal
             item={viewingItem}
+            isFirstDiscovery={viewingItemIsNew}
             canEdit={canEdit}
             onClose={handleCloseMemoryCard}
             onUpdateItem={handleUpdateItemImmediate}
@@ -2114,6 +2272,10 @@ export default function App() {
             onClose={() => setFinaleOpen(false)}
             onLike={() => void handleLikeRoom(activeRoom.id)}
             onReExplore={handleReExploreRoom}
+            onGoLobby={() => {
+              setFinaleOpen(false);
+              navigateTo('lobby');
+            }}
             onNotify={notify}
           />
         )}
@@ -2149,6 +2311,28 @@ export default function App() {
             room={editingRoom}
             onClose={() => setEditingRoom(null)}
             onSave={handleSaveRoomMeta}
+          />
+        )}
+
+        {settingsOpen && (
+          <SettingsModal
+            open={settingsOpen}
+            user={user}
+            disableEscape={Boolean(confirmDialog)}
+            onClose={() => setSettingsOpen(false)}
+            onUpdateNickname={handleUpdateNickname}
+            onRequestLogout={() =>
+              setConfirmDialog({
+                title: '确定退出当前账号吗？',
+                description: '退出后可以随时重新登录，你的房间和贴纸都会安全保留在云端。',
+                confirmLabel: '确认退出',
+                tone: 'danger',
+                onConfirm: () => {
+                  setSettingsOpen(false);
+                  void handleLogout();
+                },
+              })
+            }
           />
         )}
       </Suspense>

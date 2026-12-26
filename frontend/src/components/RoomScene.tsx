@@ -41,6 +41,7 @@ interface RoomSceneProps {
   isFinaleWarm?: boolean;
   selectedItemId: string | null;
   selectedFurnitureId: string | null;
+  celebratingItem?: { id: string; at: number } | null;
   isEditMode: boolean;
   editTab: 'furniture' | 'stickers';
   autoRotate?: boolean;
@@ -52,6 +53,7 @@ interface RoomSceneProps {
   onDragFurniture?: (id: string, position: [number, number, number]) => void;
   onDragEnd?: () => void;
   onRoomReady?: (roomId: string) => void;
+  onProjectCelebrateTarget?: (pos: { x: number; y: number; at: number }) => void;
 }
 
 function applyThemeAndTintToObject(
@@ -1332,6 +1334,43 @@ const DragRaycastController: React.FC<{
   return null;
 };
 
+/**
+ * Projects a celebrated item's 3D world position to 2D viewport coordinates so closing the
+ * memory card launches starlight motes directly from the card edges onto that exact 3D keepsake!
+ */
+const CelebrateTargetProjector: React.FC<{
+  celebratingItem: { id: string; at: number } | null;
+  items: RoomItem[];
+  furnitureList: FurnitureInstance[];
+  onProjected?: (pos: { x: number; y: number; at: number }) => void;
+}> = ({ celebratingItem, items, furnitureList, onProjected }) => {
+  const { camera, gl } = useThree();
+  const lastAtRef = useRef(0);
+
+  useEffect(() => {
+    if (!celebratingItem || celebratingItem.at === lastAtRef.current || !onProjected) return;
+    const item = items.find((it) => it.id === celebratingItem.id);
+    if (!item) return;
+    lastAtRef.current = celebratingItem.at;
+
+    const baseHeight = item.zone === 'shelf' ? 0.68 : item.zone === 'floor' ? 1.05 : 0.86;
+    const h = baseHeight * item.scale;
+    const ratio = Math.max(0.35, Math.min(2.6, item.aspectRatio || 1));
+    const w = h * ratio;
+    const tf = computeItemWorldTransform(item.zone, item.position, item.rotation, w, h, furnitureList);
+    // Room group is offset by [0, -1.05, 0]
+    const worldVec = new THREE.Vector3(tf.position[0], tf.position[1] - 1.05, tf.position[2]);
+    worldVec.project(camera);
+
+    const rect = gl.domElement.getBoundingClientRect();
+    const x = rect.left + (worldVec.x * 0.5 + 0.5) * rect.width;
+    const y = rect.top + (-worldVec.y * 0.5 + 0.5) * rect.height;
+    onProjected({ x, y, at: celebratingItem.at });
+  }, [celebratingItem, items, furnitureList, camera, gl, onProjected]);
+
+  return null;
+};
+
 export const RoomScene: React.FC<RoomSceneProps> = ({
   room,
   theme,
@@ -1342,6 +1381,7 @@ export const RoomScene: React.FC<RoomSceneProps> = ({
   isFinaleWarm = false,
   selectedItemId,
   selectedFurnitureId,
+  celebratingItem = null,
   isEditMode,
   editTab,
   autoRotate = false,
@@ -1353,6 +1393,7 @@ export const RoomScene: React.FC<RoomSceneProps> = ({
   onDragFurniture,
   onDragEnd,
   onRoomReady,
+  onProjectCelebrateTarget,
 }) => {
   const furnitureList = room.furniture ?? DEFAULT_ROOM_FURNITURE;
   const joystickRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
@@ -1585,6 +1626,7 @@ export const RoomScene: React.FC<RoomSceneProps> = ({
                 furniture={furnitureList}
                 isSelected={item.id === selectedItemId && editTab === 'stickers'}
                 isEditMode={isEditMode}
+                celebrateAt={celebratingItem?.id === item.id ? celebratingItem.at : 0}
                 onSelect={onSelectItem}
               />
             ))}
@@ -1627,6 +1669,13 @@ export const RoomScene: React.FC<RoomSceneProps> = ({
             color={isFinaleWarm ? '#FFE099' : isNight ? theme.night.particleColor : theme.particleColor}
           />
         </group>
+
+        <CelebrateTargetProjector
+          celebratingItem={celebratingItem}
+          items={room.items}
+          furnitureList={furnitureList}
+          onProjected={onProjectCelebrateTarget}
+        />
 
         <DragRaycastController
           dragTarget={dragTarget}

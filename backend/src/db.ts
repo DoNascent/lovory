@@ -165,6 +165,11 @@ export async function initDatabase(): Promise<Database> {
     );
 
     CREATE INDEX IF NOT EXISTS idx_completions_room ON room_completions(room_id, created_at);
+
+    CREATE TABLE IF NOT EXISTS app_meta (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL
+    );
   `);
 
   // Safe migrations for existing lovory.sqlite databases
@@ -192,6 +197,22 @@ export async function initDatabase(): Promise<Database> {
   seedShowcaseRooms(dbInstance);
   seedAmaoShowcaseRoom(dbInstance);
   seedMyShowcaseRoom(dbInstance);
+
+  // Clean up legacy tutorial-style placeholder subtitle on existing default rooms
+  dbInstance.run(
+    `UPDATE rooms SET subtitle = '' WHERE subtitle = '把承载心意的物件摆进房间，点底部「布置房间」可自由挪动家具或添加贴纸'`,
+  );
+
+  // One-time migration: reset seeded mock likes on official showcase rooms to 0 so all likes are 100% authentic
+  const resetFlag = dbInstance.exec(
+    `SELECT value FROM app_meta WHERE key = 'reset_showcase_likes_v1'`,
+  );
+  if (!resetFlag.length || !resetFlag[0]?.values?.length) {
+    dbInstance.run(`UPDATE rooms SET likes_count = 0 WHERE owner_id = 'system-showcase'`);
+    dbInstance.run(
+      `INSERT OR REPLACE INTO app_meta (key, value) VALUES ('reset_showcase_likes_v1', '1')`,
+    );
+  }
 
   // Ensure every existing room has a unique unguessable share_token for private link/QR sharing
   const missingTokenStmt = dbInstance.prepare(
@@ -328,7 +349,7 @@ function seedShowcaseRooms(db: Database): void {
 
   db.run(
     `INSERT INTO rooms (id, owner_id, name, subtitle, love_target, theme_id, is_public, custom_glb_url, furniture_json, likes_count, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, 1, NULL, ?, 28, ?, ?)`,
+     VALUES (?, ?, ?, ?, ?, ?, 1, NULL, ?, 0, ?, ?)`,
     [
       'showcase-warm-couple',
       'system-showcase',
@@ -434,7 +455,7 @@ function seedShowcaseRooms(db: Database): void {
 
   db.run(
     `INSERT INTO rooms (id, owner_id, name, subtitle, love_target, theme_id, is_public, custom_glb_url, furniture_json, likes_count, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, 1, NULL, ?, 19, ?, ?)`,
+     VALUES (?, ?, ?, ?, ?, ?, 1, NULL, ?, 0, ?, ?)`,
     [
       'showcase-starlight-base',
       'system-showcase',
@@ -536,7 +557,7 @@ function seedAmaoShowcaseRoom(db: Database): void {
       id, owner_id, name, subtitle, love_target, theme_id, is_public,
       custom_glb_url, furniture_json, likes_count, doorplate_style, closing_note,
       created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, 1, NULL, ?, 42, 'enamel', ?, ?, ?)`,
+    ) VALUES (?, ?, ?, ?, ?, ?, 1, NULL, ?, 0, 'enamel', ?, ?, ?)`,
     [
       'showcase-amao-room',
       'system-showcase',
@@ -722,7 +743,7 @@ function seedMyShowcaseRoom(db: Database): void {
       id, owner_id, name, subtitle, love_target, theme_id, is_public,
       custom_glb_url, furniture_json, likes_count, doorplate_style, closing_note, cover_key,
       created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, 1, NULL, ?, 36, 'terracotta', ?, ?, ?, ?)`,
+    ) VALUES (?, ?, ?, ?, ?, ?, 1, NULL, ?, 0, 'terracotta', ?, ?, ?, ?)`,
     [
       'showcase-my-room',
       'system-showcase',

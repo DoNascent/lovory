@@ -12,6 +12,7 @@ import {
   Check,
   Edit3,
   Loader2,
+  Sparkles,
 } from 'lucide-react';
 import { RoomItem, SURFACE_ZONE_META } from '../types/room';
 import { OSS_IMG_CORS, uploadBlobToOss } from '../utils/api';
@@ -19,6 +20,7 @@ import { ConfirmDialogState } from './ConfirmModal';
 
 interface MemoryCardModalProps {
   item: RoomItem | null;
+  isFirstDiscovery?: boolean;
   canEdit: boolean;
   onClose: () => void;
   onUpdateItem: (id: string, patch: Partial<RoomItem>) => Promise<void> | void;
@@ -27,8 +29,22 @@ interface MemoryCardModalProps {
   onRequestConfirm: (dialog: ConfirmDialogState) => void;
 }
 
+const CARD_OPEN_SPARKLES = [
+  { x: -165, y: -185, delay: 0.0, size: 14 },
+  { x: 0, y: -215, delay: 0.04, size: 12 },
+  { x: 165, y: -180, delay: 0.02, size: 15 },
+  { x: 235, y: -60, delay: 0.06, size: 11 },
+  { x: 230, y: 75, delay: 0.03, size: 13 },
+  { x: 155, y: 205, delay: 0.07, size: 12 },
+  { x: -10, y: 220, delay: 0.05, size: 10 },
+  { x: -165, y: 200, delay: 0.02, size: 14 },
+  { x: -235, y: 70, delay: 0.06, size: 11 },
+  { x: -230, y: -65, delay: 0.03, size: 13 },
+];
+
 export const MemoryCardModal: React.FC<MemoryCardModalProps> = ({
   item,
+  isFirstDiscovery = false,
   canEdit,
   onClose,
   onUpdateItem,
@@ -183,16 +199,49 @@ export const MemoryCardModal: React.FC<MemoryCardModalProps> = ({
           exit={{ opacity: 0 }}
           onClick={onClose}
         >
-          <motion.div
-            className="paper-card relative w-full max-w-md overflow-hidden rounded-3xl border border-[#E7D8C5] shadow-paper"
-            initial={{ opacity: 0, scale: 0.92, y: 20 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.94, y: 12 }}
-            transition={{ type: 'spring', stiffness: 320, damping: 28 }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            {/* Top decorative washi tape accent */}
-            <div className="pointer-events-none absolute -top-2 left-1/2 h-6 w-28 -translate-x-1/2 -rotate-2 rounded-sm bg-[#F2C0AE]/80 shadow-sm" />
+          <div className="relative w-full max-w-md" onClick={(e) => e.stopPropagation()}>
+            {/* Stage-1 discovery starlight burst radiating around the memory card on open */}
+            <div className="pointer-events-none absolute inset-0 flex items-center justify-center overflow-visible">
+              {CARD_OPEN_SPARKLES.map((sp, idx) => (
+                <motion.span
+                  key={`${item.id}-sp-${idx}`}
+                  initial={{ opacity: 0, x: sp.x * 0.48, y: sp.y * 0.48, scale: 0.2, rotate: -25 }}
+                  animate={{
+                    opacity: [0, 0.95, 0],
+                    x: sp.x,
+                    y: sp.y,
+                    scale: [0.2, 1.15, 0.4],
+                    rotate: 45,
+                  }}
+                  transition={{ duration: 0.85, delay: sp.delay, ease: 'easeOut' }}
+                  style={{ fontSize: sp.size }}
+                  className="absolute text-[#FFE099] drop-shadow-[0_0_8px_rgba(255,212,128,0.9)]"
+                >
+                  ✦
+                </motion.span>
+              ))}
+            </div>
+
+            <motion.div
+              className="paper-card relative w-full overflow-hidden rounded-3xl border border-[#E7D8C5] shadow-paper"
+              initial={{ opacity: 0, scale: 0.88, y: 22 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.92, y: 12 }}
+              transition={{ type: 'spring', stiffness: 320, damping: 26 }}
+            >
+              {/* Top decorative washi tape accent */}
+              <div className="pointer-events-none absolute -top-2 left-1/2 h-6 w-28 -translate-x-1/2 -rotate-2 rounded-sm bg-[#F2C0AE]/80 shadow-sm" />
+
+              {isFirstDiscovery && (
+                <motion.div
+                  initial={{ opacity: 0, y: -8, scale: 0.9 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  className="pointer-events-none absolute left-4 top-4 z-10 inline-flex items-center gap-1 rounded-full bg-gradient-to-r from-[#E48B6E] to-[#D46755] px-2.5 py-1 text-[11px] font-bold text-white shadow-sm"
+                >
+                  <Sparkles className="h-3 w-3" />
+                  <span>发现新珍藏</span>
+                </motion.div>
+              )}
 
             {/* Close button */}
             <button
@@ -376,6 +425,7 @@ export const MemoryCardModal: React.FC<MemoryCardModalProps> = ({
               )}
             </div>
           </motion.div>
+          </div>
         </motion.div>
       )}
     </AnimatePresence>

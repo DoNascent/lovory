@@ -270,6 +270,7 @@ export async function createRoom(payload: {
   loveTarget: string;
   themeId: string;
   isPublic: boolean;
+  layoutTemplate?: 'classic' | 'empty';
   doorplateStyle?: string;
   closingNote?: string;
   rewardText?: string;

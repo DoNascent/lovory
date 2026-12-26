@@ -84,6 +84,7 @@ export interface RoomSummary {
   doorplateStyle?: DoorplateStyle;
   closingNote?: string;
   rewardText?: string;
+  viaShareLink?: boolean;
   completionsCount?: number;
   shareEnabled?: boolean;
   shareToken?: string;
@@ -119,6 +120,7 @@ export interface RoomData {
   doorplateStyle?: DoorplateStyle;
   closingNote?: string;
   rewardText?: string;
+  viaShareLink?: boolean;
   completionsCount?: number;
   shareEnabled?: boolean;
   shareToken?: string;

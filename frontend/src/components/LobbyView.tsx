@@ -7,12 +7,9 @@ import {
   Heart,
   Home,
   Search,
-  Sparkles,
-  User,
   X,
 } from 'lucide-react';
 import {
-  AuthUser,
   LOVE_TARGET_META,
   LoveTarget,
   RoomSummary,
@@ -22,15 +19,12 @@ import { OSS_IMG_CORS } from '../utils/api';
 import { MeadowMood } from './MeadowHomeScene';
 
 interface LobbyViewProps {
-  user: AuthUser | null;
   rooms: RoomSummary[];
   likedIds: Set<string>;
   meadowMood: MeadowMood;
   onOpenRoom: (id: string) => void;
   onLikeRoom: (id: string) => void;
-  onGoLanding: () => void;
   onGoMyHouse: () => void;
-  onOpenAuth: () => void;
 }
 
 const PREVIEW_TILE_POSES: Record<number, { r: number; y: number }[]> = {
@@ -164,15 +158,12 @@ const RoomPreviewMedia: React.FC<{ room: RoomSummary }> = ({ room }) => {
 };
 
 export const LobbyView: React.FC<LobbyViewProps> = ({
-  user,
   rooms,
   likedIds,
   meadowMood,
   onOpenRoom,
   onLikeRoom,
-  onGoLanding,
   onGoMyHouse,
-  onOpenAuth,
 }) => {
   const [filter, setFilter] = useState<'all' | LoveTarget>('all');
   const [query, setQuery] = useState('');
@@ -213,65 +204,24 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
-      transition={{ duration: 0.24 }}
+      transition={{ duration: 0.2 }}
       className={`lovory-scroll fixed inset-0 z-30 h-full w-full overflow-y-auto backdrop-blur-md ${backdropStyle}`}
     >
-      {/* Clean Aligned Top Bar (No awkward floating brand badge on top-left!) */}
-      <header className="sticky top-0 z-20 px-4 py-4 sm:px-8 sm:py-5">
-        <div className="mx-auto flex max-w-6xl items-center justify-end gap-2">
-          <button
-            onClick={onGoMyHouse}
-            className="inline-flex items-center gap-1.5 rounded-full border border-white/25 bg-black/25 px-3.5 py-2 text-xs font-semibold text-white shadow-sm backdrop-blur-xl transition hover:bg-black/35"
-          >
-            <Home className="h-3.5 w-3.5" />
-            <span>我的房子</span>
-          </button>
-          {!user && (
-            <button
-              onClick={onOpenAuth}
-              className="inline-flex items-center gap-1.5 rounded-full bg-gradient-to-r from-[#E2856D] to-[#D46755] px-3.5 py-2 text-xs font-semibold text-white shadow-soft transition hover:brightness-105"
-            >
-              <User className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">登录 / 体验</span>
-              <span className="sm:hidden">登录</span>
-            </button>
-          )}
-          <button
-            onClick={onGoLanding}
-            className="flex h-9 w-9 items-center justify-center rounded-full border border-white/25 bg-black/25 text-white shadow-sm backdrop-blur-xl transition hover:bg-black/35"
-            title="返回首页"
-            aria-label="关闭世界页面返回首页"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-      </header>
-
-      <main className="mx-auto max-w-6xl px-4 pb-16 pt-1 sm:px-8 sm:pt-2">
-        {/* Frameless Editorial Hero (Plain, direct copy) */}
-        <section className="mb-7 flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="h-1.5 w-1.5 rounded-full bg-[#F29F80] shadow-[0_0_8px_#F29F80]" />
-              <span className="text-[11px] font-semibold tracking-[0.2em] text-white/90 drop-shadow-[0_1px_6px_rgba(0,0,0,0.35)]">
-                共 {rooms.length} 间公开房间
-              </span>
-            </div>
-            <h1 className="mt-1.5 font-serif text-3xl font-bold tracking-wider text-white drop-shadow-[0_4px_18px_rgba(0,0,0,0.35)] sm:text-4xl">
-              世界
-            </h1>
-            <p className="mt-1.5 text-xs leading-relaxed text-white/90 drop-shadow-[0_1px_8px_rgba(0,0,0,0.4)] sm:text-[13px]">
-              在这里参观别人公开的房间，看看大家珍藏的物件
-            </p>
+      <main className="mx-auto max-w-6xl px-4 pb-16 pt-20 sm:px-8 sm:pt-24">
+        {/* Frameless Editorial Hero (Plain, direct copy; top nav handles switching to 我的房子) */}
+        <section className="mb-7">
+          <div className="flex items-center gap-2">
+            <span className="h-1.5 w-1.5 rounded-full bg-[#F29F80] shadow-[0_0_8px_#F29F80]" />
+            <span className="text-[11px] font-semibold tracking-[0.2em] text-white/90 drop-shadow-[0_1px_6px_rgba(0,0,0,0.35)]">
+              共 {rooms.length} 间公开房间
+            </span>
           </div>
-
-          <button
-            onClick={onGoMyHouse}
-            className="inline-flex items-center justify-center gap-1.5 self-start rounded-2xl bg-gradient-to-r from-[#E2856D] to-[#D46755] px-5 py-2.5 text-xs font-bold text-white shadow-[0_10px_28px_-6px_rgba(212,103,85,0.55)] transition hover:brightness-105 active:scale-95 sm:self-auto"
-          >
-            <Sparkles className="h-3.5 w-3.5" />
-            <span>布置我的房间</span>
-          </button>
+          <h1 className="mt-1.5 font-serif text-3xl font-bold tracking-wider text-white drop-shadow-[0_4px_18px_rgba(0,0,0,0.35)] sm:text-4xl">
+            世界
+          </h1>
+          <p className="mt-1.5 text-xs leading-relaxed text-white/90 drop-shadow-[0_1px_8px_rgba(0,0,0,0.4)] sm:text-[13px]">
+            在这里参观别人公开的房间，看看大家珍藏的物件
+          </p>
         </section>
 
         {/* Floating Translucent Filter & Search Controls */}
@@ -391,9 +341,11 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
                       >
                         {room.name}
                       </h3>
-                      <p className="mt-1 line-clamp-2 text-xs leading-5 text-white/75">
-                        {room.subtitle || '推开门，看看这间屋子里珍藏的温柔时刻。'}
-                      </p>
+                      {room.subtitle?.trim() && (
+                        <p className="mt-1 line-clamp-2 text-xs leading-5 text-white/75">
+                          {room.subtitle}
+                        </p>
+                      )}
                     </div>
 
                     <div className="mt-3.5 flex items-center justify-between border-t border-white/15 pt-2.5">
