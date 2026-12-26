@@ -166,6 +166,19 @@ export async function initDatabase(): Promise<Database> {
 
     CREATE INDEX IF NOT EXISTS idx_completions_room ON room_completions(room_id, created_at);
 
+    -- Visitor Blessing Wall ("访客留言与祝福墙")
+    CREATE TABLE IF NOT EXISTS room_messages (
+      id TEXT PRIMARY KEY,
+      room_id TEXT NOT NULL,
+      author_id TEXT NOT NULL DEFAULT '',
+      author_name TEXT NOT NULL DEFAULT '匿名的朋友',
+      content TEXT NOT NULL,
+      created_at INTEGER NOT NULL,
+      FOREIGN KEY (room_id) REFERENCES rooms(id) ON DELETE CASCADE
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_messages_room ON room_messages(room_id, created_at);
+
     CREATE TABLE IF NOT EXISTS app_meta (
       key TEXT PRIMARY KEY,
       value TEXT NOT NULL
@@ -199,6 +212,7 @@ export async function initDatabase(): Promise<Database> {
   seedAmaoShowcaseRoom(dbInstance);
   upgradeAmaoShowcaseItems(dbInstance);
   seedMyShowcaseRoom(dbInstance);
+  seedShowcaseGuestbook(dbInstance);
 
   // Clean up legacy tutorial-style placeholder subtitle on existing default rooms
   dbInstance.run(
@@ -979,6 +993,75 @@ function seedMyShowcaseRoom(db: Database): void {
         tape_color, created_at, updated_at
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [...row, now, now] as (string | number | null)[],
+    );
+  }
+}
+
+/**
+ * Seeds a few warm, hand-written guestbook notes on the official showcase rooms (idempotent by fixed id).
+ * Keeps the Blessing Wall from looking empty on first visit while real visitors add their own notes.
+ */
+function seedShowcaseGuestbook(db: Database): void {
+  const now = Date.now();
+  const HOUR = 60 * 60 * 1000;
+  const DAY = 24 * HOUR;
+  // [id, room_id, author_name, content, createdAt]
+  const seeds: [string, string, string, string, number][] = [
+    [
+      'msg-seed-amao-1',
+      'showcase-amao-room',
+      '小满',
+      '看到那条褪色的牵引绳，一下子就停住了。我家也有一只等了我十二年的小狗。',
+      now - 3 * DAY - 2 * HOUR,
+    ],
+    [
+      'msg-seed-amao-2',
+      'showcase-amao-room',
+      '楼下的邻居',
+      '它一定知道你很爱它。不是谁都舍得把最放不下的东西，摆出来给人看。',
+      now - 1 * DAY - 5 * HOUR,
+    ],
+    [
+      'msg-seed-amao-3',
+      'showcase-amao-room',
+      '橘子汽水',
+      '食盆里真的盛着水，这个细节让我鼻子一酸。',
+      now - 5 * HOUR,
+    ],
+    [
+      'msg-seed-warm-1',
+      'showcase-warm-couple',
+      '阿澈',
+      '看完想立刻把我们也攒了三年的电影票根做成贴纸。',
+      now - 2 * DAY - 4 * HOUR,
+    ],
+    [
+      'msg-seed-warm-2',
+      'showcase-warm-couple',
+      '七夕的风',
+      '台灯亮起来的那一刻，像极了我们租的第一间小屋。',
+      now - 7 * HOUR,
+    ],
+    [
+      'msg-seed-star-1',
+      'showcase-starlight-base',
+      '追光的小鹿',
+      '应援棒放在最中间的样子太懂了，那是伸手就能抓到的光。',
+      now - 1 * DAY - 1 * HOUR,
+    ],
+    [
+      'msg-seed-my-1',
+      'showcase-my-room',
+      '老己的老朋友',
+      '给自己盖一间屋，这件事本身就很酷。',
+      now - 4 * HOUR,
+    ],
+  ];
+  for (const [id, roomId, authorName, content, createdAt] of seeds) {
+    db.run(
+      `INSERT OR IGNORE INTO room_messages (id, room_id, author_id, author_name, content, created_at)
+       VALUES (?, ?, 'seed-guest', ?, ?, ?)`,
+      [id, roomId, authorName, content, createdAt],
     );
   }
 }

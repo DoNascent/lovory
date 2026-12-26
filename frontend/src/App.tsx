@@ -13,6 +13,7 @@ import {
   ImageDown,
   Layers,
   Lock,
+  MessageCircle,
   Mic,
   Moon,
   Palette,
@@ -60,6 +61,7 @@ import {
   fetchMyRooms,
   fetchPublicRooms,
   fetchRoomById,
+  fetchRoomMessages,
   likeRoom,
   loginAsGuest,
   OSS_IMG_CORS,
@@ -118,6 +120,9 @@ const RoomSettingsModal = React.lazy(() =>
 );
 const ShareRoomModal = React.lazy(() =>
   import('./components/ShareRoomModal').then((m) => ({ default: m.ShareRoomModal })),
+);
+const GuestbookPanel = React.lazy(() =>
+  import('./components/GuestbookPanel').then((m) => ({ default: m.GuestbookPanel })),
 );
 const VinylPanel = React.lazy(() =>
   import('./components/VinylPanel').then((m) => ({ default: m.VinylPanel })),
@@ -212,6 +217,8 @@ export default function App() {
 
   // Vinyl record player: which track is on, plus the owner's own uploaded song
   const [vinylPanelOpen, setVinylPanelOpen] = useState(false);
+  const [guestbookOpen, setGuestbookOpen] = useState(false);
+  const [guestbookCount, setGuestbookCount] = useState(0);
   const [musicTrackId, setMusicTrackId] = useState<string>(BUILTIN_TRACKS[0].id);
   const [customSong, setCustomSong] = useState<CustomSongInfo | null>(null);
   const [songUploading, setSongUploading] = useState(false);
@@ -351,6 +358,7 @@ export default function App() {
         setReadyRoomId(null);
         setVinylPlaying(false);
         setVinylPanelOpen(false);
+        setGuestbookOpen(false);
         setSleepMode(false);
         sleepPrevRef.current = null;
         const url = new URL(window.location.href);
@@ -380,6 +388,7 @@ export default function App() {
         else if (authOpen) setAuthOpen(false);
         else if (editingRoom) setEditingRoom(null);
         else if (viewingItem) handleCloseMemoryCard();
+        else if (guestbookOpen) setGuestbookOpen(false);
         else if (vinylPanelOpen) setVinylPanelOpen(false);
         else if (itemsDrawerOpen || themeDrawerOpen) {
           setItemsDrawerOpen(false);
@@ -435,6 +444,7 @@ export default function App() {
     itemsDrawerOpen,
     themeDrawerOpen,
     vinylPanelOpen,
+    guestbookOpen,
     inspectorOpen,
     selectedItemId,
     selectedFurnitureId,
@@ -563,6 +573,7 @@ export default function App() {
         setLampOn(true);
         setVinylPlaying(false);
         setVinylPanelOpen(false);
+        setGuestbookOpen(false);
         // Reset the record player for the newly opened room (prefer owner's uploaded song if present)
         setMusicTrackId(full.musicUrl ? CUSTOM_TRACK_ID : BUILTIN_TRACKS[0].id);
         setSongUploading(false);
@@ -647,6 +658,23 @@ export default function App() {
       }
     })();
   }, [openRoomById, refreshCloudLists, navigateTo]);
+
+  // Keep the guestbook badge count in sync whenever a room is opened or switched.
+  // Wait until the real room (not the placeholder) is ready so we never query a draft id.
+  useEffect(() => {
+    if (view !== 'room' || readyRoomId !== activeRoom.id) return;
+    let alive = true;
+    fetchRoomMessages(activeRoom.id, activeShareToken)
+      .then((res) => {
+        if (alive) setGuestbookCount(res.count ?? 0);
+      })
+      .catch(() => {
+        // Guestbook is an enhancement; never block the room on it.
+      });
+    return () => {
+      alive = false;
+    };
+  }, [view, activeRoom.id, activeShareToken, readyRoomId]);
 
   const theme = ROOM_THEMES[activeRoom.themeId] || ROOM_THEMES['cream-wood'];
   const canEdit = Boolean(activeRoom.isOwner);
@@ -1989,7 +2017,10 @@ export default function App() {
 
                   {!isEditMode && (
                     <button
-                      onClick={() => setVinylPanelOpen((o) => !o)}
+                      onClick={() => {
+                        setVinylPanelOpen((o) => !o);
+                        setGuestbookOpen(false);
+                      }}
                       className={`inline-flex items-center gap-1 rounded-2xl border px-2.5 py-2 text-xs font-semibold shadow-soft backdrop-blur-md transition sm:gap-1.5 sm:px-3 sm:py-2.5 ${hudGlass}`}
                       title={vinylPlaying ? '黑胶唱片正在转 · 点开换歌 / 调音量' : '打开黑胶唱片机 · 换一首自己的歌'}
                     >
@@ -2032,6 +2063,25 @@ export default function App() {
                     <span className="hidden md:inline">爱物</span>
                     <span>{activeRoom.items.length}</span>
                   </button>
+
+                  {!isEditMode && (
+                    <button
+                      onClick={() => {
+                        setGuestbookOpen((o) => !o);
+                        setVinylPanelOpen(false);
+                        setItemsDrawerOpen(false);
+                        setThemeDrawerOpen(false);
+                      }}
+                      className={`inline-flex items-center gap-1 rounded-2xl border px-2.5 py-2 text-xs font-semibold shadow-soft backdrop-blur-md transition sm:gap-1.5 sm:px-3 sm:py-2.5 ${guestbookOpen ? 'border-[#D97B66] bg-[#D97B66] text-white' : hudGlass}`}
+                      title="访客祝福墙 · 看看来过的人留下的话"
+                    >
+                      <MessageCircle
+                        className={`h-4 w-4 ${guestbookOpen ? 'text-white' : 'text-[#D97B66]'}`}
+                      />
+                      <span className="hidden lg:inline">留言</span>
+                      <span>{guestbookCount}</span>
+                    </button>
+                  )}
 
                   <button
                     onClick={handleSnapshotPostcard}
@@ -2382,6 +2432,24 @@ export default function App() {
                     </motion.div>
                   )}
               </AnimatePresence>
+
+              {/* Visitor Blessing Wall (点右上「留言」打开) */}
+              {!isEditMode && guestbookOpen && (
+                <Suspense fallback={null}>
+                  <GuestbookPanel
+                    open={guestbookOpen}
+                    onClose={() => setGuestbookOpen(false)}
+                    roomId={activeRoom.id}
+                    roomName={activeRoom.name}
+                    shareToken={activeShareToken}
+                    user={user}
+                    canModerate={canEdit}
+                    isDark={theme.isDark || timeOfDay === 'night'}
+                    onNotify={notify}
+                    onCountChange={setGuestbookCount}
+                  />
+                </Suspense>
+              )}
 
               {/* Vinyl Record Player Panel (点黑胶柜 / 右上唱片机按钮打开) */}
               {!isEditMode && vinylPanelOpen && (
