@@ -208,6 +208,11 @@ export async function initDatabase(): Promise<Database> {
     `UPDATE rooms SET subtitle = '' WHERE subtitle = '把承载心意的物件摆进房间，点底部「布置房间」可自由挪动家具或添加贴纸'`,
   );
 
+  // Remove auto-seeded welcome demo stickers from user starter rooms so only real user uploads count as keepsakes
+  dbInstance.run(
+    `DELETE FROM room_items WHERE room_id NOT LIKE 'showcase-%' AND image_key IN ('demo:polaroid', 'demo:bear') AND title IN ('欢迎来到你的爱物集屋', '陪伴小熊立牌')`,
+  );
+
   // One-time migration: reset seeded mock likes on official showcase rooms to 0 so all likes are 100% authentic
   const resetFlag = dbInstance.exec(
     `SELECT value FROM app_meta WHERE key = 'reset_showcase_likes_v1'`,

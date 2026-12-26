@@ -492,58 +492,8 @@ function ensureUserHasStarterRoom(userId: string, nickname: string, isGuest = fa
       now,
     ],
   );
-
-  // Pre-seed 2 welcome sample stickers in starter room so new users & judges see an immediately cozy room!
-  const starterItems = [
-    [
-      `item-${crypto.randomUUID().slice(0, 10)}`,
-      roomId,
-      '欢迎来到你的爱物集屋',
-      'self',
-      new Date().toISOString().slice(0, 10),
-      '这是一件示例拍立得贴纸！你可以点击底部「拍物件做贴纸」上传自己的实拍照片，或点「布置房间」自由移动桌椅、床和绿植。',
-      'demo:polaroid',
-      null,
-      260 / 310,
-      'polaroid',
-      'back-wall',
-      -0.92,
-      2.02,
-      0,
-      0.9,
-      -0.05,
-      '#F3B8A8',
-    ],
-    [
-      `item-${crypto.randomUUID().slice(0, 10)}`,
-      roomId,
-      '陪伴小熊立牌',
-      'partner',
-      new Date().toISOString().slice(0, 10),
-      '放到书桌、展架或地毯上的物件，会自动变成带透明底座的亚克力立体立牌。',
-      'demo:bear',
-      null,
-      260 / 300,
-      'acrylic',
-      'desk',
-      0.16,
-      0,
-      -0.04,
-      0.82,
-      0.26,
-      null,
-    ],
-  ];
-  for (const row of starterItems) {
-    runExec(
-      `INSERT INTO room_items (
-        id, room_id, title, love_target, date, story, image_key, audio_key,
-        aspect_ratio, sticker_style, zone, pos_x, pos_y, pos_z, scale, rotation,
-        tape_color, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [...row, now, now] as (string | number | null)[],
-    );
-  }
+  // Keep starter rooms clean (0 user keepsakes): classic furniture already makes the room warm & complete,
+  // and keepsake counts / collection progress strictly reflect the user's own real uploaded items!
 }
 
 function archiveToUserAssetLibrary(
