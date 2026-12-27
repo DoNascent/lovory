@@ -2648,10 +2648,10 @@ export default function App() {
                   !guestbookOpen &&
                   !capsuleOpen && (
                     <motion.div
-                      initial={{ opacity: 0, y: 8 }}
+                      initial={{ opacity: 0, y: -8 }}
                       animate={{ opacity: 1, y: 0 }}
-                      exit={{ opacity: 0, y: 8 }}
-                      className="pointer-events-none fixed inset-x-0 bottom-[4.9rem] z-20 flex justify-center px-4"
+                      exit={{ opacity: 0, y: -8 }}
+                      className="pointer-events-none fixed inset-x-0 top-[4.8rem] z-20 flex justify-center px-4 sm:top-[5.2rem]"
                     >
                       <div className="pointer-events-auto inline-flex items-center gap-2 rounded-full border border-white/25 bg-[#2A201B]/80 py-1.5 pl-3.5 pr-2 text-[11px] font-medium text-[#FFF8EE] shadow-paper backdrop-blur-md">
                         <span className="sm:hidden">拖动旋转 · 双指缩放 · 左上角看进度</span>
