@@ -231,15 +231,15 @@ export const ShareRoomModal: React.FC<ShareRoomModalProps> = ({
     if (!room || !shareUrl) return;
     setActionError('');
     const hasActiveReward = Boolean(room.rewardText?.trim() && room.itemCount > 0);
-    // Avoid spoiling the exact reward text when an invited visitor re-shares before completing
+    // Keep the reward a surprise until the friend finishes exploring the room!
     const rewardLine = hasActiveReward
       ? isOwner
-        ? `找齐屋里全部物件还能解锁我准备的奖励：${room.rewardText!.trim()}！`
-        : '找齐屋里全部物件还有屋主准备的小惊喜！'
+        ? '找齐屋里全部物件还能解锁我准备的奖励喔！'
+        : '找齐屋里全部物件还能解锁屋主准备的奖励喔！'
       : '免登录直接推门参观～';
     const prefix = isOwner
-      ? `邀请你来看看我的 3D 记忆小屋「${room.name}」`
-      : `推荐你来看看这间 3D 记忆小屋「${room.name}」`;
+      ? `邀请你来看看我的 3D 小屋「${room.name}」`
+      : `推荐你来看看这间 3D 小屋「${room.name}」`;
     const copyText = `${prefix}，${rewardLine}\n${shareUrl}`;
 
     let ok = false;

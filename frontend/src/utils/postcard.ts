@@ -153,7 +153,7 @@ export async function downloadSharePoster(
     room.subtitle?.trim() ||
     (itemCount > 0
       ? `屋里藏着 ${itemCount} 件珍藏物件，扫码推门来看看吧`
-      : '扫码推门走进这间 3D 记忆小屋');
+      : '扫码推门走进这间 3D 小屋');
   ctx.fillText(sub.slice(0, 32), pad, 620, W - pad * 2);
 
   // Reward teaser ribbon (only when owner set a completion reward AND room has keepsakes to find)
@@ -171,7 +171,7 @@ export async function downloadSharePoster(
     ctx.fillStyle = '#C85D48';
     ctx.font = 'bold 21px system-ui, -apple-system, "PingFang SC", sans-serif';
     ctx.fillText(
-      `🎁 找齐全部 ${itemCount} 件物件，解锁奖励：${room.rewardText!.trim().slice(0, 20)}`,
+      `🎁 找齐全部 ${itemCount} 件物件，就能解锁屋主准备的神秘奖励喔！`,
       pad + 22,
       695,
       W - pad * 2 - 44,
@@ -356,7 +356,7 @@ export function downloadRewardVoucher(
   ctx.fillStyle = '#3A2E28';
   ctx.font = 'bold 42px Georgia, "Noto Serif SC", serif';
   ctx.fillText(
-    hasReward ? room.rewardText!.trim().slice(0, 20) : '你认真走完了这间记忆小屋',
+    hasReward ? room.rewardText!.trim().slice(0, 20) : '你认真走完了这间小屋',
     pad + 32,
     ticketY + 122,
     imgW - 64,
