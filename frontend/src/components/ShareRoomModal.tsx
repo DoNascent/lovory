@@ -18,7 +18,8 @@ import {
 } from 'lucide-react';
 import { LOVE_TARGET_META, RoomCompletionRecord, RoomData, RoomSummary } from '../types/room';
 import { fetchRoomCompletions } from '../utils/api';
-import { downloadSharePoster } from '../utils/postcard';
+import { GeneratedImageResult, generateSharePoster } from '../utils/postcard';
+import { ImagePreviewModal } from './ImagePreviewModal';
 
 const RANDOM_REWARD_IDEAS = [
   '一杯你最爱的奶茶',
@@ -83,6 +84,7 @@ export const ShareRoomModal: React.FC<ShareRoomModalProps> = ({
   const [qrDataUrl, setQrDataUrl] = useState('');
   const [copied, setCopied] = useState(false);
   const [downloadingPoster, setDownloadingPoster] = useState(false);
+  const [posterPreview, setPosterPreview] = useState<(GeneratedImageResult & { title?: string }) | null>(null);
 
   // Owner reward & share-access draft
   const [rewardDraft, setRewardDraft] = useState('');
@@ -280,7 +282,7 @@ export const ShareRoomModal: React.FC<ShareRoomModalProps> = ({
     setDownloadingPoster(true);
     setActionError('');
     try {
-      const ok = await downloadSharePoster(
+      const generated = await generateSharePoster(
         {
           name: room.name,
           subtitle: room.subtitle,
@@ -292,7 +294,9 @@ export const ShareRoomModal: React.FC<ShareRoomModalProps> = ({
         qrDataUrl,
         room.itemCount,
       );
-      if (!ok) {
+      if (generated) {
+        setPosterPreview({ ...generated, title: `分享海报 · ${room.name}` });
+      } else {
         setActionError('海报生成失败，请稍后重试或直接截图保存二维码');
       }
     } catch {
@@ -311,6 +315,7 @@ export const ShareRoomModal: React.FC<ShareRoomModalProps> = ({
     });
 
   return (
+    <>
     <AnimatePresence>
       {room && (
         <motion.div
@@ -703,5 +708,8 @@ export const ShareRoomModal: React.FC<ShareRoomModalProps> = ({
         </motion.div>
       )}
     </AnimatePresence>
+
+    <ImagePreviewModal image={posterPreview} onClose={() => setPosterPreview(null)} />
+    </>
   );
 };

@@ -14,7 +14,8 @@ import {
 } from 'lucide-react';
 import { AuthUser, LOVE_TARGET_META, RoomCompletionRecord, RoomData } from '../types/room';
 import { recordRoomCompletion } from '../utils/api';
-import { downloadRewardVoucher } from '../utils/postcard';
+import { GeneratedImageResult, generateRewardVoucher } from '../utils/postcard';
+import { ImagePreviewModal } from './ImagePreviewModal';
 
 export interface DwellReceipt {
   itemTitle: string;
@@ -58,6 +59,7 @@ export const MemoryLetterModal: React.FC<MemoryLetterModalProps> = ({
   const [note, setNote] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [savingVoucher, setSavingVoucher] = useState(false);
+  const [previewImage, setPreviewImage] = useState<(GeneratedImageResult & { title?: string }) | null>(null);
   const [error, setError] = useState('');
   const inFlightRef = useRef<Promise<RoomCompletionRecord | null> | null>(null);
   const isBusy = submitting || savingVoucher;
@@ -139,24 +141,26 @@ export const MemoryLetterModal: React.FC<MemoryLetterModalProps> = ({
         onNotify('登记通关记录失败，暂未生成兑奖凭证，请稍后再试');
         return;
       }
-      const ok = downloadRewardVoucher(room, {
+      const generated = generateRewardVoucher(room, {
         visitorName: rec?.visitorName || visitorName.trim() || '匿名访客',
         claimCode: rec?.claimCode,
         receiptText,
       });
-      onNotify(
-        ok
-          ? hasReward
-            ? '已保存专属兑奖凭证图，直接发给屋主兑奖吧！'
-            : '已保存通关纪念凭证图！'
-          : '生成凭证图失败，请稍后再试',
-      );
+      if (generated) {
+        setPreviewImage({
+          ...generated,
+          title: hasReward ? '专属通关兑奖凭证' : '通关纪念凭证',
+        });
+      } else {
+        onNotify('生成凭证图失败，请稍后再试');
+      }
     } finally {
       setSavingVoucher(false);
     }
   };
 
   return (
+    <>
     <AnimatePresence>
       {open && (
         <motion.div
@@ -366,5 +370,8 @@ export const MemoryLetterModal: React.FC<MemoryLetterModalProps> = ({
         </motion.div>
       )}
     </AnimatePresence>
+
+    <ImagePreviewModal image={previewImage} onClose={() => setPreviewImage(null)} />
+    </>
   );
 };

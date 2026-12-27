@@ -70,7 +70,12 @@ import {
   updateRoomItem,
   uploadBlobToOss,
 } from './utils/api';
-import { captureRoomCoverBlob, downloadRoomPostcard } from './utils/postcard';
+import {
+  captureRoomCoverBlob,
+  GeneratedImageResult,
+  generateRoomPostcard,
+} from './utils/postcard';
+import { ImagePreviewModal } from './components/ImagePreviewModal';
 import {
   BUILTIN_TRACKS,
   CUSTOM_TRACK_ID,
@@ -206,6 +211,7 @@ export default function App() {
   const viewMenuRef = useRef<HTMLDivElement | null>(null);
   const [meadowMood, setMeadowMood] = useState<MeadowMood>('golden');
   const [confirmDialog, setConfirmDialog] = useState<ConfirmDialogState | null>(null);
+  const [previewPostcard, setPreviewPostcard] = useState<(GeneratedImageResult & { title?: string }) | null>(null);
   const [shareModalRoom, setShareModalRoom] = useState<ShareableRoomInfo | null>(null);
   const [activeShareToken, setActiveShareToken] = useState<string | null>(() =>
     new URLSearchParams(window.location.search).get('share'),
@@ -1134,8 +1140,12 @@ export default function App() {
   };
 
   const handleSnapshotPostcard = () => {
-    const ok = downloadRoomPostcard(activeRoom);
-    notify(ok ? '纪念明信片已保存到本地！' : '场景还在加载中，请稍候再试');
+    const generated = generateRoomPostcard(activeRoom);
+    if (generated) {
+      setPreviewPostcard({ ...generated, title: `3D 纪念明信片 · ${activeRoom.name}` });
+    } else {
+      notify('场景还在加载中，请稍候再试');
+    }
   };
 
   // Silently captures the live 3D room WebGL view (640x400 WebP ~30KB) and syncs it to OSS as real room cover
@@ -2786,6 +2796,7 @@ export default function App() {
 
       {/* === UNIFIED SECONDARY CONFIRMATION DIALOG === */}
       <ConfirmModal dialog={confirmDialog} onClose={() => setConfirmDialog(null)} />
+      <ImagePreviewModal image={previewPostcard} onClose={() => setPreviewPostcard(null)} />
     </div>
   );
 }

@@ -66,14 +66,33 @@ function drawRoundedCoverImage(
   ctx.restore();
 }
 
+export interface GeneratedImageResult {
+  dataUrl: string;
+  filename: string;
+}
+
+export function isWeChatOrInAppBrowser(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  return /MicroMessenger|QQ\/|Weibo|DingTalk|AlipayClient/i.test(navigator.userAgent || '');
+}
+
+export function triggerImageDownload(dataUrl: string, filename: string): void {
+  const link = document.createElement('a');
+  link.download = filename;
+  link.href = dataUrl;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+}
+
 /**
- * Generates a ready-to-share vertical QR Invitation Poster PNG for WeChat / QQ.
+ * Generates a ready-to-share vertical QR Invitation Poster PNG dataUrl for preview / long-press / download.
  */
-export async function downloadSharePoster(
+export async function generateSharePoster(
   room: Pick<RoomData | RoomSummary, 'name' | 'subtitle' | 'loveTarget' | 'ownerNickname' | 'rewardText' | 'coverUrl'>,
   qrDataUrl: string,
   itemCount: number,
-): Promise<boolean> {
+): Promise<GeneratedImageResult | null> {
   const W = 760;
   const H = 1040;
   const pad = 44;
@@ -82,7 +101,7 @@ export async function downloadSharePoster(
   out.width = W;
   out.height = H;
   const ctx = out.getContext('2d');
-  if (!ctx) return false;
+  if (!ctx) return null;
 
   // Warm cream card backdrop
   const bg = ctx.createLinearGradient(0, 0, 0, H);
@@ -214,29 +233,36 @@ export async function downloadSharePoster(
 
   try {
     const dataUrl = out.toDataURL('image/png');
-    const link = document.createElement('a');
     const safeName = room.name.replace(/[\\/:*?"<>|]/g, '').trim() || 'lovory-room';
-    link.download = `Lovory-邀请海报-${safeName}.png`;
-    link.href = dataUrl;
-    link.click();
-    return true;
+    return { dataUrl, filename: `Lovory-邀请海报-${safeName}.png` };
   } catch (err) {
     console.warn('[Lovory] Share poster export failed:', err);
-    return false;
+    return null;
   }
 }
 
+export async function downloadSharePoster(
+  room: Pick<RoomData | RoomSummary, 'name' | 'subtitle' | 'loveTarget' | 'ownerNickname' | 'rewardText' | 'coverUrl'>,
+  qrDataUrl: string,
+  itemCount: number,
+): Promise<boolean> {
+  const generated = await generateSharePoster(room, qrDataUrl, itemCount);
+  if (!generated) return false;
+  triggerImageDownload(generated.dataUrl, generated.filename);
+  return true;
+}
+
 /**
- * Generates a commemorative Completion & Reward Voucher PNG for visitors to redeem with the room owner!
+ * Generates a commemorative Completion & Reward Voucher PNG dataUrl for preview / long-press / download!
  */
-export function downloadRewardVoucher(
+export function generateRewardVoucher(
   room: RoomData,
   options: {
     visitorName?: string;
     claimCode?: string;
     receiptText?: string;
   },
-): boolean {
+): GeneratedImageResult | null {
   const W = 960;
   const H = 1220;
   const pad = 48;
@@ -245,7 +271,7 @@ export function downloadRewardVoucher(
   out.width = W;
   out.height = H;
   const ctx = out.getContext('2d');
-  if (!ctx) return false;
+  if (!ctx) return null;
 
   // Warm archival stationery backdrop
   const bg = ctx.createLinearGradient(0, 0, 0, H);
@@ -389,27 +415,37 @@ export function downloadRewardVoucher(
 
   try {
     const dataUrl = out.toDataURL('image/png');
-    const link = document.createElement('a');
     const safeName = room.name.replace(/[\\/:*?"<>|]/g, '').trim() || 'lovory-room';
-    link.download = `Lovory-通关凭证-${safeName}.png`;
-    link.href = dataUrl;
-    link.click();
-    return true;
+    return { dataUrl, filename: `Lovory-通关凭证-${safeName}.png` };
   } catch (err) {
     console.warn('[Lovory] Reward voucher export failed:', err);
-    return false;
+    return null;
   }
+}
+
+export function downloadRewardVoucher(
+  room: RoomData,
+  options: {
+    visitorName?: string;
+    claimCode?: string;
+    receiptText?: string;
+  },
+): boolean {
+  const generated = generateRewardVoucher(room, options);
+  if (!generated) return false;
+  triggerImageDownload(generated.dataUrl, generated.filename);
+  return true;
 }
 
 export type { RoomCompletionRecord };
 
 /**
- * Captures the live 3D room WebGL canvas and frames it as a keepsake Polaroid postcard PNG.
+ * Captures the live 3D room WebGL canvas and frames it as a keepsake Polaroid postcard PNG dataUrl.
  */
-export function downloadRoomPostcard(room: RoomData): boolean {
+export function generateRoomPostcard(room: RoomData): GeneratedImageResult | null {
   const sourceCanvas = document.querySelector('#lovory-room-canvas canvas') as HTMLCanvasElement | null;
   if (!sourceCanvas || sourceCanvas.width === 0 || sourceCanvas.height === 0) {
-    return false;
+    return null;
   }
 
   const cardW = 1280;
@@ -423,7 +459,7 @@ export function downloadRoomPostcard(room: RoomData): boolean {
   out.width = cardW;
   out.height = cardH;
   const ctx = out.getContext('2d');
-  if (!ctx) return false;
+  if (!ctx) return null;
 
   // Warm archival paper background
   ctx.fillStyle = '#FDF9F2';
@@ -477,16 +513,19 @@ export function downloadRoomPostcard(room: RoomData): boolean {
 
   try {
     const dataUrl = out.toDataURL('image/png');
-    const link = document.createElement('a');
     const safeName = room.name.replace(/[\\/:*?"<>|]/g, '').trim() || 'lovory-room';
-    link.download = `Lovory-${safeName}.png`;
-    link.href = dataUrl;
-    link.click();
-    return true;
+    return { dataUrl, filename: `Lovory-${safeName}.png` };
   } catch (err) {
     console.warn('[Lovory] Room postcard export failed:', err);
-    return false;
+    return null;
   }
+}
+
+export function downloadRoomPostcard(room: RoomData): boolean {
+  const generated = generateRoomPostcard(room);
+  if (!generated) return false;
+  triggerImageDownload(generated.dataUrl, generated.filename);
+  return true;
 }
 
 /**
