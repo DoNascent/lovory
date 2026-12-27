@@ -237,7 +237,7 @@ export const LOVE_TARGET_META: Record<
     chipClass: 'bg-rose-100/90 text-rose-700 border-rose-200',
   },
   self: {
-    label: '老己',
+    label: '自己',
     emoji: '🌿',
     chipClass: 'bg-emerald-100/90 text-emerald-700 border-emerald-200',
   },

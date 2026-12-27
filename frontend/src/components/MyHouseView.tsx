@@ -174,7 +174,7 @@ export const MyHouseView: React.FC<MyHouseViewProps> = ({
             </span>
             <h2 className="font-serif text-xl font-bold">登录进入你的房子</h2>
             <p className="mt-2 text-xs leading-6 text-[#736257]">
-              登录后可以创建多个 3D 房间，分别收藏给爱人、家人、宠物、偶像、虚拟角色或老己的物件，素材也能跨房间复用。
+              登录后可以创建多个 3D 房间，分别收藏给爱人、家人、宠物、偶像、虚拟角色或自己的物件，素材也能跨房间复用。
             </p>
             <button
               onClick={onOpenAuth}

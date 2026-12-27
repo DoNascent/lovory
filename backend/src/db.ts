@@ -64,7 +64,7 @@ function seedShowcaseTimeCapsules(db: Database): void {
     [
       'capsule-seed-my-1',
       'showcase-my-room',
-      '给一年后的老己',
+      '给一年后的自己',
       '展信佳。\n一年前的你今天给自己盖了这间屋。不用变成很厉害的人，只要还愿意给自己留一盏灯、还肯把旧东西捡回来，就不算辜负。\n到那天再回来，拍拍现在的我。',
       unlock('2027-06-01T00:00:00+08:00'),
       now - 1 * DAY,
@@ -844,7 +844,7 @@ function upgradeAmaoShowcaseItems(db: Database): void {
 }
 
 /**
- * Seeds Showcase Room 《我的》 ("showcase-my-room"), the "老己" official showcase:
+ * Seeds Showcase Room 《我的》 ("showcase-my-room"), the "自己" official showcase:
  * 8 personal keepsakes from everyday life, each with a concise memory note.
  * Static art lives in frontend/public/my-room/*.png (served at /my-room/...), cover at /my-room/cover.webp.
  * Idempotent: only inserts when the room id is missing, never touches user rooms.
@@ -1061,7 +1061,7 @@ function seedShowcaseGuestbook(db: Database): void {
     [
       'msg-seed-my-1',
       'showcase-my-room',
-      '老己的老朋友',
+      '未来的自己',
       '给自己盖一间屋，这件事本身就很酷。',
       now - 4 * HOUR,
     ],

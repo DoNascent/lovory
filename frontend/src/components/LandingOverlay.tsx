@@ -221,7 +221,7 @@ export const LandingOverlay: React.FC<LandingOverlayProps> = ({
           </p>
 
           <p className="mt-1.5 text-xs leading-relaxed text-white/80 drop-shadow-[0_1px_6px_rgba(0,0,0,0.35)] sm:text-[13px]">
-            拍照自动抠图做成贴纸和立牌，摆进给爱人、家人、宠物、偶像、虚拟角色与老己的 3D 小屋
+            拍照自动抠图做成贴纸和立牌，摆进给爱人、家人、宠物、偶像、虚拟角色与自己的 3D 小屋
           </p>
         </motion.div>
 
