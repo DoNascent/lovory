@@ -491,9 +491,18 @@ export function downloadRoomPostcard(room: RoomData): boolean {
 
 /**
  * Captures a lightweight 640x400 (16:10) WebP cover thumbnail (~25-40 KB)
- * directly from the live 3D room WebGL canvas for real room previews in World & My House.
+ * using the canonical fixed 45° isometric camera (never affected by owner's rotated view or mobile portrait crop!),
+ * falling back to direct canvas capture if the bridge is unavailable.
  */
 export async function captureRoomCoverBlob(): Promise<Blob | null> {
+  if (typeof window !== 'undefined' && typeof window.__lovoryCaptureCanonicalCover === 'function') {
+    try {
+      const canonical = await window.__lovoryCaptureCanonicalCover();
+      if (canonical && canonical.size > 500) return canonical;
+    } catch (err) {
+      console.warn('[Lovory] Canonical cover capture fallback:', err);
+    }
+  }
   const sourceCanvas = document.querySelector('#lovory-room-canvas canvas') as HTMLCanvasElement | null;
   if (!sourceCanvas || sourceCanvas.width < 100 || sourceCanvas.height < 100) {
     return null;

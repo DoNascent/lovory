@@ -1635,6 +1635,134 @@ const DragRaycastController: React.FC<{
   return null;
 };
 
+declare global {
+  interface Window {
+    __lovoryCaptureCanonicalCover?: () => Promise<Blob | null>;
+  }
+}
+
+/**
+ * Silent canonical 45° isometric cover renderer.
+ * Regardless of where the owner moved/zoomed the camera (or portrait mobile viewport / first-person mode),
+ * renders 1 synchronous frame from the fixed golden 45° camera [5.7, 4.6, 6.1] -> [0, 0.12, 0]
+ * with matching theme sky backdrop, then restores the live camera before the browser paints (zero flicker!).
+ */
+const CanonicalCoverBridge: React.FC<{
+  themeId: string;
+  isNight: boolean;
+}> = ({ themeId, isNight }) => {
+  const { gl, scene, camera } = useThree();
+  const stateRef = useRef({ themeId, isNight });
+  stateRef.current = { themeId, isNight };
+
+  useEffect(() => {
+    const capture = (): Promise<Blob | null> => {
+      const sourceCanvas = gl.domElement;
+      if (!sourceCanvas || sourceCanvas.width < 100 || sourceCanvas.height < 100) {
+        return Promise.resolve(null);
+      }
+
+      const targetW = 640;
+      const targetH = 400;
+      const targetRatio = targetW / targetH;
+      const srcW = sourceCanvas.width;
+      const srcH = sourceCanvas.height;
+      const srcRatio = srcW / srcH;
+
+      // Compute center 16:10 crop box inside the live canvas
+      let sx = 0;
+      let sy = 0;
+      let sw = srcW;
+      let sh = srcH;
+      if (srcRatio > targetRatio) {
+        sw = Math.round(srcH * targetRatio);
+        sx = Math.round((srcW - sw) / 2);
+      } else {
+        sh = Math.round(srcW / targetRatio);
+        sy = Math.round((srcH - sh) / 2);
+      }
+
+      // Compute vertical FOV so the center 16:10 crop ALWAYS matches the exact desktop fov=35° framing,
+      // even when the owner is on a narrow portrait phone!
+      const baseVerticalTan = Math.tan(THREE.MathUtils.degToRad(35) / 2);
+      const effectiveVerticalTan =
+        srcRatio < targetRatio ? baseVerticalTan * (targetRatio / srcRatio) : baseVerticalTan;
+      const canonicalFov = THREE.MathUtils.radToDeg(2 * Math.atan(effectiveVerticalTan));
+
+      const canonicalCam = new THREE.PerspectiveCamera(canonicalFov, srcRatio, 0.08, 50);
+      canonicalCam.position.set(5.7, 4.6, 6.1);
+      canonicalCam.lookAt(0, 0.12, 0);
+      canonicalCam.updateProjectionMatrix();
+      canonicalCam.updateMatrixWorld(true);
+
+      const out = document.createElement('canvas');
+      out.width = targetW;
+      out.height = targetH;
+      const ctx = out.getContext('2d');
+      if (!ctx) return Promise.resolve(null);
+
+      // Paint matching soft theme sky backdrop behind transparent WebGL pixels
+      const { themeId: tid, isNight: night } = stateRef.current;
+      const bgGrad = ctx.createLinearGradient(0, 0, 0, targetH);
+      if (night) {
+        bgGrad.addColorStop(0, '#0E1532');
+        bgGrad.addColorStop(0.55, '#22284E');
+        bgGrad.addColorStop(1, '#1A1A32');
+      } else if (tid === 'starlight-oshi') {
+        bgGrad.addColorStop(0, '#C7BAEE');
+        bgGrad.addColorStop(0.55, '#E7D8F5');
+        bgGrad.addColorStop(1, '#F3DCE9');
+      } else if (tid === 'midnight-study') {
+        bgGrad.addColorStop(0, '#1E192D');
+        bgGrad.addColorStop(0.55, '#30253E');
+        bgGrad.addColorStop(1, '#241B29');
+      } else {
+        bgGrad.addColorStop(0, '#DFCBB9');
+        bgGrad.addColorStop(0.55, '#F4E2CD');
+        bgGrad.addColorStop(1, '#E8D3BE');
+      }
+      ctx.fillStyle = bgGrad;
+      ctx.fillRect(0, 0, targetW, targetH);
+
+      // Synchronous 1-frame canonical render -> grab -> immediately restore live user camera (0ms screen flicker!)
+      const prevTarget = gl.getRenderTarget();
+      try {
+        gl.setRenderTarget(null);
+        gl.render(scene, canonicalCam);
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
+        ctx.drawImage(sourceCanvas, sx, sy, sw, sh, 0, 0, targetW, targetH);
+      } finally {
+        gl.setRenderTarget(prevTarget);
+        gl.render(scene, camera);
+      }
+
+      return new Promise((resolve) => {
+        out.toBlob(
+          (blob) => {
+            if (blob && blob.size > 500) {
+              resolve(blob);
+              return;
+            }
+            out.toBlob((jpgBlob) => resolve(jpgBlob), 'image/jpeg', 0.84);
+          },
+          'image/webp',
+          0.84,
+        );
+      });
+    };
+
+    window.__lovoryCaptureCanonicalCover = capture;
+    return () => {
+      if (window.__lovoryCaptureCanonicalCover === capture) {
+        delete window.__lovoryCaptureCanonicalCover;
+      }
+    };
+  }, [gl, scene, camera]);
+
+  return null;
+};
+
 /**
  * Projects a celebrated item's 3D world position to 2D viewport coordinates so closing the
  * memory card launches starlight motes directly from the card edges onto that exact 3D keepsake!
@@ -2161,6 +2289,8 @@ export const RoomScene: React.FC<RoomSceneProps> = ({
             color={isFinaleWarm ? '#FFE099' : isNight ? theme.night.particleColor : theme.particleColor}
           />
         </group>
+
+        <CanonicalCoverBridge themeId={theme.id} isNight={isNight} />
 
         <CelebrateTargetProjector
           celebratingItem={celebratingItem}

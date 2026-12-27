@@ -793,7 +793,7 @@ export default function App() {
     const updated = await updateRoom(roomId, patch);
     if (activeRoom.id === roomId) {
       setActiveRoom(updated);
-      if (view === 'room' && cameraMode === 'global') {
+      if (view === 'room') {
         scheduleAutoCoverSync(roomId, 900);
       }
     }
@@ -1179,17 +1179,17 @@ export default function App() {
     [syncRoomCoverNow],
   );
 
-  // Auto-capture real 3D cover ONLY after the 3D room shell + furniture + keepsakes have fully rendered.
-  // Also refreshes once per session on owner visit so any previously incomplete cover heals automatically.
+  // Auto-capture real 3D cover from canonical 45° camera ONLY after room shell + furniture + keepsakes have rendered.
+  // Also refreshes once per session on owner visit so any previously crooked cover heals automatically.
   useEffect(() => {
-    if (view !== 'room' || !canEdit || isEditMode || cameraMode !== 'global') return;
+    if (view !== 'room' || !canEdit || isEditMode) return;
     if (readyRoomId !== activeRoom.id) return;
     if (activeRoom.coverUrl && refreshedCoversRef.current.has(activeRoom.id)) return;
     const t = window.setTimeout(() => {
       void syncRoomCoverNow(activeRoom.id);
     }, 350);
     return () => window.clearTimeout(t);
-  }, [view, canEdit, isEditMode, cameraMode, readyRoomId, activeRoom.id, activeRoom.coverUrl, syncRoomCoverNow]);
+  }, [view, canEdit, isEditMode, readyRoomId, activeRoom.id, activeRoom.coverUrl, syncRoomCoverNow]);
 
   const handleCreateRoom = async (payload: Parameters<typeof createRoom>[0]) => {
     const created = await createRoom(payload);
@@ -1251,9 +1251,7 @@ export default function App() {
     if (canEdit) {
       try {
         await updateRoom(targetRoomId, { themeId });
-        if (cameraMode === 'global') {
-          scheduleAutoCoverSync(targetRoomId, 900);
-        }
+        scheduleAutoCoverSync(targetRoomId, 900);
       } catch {
         notify('切换房间画风失败，请稍后重试');
       }
@@ -2540,7 +2538,7 @@ export default function App() {
                         setIsEditMode(false);
                         setSelectedItemId(null);
                         setSelectedFurnitureId(null);
-                        if (canEdit && cameraMode === 'global') {
+                        if (canEdit) {
                           scheduleAutoCoverSync(activeRoom.id, 650);
                         }
                       }}

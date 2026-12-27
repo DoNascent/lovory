@@ -32,3 +32,4 @@ npm-debug.log*
 uploads/
 .local/
 /backend/data/
+video_intro/
