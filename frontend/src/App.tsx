@@ -22,6 +22,7 @@ import {
   Share2,
   SlidersHorizontal,
   Sofa,
+  Sparkles,
   Sun,
   User,
   X,
@@ -214,6 +215,7 @@ export default function App() {
   const [previewPostcard, setPreviewPostcard] = useState<(GeneratedImageResult & { title?: string }) | null>(null);
   const [shareWelcomeOpen, setShareWelcomeOpen] = useState(false);
   const [exploreTipOpen, setExploreTipOpen] = useState(false);
+  const [guestGuideOpen, setGuestGuideOpen] = useState(false);
   const seenShareWelcomeRef = useRef<Set<string>>(new Set());
   const [shareModalRoom, setShareModalRoom] = useState<ShareableRoomInfo | null>(null);
   const [activeShareToken, setActiveShareToken] = useState<string | null>(() =>
@@ -399,7 +401,9 @@ export default function App() {
 
       if (e.key === 'Escape') {
         if (confirmDialog) return;
-        if (shareWelcomeOpen) {
+        if (guestGuideOpen) {
+          setGuestGuideOpen(false);
+        } else if (shareWelcomeOpen) {
           setShareWelcomeOpen(false);
           setExploreTipOpen(true);
         } else if (shareModalRoom) setShareModalRoom(null);
@@ -460,6 +464,7 @@ export default function App() {
     finaleOpen,
     shareModalRoom,
     shareWelcomeOpen,
+    guestGuideOpen,
     settingsOpen,
     confirmDialog,
     itemsDrawerOpen,
@@ -726,6 +731,19 @@ export default function App() {
     [currentFurniture, selectedFurnitureId],
   );
 
+  // === FEATURED REAL CASE ROOM (爱物屋主5133 · 《堃之屋》) ===
+  const handleOpenFeaturedCase = () => {
+    const FEATURED_ROOM_ID = 'room-6c9c3fb2';
+    const featured =
+      publicRooms.find((r) => r.id === FEATURED_ROOM_ID) ||
+      [...publicRooms].sort((a, b) => (b.itemCount || 0) - (a.itemCount || 0))[0];
+    if (featured) {
+      void openRoomById(featured.id, true);
+    } else {
+      void openRoomById(FEATURED_ROOM_ID, true);
+    }
+  };
+
   // === AUTH ===
   const handleAuthenticated = async (authedUser: AuthUser) => {
     setUser(authedUser);
@@ -742,7 +760,9 @@ export default function App() {
     setGuestEntering(true);
     try {
       const { user: guestUser } = await loginAsGuest();
-      await handleAuthenticated(guestUser);
+      setUser(guestUser);
+      await refreshCloudLists(guestUser);
+      setGuestGuideOpen(true);
     } catch (err) {
       notify((err as Error).message || '游客体验通道暂不可用');
     } finally {
@@ -1697,18 +1717,7 @@ export default function App() {
           onEnterMyHouse={() => (user ? navigateTo('house') : setAuthOpen(true))}
           onQuickGuestEnter={() => void handleQuickGuestEnter()}
           onEnterLobby={() => navigateTo('lobby')}
-          onPlayShowcase={() => {
-            // Featured real user showcase room (爱物屋主5133 · 10 keepsakes) with fallback to richest public room
-            const FEATURED_ROOM_ID = 'room-6c9c3fb2';
-            const featured =
-              publicRooms.find((r) => r.id === FEATURED_ROOM_ID) ||
-              [...publicRooms].sort((a, b) => (b.itemCount || 0) - (a.itemCount || 0))[0];
-            if (featured) {
-              void openRoomById(featured.id, true);
-            } else {
-              void openRoomById(FEATURED_ROOM_ID, true);
-            }
-          }}
+          onPlayShowcase={handleOpenFeaturedCase}
         />
       )}
 
@@ -2846,6 +2855,120 @@ export default function App() {
           />
         )}
       </Suspense>
+
+      {/* === GUEST QUICK-START LAUNCHER MODAL (Shown right after clicking「游客体验」) === */}
+      <AnimatePresence>
+        {guestGuideOpen && (
+          <motion.div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-[#1F1612]/55 p-4 backdrop-blur-sm"
+            style={{
+              paddingTop: 'max(1rem, env(safe-area-inset-top))',
+              paddingBottom: 'max(1rem, env(safe-area-inset-bottom))',
+            }}
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onClick={() => setGuestGuideOpen(false)}
+          >
+            <motion.div
+              className="lovory-scroll relative max-h-[calc(100dvh-2rem)] w-full max-w-md overflow-y-auto rounded-3xl border border-[#EADBC8] bg-[#FFFDF9] p-6 text-[#3A2E28] shadow-2xl"
+              initial={{ opacity: 0, scale: 0.94, y: 14 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.95, y: 10 }}
+              transition={{ type: 'spring', stiffness: 360, damping: 28 }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <button
+                type="button"
+                onClick={() => setGuestGuideOpen(false)}
+                className="absolute right-3.5 top-3.5 flex h-8 w-8 items-center justify-center rounded-full text-[#8C7A6E] transition hover:bg-black/5 hover:text-[#3A2E28]"
+                aria-label="关闭体验引导"
+              >
+                <X className="h-4 w-4" />
+              </button>
+
+              <div className="mb-4 pr-6">
+                <h2 className="font-serif text-lg font-bold text-[#3A2E28]">
+                  欢迎体验爱物集屋 ✨
+                </h2>
+                <p className="mt-1 text-xs leading-relaxed text-[#7E6C60]">
+                  已为你创建独立体验空间，先从哪里开始？
+                </p>
+              </div>
+
+              <div className="space-y-2.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setGuestGuideOpen(false);
+                    handleOpenFeaturedCase();
+                  }}
+                  className="group flex w-full items-center gap-3.5 rounded-2xl border border-[#F0C8B8] bg-gradient-to-r from-[#FFF5EE] to-[#FDF0E8] p-3.5 text-left shadow-sm transition hover:border-[#D97B66] hover:shadow-md active:scale-[0.99]"
+                >
+                  <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-[#E2856D] to-[#D46755] text-white shadow-sm">
+                    <Sparkles className="h-5 w-5" />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-sm font-bold text-[#3A2E28]">查看案例</span>
+                      <span className="rounded-full bg-[#D97B66] px-2 py-0.5 text-[10px] font-bold text-white">
+                        推荐
+                      </span>
+                    </div>
+                    <p className="mt-0.5 text-[11px] leading-relaxed text-[#7E6C60]">
+                      参观真实用户布置的《堃之屋》，完整体验 3D 探索、贴纸与黑胶唱片
+                    </p>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setGuestGuideOpen(false);
+                    if (myRooms[0]) {
+                      void openRoomById(myRooms[0].id, true);
+                    } else {
+                      navigateTo('house');
+                    }
+                  }}
+                  className="group flex w-full items-center gap-3.5 rounded-2xl border border-[#EADBC8] bg-white p-3.5 text-left transition hover:border-[#D97B66]/70 hover:bg-[#FFFBF6] active:scale-[0.99]"
+                >
+                  <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#FAF2E8] text-[#D97B66]">
+                    <Home className="h-5 w-5" />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-sm font-bold text-[#3A2E28]">布置我的房间</div>
+                    <p className="mt-0.5 text-[11px] leading-relaxed text-[#7E6C60]">
+                      进入你的专属 3D 小屋，亲自体验拍照自动抠图、贴墙与自由摆家具
+                    </p>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setGuestGuideOpen(false);
+                    navigateTo('lobby');
+                  }}
+                  className="group flex w-full items-center gap-3.5 rounded-2xl border border-[#EADBC8] bg-white p-3.5 text-left transition hover:border-[#D97B66]/70 hover:bg-[#FFFBF6] active:scale-[0.99]"
+                >
+                  <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#FAF2E8] text-[#D97B66]">
+                    <Compass className="h-5 w-5" />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-sm font-bold text-[#3A2E28]">
+                      逛逛「世界」{publicRooms.length > 0 ? ` (${publicRooms.length})` : ''}
+                    </div>
+                    <p className="mt-0.5 text-[11px] leading-relaxed text-[#7E6C60]">
+                      浏览大家公开分享的 3D 小屋，点亮物件并写下祝福留言
+                    </p>
+                  </div>
+                </button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* === SHARE-LINK VISITOR WELCOME MODAL (Plan B + emoji, once per room per session) === */}
       <AnimatePresence>

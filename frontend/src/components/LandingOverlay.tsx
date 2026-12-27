@@ -255,7 +255,7 @@ export const LandingOverlay: React.FC<LandingOverlayProps> = ({
                 onClick={onPlayShowcase}
                 className="inline-flex items-center gap-1 text-xs font-medium text-white/80 drop-shadow-[0_1px_6px_rgba(0,0,0,0.4)] transition hover:text-white"
               >
-                <span>参观样板间</span>
+                <span>查看案例</span>
                 <ArrowRight className="h-3.5 w-3.5" />
               </button>
             </>
