@@ -180,8 +180,8 @@ export async function verifySmsCode(
   phone: string,
   code: string,
   nickname?: string,
-): Promise<{ token: string; user: AuthUser }> {
-  const res = await apiFetch<{ token: string; user: AuthUser }>('/api/auth/sms/verify', {
+): Promise<{ token: string; user: AuthUser; isNewUser?: boolean }> {
+  const res = await apiFetch<{ token: string; user: AuthUser; isNewUser?: boolean }>('/api/auth/sms/verify', {
     method: 'POST',
     body: JSON.stringify({ phone, code, nickname }),
   });
@@ -189,8 +189,8 @@ export async function verifySmsCode(
   return res;
 }
 
-export async function loginAsGuest(): Promise<{ token: string; user: AuthUser }> {
-  const res = await apiFetch<{ token: string; user: AuthUser }>('/api/auth/guest', {
+export async function loginAsGuest(): Promise<{ token: string; user: AuthUser; isNewUser?: boolean }> {
+  const res = await apiFetch<{ token: string; user: AuthUser; isNewUser?: boolean }>('/api/auth/guest', {
     method: 'POST',
   });
   setAuthToken(res.token);

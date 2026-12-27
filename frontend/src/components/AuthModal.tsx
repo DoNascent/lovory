@@ -7,7 +7,7 @@ import { loginAsGuest, sendSmsCode, verifySmsCode } from '../utils/api';
 interface AuthModalProps {
   open: boolean;
   onClose: () => void;
-  onAuthenticated: (user: AuthUser) => void;
+  onAuthenticated: (user: AuthUser, isNewUser?: boolean) => void;
 }
 
 export const AuthModal: React.FC<AuthModalProps> = ({ open, onClose, onAuthenticated }) => {
@@ -55,8 +55,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, onClose, onAuthentic
     }
     setVerifying(true);
     try {
-      const { user } = await verifySmsCode(phone.trim(), code.trim());
-      onAuthenticated(user);
+      const { user, isNewUser } = await verifySmsCode(phone.trim(), code.trim());
+      onAuthenticated(user, Boolean(isNewUser));
       onClose();
     } catch (err) {
       setError((err as Error).message || '登录失败');
@@ -70,7 +70,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, onClose, onAuthentic
     setGuestLoading(true);
     try {
       const { user } = await loginAsGuest();
-      onAuthenticated(user);
+      onAuthenticated(user, true);
       onClose();
     } catch (err) {
       setError((err as Error).message || '快捷体验创建失败');

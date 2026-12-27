@@ -636,14 +636,16 @@ export default function App() {
         dwellSecondsRef.current.clear();
         cardOpenAtRef.current = null;
         setExploreTipOpen(false);
-        const shouldShowShareWelcome =
+        // Show the unified visitor welcome modal once per room per session for ANY visitor room entry
+        // (from World lobby, Guest/New-User Quick-Start「查看案例」, or Share link)
+        const welcomeKey = `${full.id}:${full.viaShareLink ? 'share' : 'visit'}`;
+        const shouldShowRoomWelcome =
           switchToRoomView &&
-          Boolean(full.viaShareLink) &&
           !full.isOwner &&
           full.items.length > 0 &&
-          !seenShareWelcomeRef.current.has(full.id);
-        if (shouldShowShareWelcome) {
-          seenShareWelcomeRef.current.add(full.id);
+          !seenShareWelcomeRef.current.has(welcomeKey);
+        if (shouldShowRoomWelcome) {
+          seenShareWelcomeRef.current.add(welcomeKey);
           setShareWelcomeOpen(true);
         } else {
           setShareWelcomeOpen(false);
@@ -745,11 +747,15 @@ export default function App() {
   };
 
   // === AUTH ===
-  const handleAuthenticated = async (authedUser: AuthUser) => {
+  const handleAuthenticated = async (authedUser: AuthUser, isNewUser?: boolean) => {
     setUser(authedUser);
     await refreshCloudLists(authedUser);
-    navigateTo('house');
-    notify(`欢迎回家，${authedUser.nickname}！你的专属房子已备好`);
+    if (isNewUser || authedUser.isGuest) {
+      setGuestGuideOpen(true);
+    } else {
+      navigateTo('house');
+      notify(`欢迎回家，${authedUser.nickname}！你的专属房子已备好`);
+    }
   };
 
   const handleQuickGuestEnter = async () => {
@@ -778,6 +784,7 @@ export default function App() {
     setIsEditMode(false);
     setSelectedItemId(null);
     setSelectedFurnitureId(null);
+    seenShareWelcomeRef.current.clear();
     const lists = await refreshCloudLists(null);
     if (lists?.pub[0]) {
       await openRoomById(lists.pub[0].id, false);
@@ -2889,10 +2896,12 @@ export default function App() {
 
               <div className="mb-4 pr-6">
                 <h2 className="font-serif text-lg font-bold text-[#3A2E28]">
-                  欢迎体验爱物集屋 ✨
+                  欢迎来到爱物集屋 ✨
                 </h2>
                 <p className="mt-1 text-xs leading-relaxed text-[#7E6C60]">
-                  已为你创建独立体验空间，先从哪里开始？
+                  {user?.isGuest
+                    ? '已为你创建独立体验空间，先从哪里开始？'
+                    : '欢迎加入！已为你建好专属小屋，先从哪里开始？'}
                 </p>
               </div>
 
@@ -3008,7 +3017,7 @@ export default function App() {
               </button>
 
               <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-[#FDF0E8] text-2xl shadow-sm">
-                {activeRoom.rewardText?.trim() ? '🎁' : '✨'}
+                {activeRoom.viaShareLink && activeRoom.rewardText?.trim() ? '🎁' : '✨'}
               </div>
 
               <h2 className="font-serif text-lg font-bold text-[#3A2E28]">
@@ -3019,7 +3028,7 @@ export default function App() {
               </div>
 
               <p className="mt-3.5 text-sm leading-relaxed text-[#5C4B40]">
-                {activeRoom.rewardText?.trim() ? (
+                {activeRoom.viaShareLink && activeRoom.rewardText?.trim() ? (
                   <>
                     屋里藏着 <strong className="text-[#D46B57]">{activeRoom.items.length} 件</strong>{' '}
                     房主放的小物件，全部点击找出来，就能领到房主准备的

@@ -279,7 +279,7 @@ export const LandingOverlay: React.FC<LandingOverlayProps> = ({
                 ) : (
                   <Sparkles className="h-4 w-4" />
                 )}
-                <span>游客体验</span>
+                <span>游客 / 评委体验</span>
               </button>
             </div>
           )}

@@ -916,6 +916,7 @@ async function bootstrap() {
     ]);
 
     let userRow = queryOne<UserRow>('SELECT * FROM users WHERE phone_hash = ?', [phoneHash]);
+    const isNewUser = !userRow;
     if (!userRow) {
       const userId = `u-${crypto.randomUUID().slice(0, 12)}`;
       const masked = maskPhone(rawPhone);
@@ -936,7 +937,7 @@ async function bootstrap() {
       isGuest: false,
     };
 
-    res.json({ token: signToken(user), user });
+    res.json({ token: signToken(user), user, isNewUser });
   });
 
   // === AUTH: GUEST QUICK EXPERIENCE ===
@@ -958,7 +959,7 @@ async function bootstrap() {
       phoneMasked: '游客体验',
       isGuest: true,
     };
-    res.json({ token: signToken(user), user });
+    res.json({ token: signToken(user), user, isNewUser: true });
   });
 
   app.get('/api/auth/me', (req: AuthedRequest, res: Response) => {
