@@ -29,7 +29,10 @@ npm-debug.log*
 # Uploads / local temp DB
 *.sqlite
 *.sqlite-journal
+*.tsbuildinfo
 uploads/
 .local/
 /backend/data/
 video_intro/
+临时/
+最终提交/
