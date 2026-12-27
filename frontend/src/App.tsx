@@ -212,6 +212,9 @@ export default function App() {
   const [meadowMood, setMeadowMood] = useState<MeadowMood>('golden');
   const [confirmDialog, setConfirmDialog] = useState<ConfirmDialogState | null>(null);
   const [previewPostcard, setPreviewPostcard] = useState<(GeneratedImageResult & { title?: string }) | null>(null);
+  const [shareWelcomeOpen, setShareWelcomeOpen] = useState(false);
+  const [exploreTipOpen, setExploreTipOpen] = useState(false);
+  const seenShareWelcomeRef = useRef<Set<string>>(new Set());
   const [shareModalRoom, setShareModalRoom] = useState<ShareableRoomInfo | null>(null);
   const [activeShareToken, setActiveShareToken] = useState<string | null>(() =>
     new URLSearchParams(window.location.search).get('share'),
@@ -396,7 +399,10 @@ export default function App() {
 
       if (e.key === 'Escape') {
         if (confirmDialog) return;
-        if (shareModalRoom) setShareModalRoom(null);
+        if (shareWelcomeOpen) {
+          setShareWelcomeOpen(false);
+          setExploreTipOpen(true);
+        } else if (shareModalRoom) setShareModalRoom(null);
         else if (settingsOpen) setSettingsOpen(false);
         else if (finaleOpen) setFinaleOpen(false);
         else if (studioOpen) setStudioOpen(false);
@@ -453,6 +459,7 @@ export default function App() {
     viewingItem,
     finaleOpen,
     shareModalRoom,
+    shareWelcomeOpen,
     settingsOpen,
     confirmDialog,
     itemsDrawerOpen,
@@ -623,6 +630,19 @@ export default function App() {
         setDwellReceipt(null);
         dwellSecondsRef.current.clear();
         cardOpenAtRef.current = null;
+        setExploreTipOpen(false);
+        const shouldShowShareWelcome =
+          switchToRoomView &&
+          Boolean(full.viaShareLink) &&
+          !full.isOwner &&
+          full.items.length > 0 &&
+          !seenShareWelcomeRef.current.has(full.id);
+        if (shouldShowShareWelcome) {
+          seenShareWelcomeRef.current.add(full.id);
+          setShareWelcomeOpen(true);
+        } else {
+          setShareWelcomeOpen(false);
+        }
         if (switchToRoomView) {
           setView('room');
           const url = new URL(window.location.href);
@@ -2616,6 +2636,39 @@ export default function App() {
                 )}
               </AnimatePresence>
 
+              {/* Dismissible Explore Tip Pill (shown after clicking「开始寻找」on share-link entry) */}
+              <AnimatePresence>
+                {!isEditMode &&
+                  !canEdit &&
+                  exploreTipOpen &&
+                  !shareWelcomeOpen &&
+                  !finaleTriggered &&
+                  cameraMode === 'global' &&
+                  !vinylPanelOpen &&
+                  !guestbookOpen &&
+                  !capsuleOpen && (
+                    <motion.div
+                      initial={{ opacity: 0, y: 8 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: 8 }}
+                      className="pointer-events-none fixed inset-x-0 bottom-[4.9rem] z-20 flex justify-center px-4"
+                    >
+                      <div className="pointer-events-auto inline-flex items-center gap-2 rounded-full border border-white/25 bg-[#2A201B]/80 py-1.5 pl-3.5 pr-2 text-[11px] font-medium text-[#FFF8EE] shadow-paper backdrop-blur-md">
+                        <span className="sm:hidden">拖动旋转 · 双指缩放 · 左上角看进度</span>
+                        <span className="hidden sm:inline">拖动旋转 · 滚轮缩放 · 左上角看进度</span>
+                        <button
+                          type="button"
+                          onClick={() => setExploreTipOpen(false)}
+                          className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-white/15 text-white/85 transition hover:bg-white/25"
+                          aria-label="关闭操作提示"
+                        >
+                          <X className="h-3 w-3" />
+                        </button>
+                      </div>
+                    </motion.div>
+                  )}
+              </AnimatePresence>
+
               {/* First-Person Walkthrough Hint */}
               <AnimatePresence>
                 {!isEditMode && cameraMode === 'first-person' && !vinylPanelOpen && (
@@ -2793,6 +2846,84 @@ export default function App() {
           />
         )}
       </Suspense>
+
+      {/* === SHARE-LINK VISITOR WELCOME MODAL (Plan B + emoji, once per room per session) === */}
+      <AnimatePresence>
+        {view === 'room' && shareWelcomeOpen && !canEdit && (
+          <motion.div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-[#1F1612]/55 p-4 backdrop-blur-sm"
+            style={{
+              paddingTop: 'max(1rem, env(safe-area-inset-top))',
+              paddingBottom: 'max(1rem, env(safe-area-inset-bottom))',
+            }}
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onClick={() => {
+              setShareWelcomeOpen(false);
+              setExploreTipOpen(true);
+            }}
+          >
+            <motion.div
+              className="relative w-full max-w-sm rounded-3xl border border-[#EADBC8] bg-[#FFFDF9] p-6 text-center text-[#3A2E28] shadow-2xl"
+              initial={{ opacity: 0, scale: 0.93, y: 14 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.95, y: 10 }}
+              transition={{ type: 'spring', stiffness: 360, damping: 28 }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <button
+                type="button"
+                onClick={() => {
+                  setShareWelcomeOpen(false);
+                  setExploreTipOpen(true);
+                }}
+                className="absolute right-3.5 top-3.5 flex h-8 w-8 items-center justify-center rounded-full text-[#8C7A6E] transition hover:bg-black/5 hover:text-[#3A2E28]"
+                aria-label="关闭欢迎提示"
+              >
+                <X className="h-4 w-4" />
+              </button>
+
+              <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-[#FDF0E8] text-2xl shadow-sm">
+                {activeRoom.rewardText?.trim() ? '🎁' : '✨'}
+              </div>
+
+              <h2 className="font-serif text-lg font-bold text-[#3A2E28]">
+                欢迎来到 {activeRoom.ownerNickname || '屋主'} 的小屋
+              </h2>
+              <div className="mt-1 inline-block rounded-full bg-[#FAF2E8] px-3 py-0.5 text-xs font-medium text-[#8C7062]">
+                「{activeRoom.name}」
+              </div>
+
+              <p className="mt-3.5 text-sm leading-relaxed text-[#5C4B40]">
+                {activeRoom.rewardText?.trim() ? (
+                  <>
+                    屋里藏着 <strong className="text-[#D46B57]">{activeRoom.items.length} 件</strong>{' '}
+                    房主放的小物件，全部点击找出来，就能领到房主准备的
+                    <strong className="text-[#D46B57]">神秘奖励</strong> 🎁
+                  </>
+                ) : (
+                  <>
+                    屋里藏着 <strong className="text-[#D46B57]">{activeRoom.items.length} 件</strong>{' '}
+                    房主放的小物件，全部点击找出来看看背后的故事吧 ✨
+                  </>
+                )}
+              </p>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setShareWelcomeOpen(false);
+                  setExploreTipOpen(true);
+                }}
+                className="mt-5 inline-flex w-full items-center justify-center gap-1.5 rounded-2xl bg-gradient-to-r from-[#E2856D] to-[#D46755] px-5 py-3 text-sm font-bold text-white shadow-soft transition hover:brightness-105 active:scale-[0.98]"
+              >
+                <span>开始寻找</span>
+              </button>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* === UNIFIED SECONDARY CONFIRMATION DIALOG === */}
       <ConfirmModal dialog={confirmDialog} onClose={() => setConfirmDialog(null)} />
