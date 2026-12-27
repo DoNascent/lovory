@@ -4,13 +4,13 @@ import QRCode from 'qrcode';
 import {
   Check,
   Copy,
-  Dices,
   Download,
   Gift,
   Globe,
   Link2,
   Loader2,
   Lock,
+  RefreshCw,
   Share2,
   Sparkles,
   Users,
@@ -87,6 +87,9 @@ export const ShareRoomModal: React.FC<ShareRoomModalProps> = ({
   // Owner reward & share-access draft
   const [rewardDraft, setRewardDraft] = useState('');
   const [savingReward, setSavingReward] = useState(false);
+  const [savedJustNow, setSavedJustNow] = useState(false);
+  const [cardPulseKey, setCardPulseKey] = useState(0);
+  const [rollSpinCount, setRollSpinCount] = useState(0);
   const [togglingAccess, setTogglingAccess] = useState(false);
   const [saveTip, setSaveTip] = useState('');
   const [saveError, setSaveError] = useState('');
@@ -106,19 +109,23 @@ export const ShareRoomModal: React.FC<ShareRoomModalProps> = ({
   useEffect(() => {
     if (!room) return;
     setTab('share');
-    setRewardDraft(room.rewardText || '');
+    // Default prefill with the first warm suggestion when owner hasn't saved a reward yet
+    setRewardDraft(room.rewardText || (room.isOwner ? RANDOM_REWARD_IDEAS[0] : ''));
     setCompletionsCount(room.completionsCount || 0);
     setCompletions([]);
     setListError('');
     setSaveTip('');
     setSaveError('');
+    setSavedJustNow(false);
     setActionError('');
     setCopied(false);
   }, [room?.id]);
 
   useEffect(() => {
     if (room) {
-      setRewardDraft(room.rewardText || '');
+      if (room.rewardText) {
+        setRewardDraft(room.rewardText);
+      }
       setCompletionsCount(room.completionsCount || 0);
     }
   }, [room?.rewardText, room?.completionsCount]);
@@ -177,6 +184,8 @@ export const ShareRoomModal: React.FC<ShareRoomModalProps> = ({
     const candidates = RANDOM_REWARD_IDEAS.filter((item) => item !== rewardDraft.trim());
     const picked = candidates[Math.floor(Math.random() * candidates.length)] || RANDOM_REWARD_IDEAS[0];
     setRewardDraft(picked);
+    setRollSpinCount((c) => c + 1);
+    setSavedJustNow(false);
     setSaveTip('');
     setSaveError('');
   };
@@ -190,8 +199,14 @@ export const ShareRoomModal: React.FC<ShareRoomModalProps> = ({
       const cleaned = nextText.trim().slice(0, 60);
       await onUpdateShareConfig(room.id, { rewardText: cleaned });
       setRewardDraft(cleaned);
-      setSaveTip(cleaned ? '通关奖励已保存' : '已关闭通关奖励');
-      window.setTimeout(() => setSaveTip(''), 2000);
+      setSavedJustNow(true);
+      setCardPulseKey((k) => k + 1);
+      setSaveTip(
+        cleaned
+          ? '已生效！直接复制上方链接或保存二维码即可带奖励分享'
+          : '已清空奖励，上方链接已切回普通参观链接',
+      );
+      window.setTimeout(() => setSavedJustNow(false), 2400);
     } catch (err) {
       setSaveError((err as Error).message || '保存通关奖励失败，请稍后重试');
     } finally {
@@ -216,10 +231,11 @@ export const ShareRoomModal: React.FC<ShareRoomModalProps> = ({
     if (!room || !shareUrl) return;
     setActionError('');
     const hasActiveReward = Boolean(room.rewardText?.trim() && room.itemCount > 0);
+    // Avoid spoiling the exact reward text when an invited visitor re-shares before completing
     const rewardLine = hasActiveReward
       ? isOwner
         ? `找齐屋里全部物件还能解锁我准备的奖励：${room.rewardText!.trim()}！`
-        : `找齐屋里全部物件还能解锁屋主准备的奖励：${room.rewardText!.trim()}！`
+        : '找齐屋里全部物件还有屋主准备的小惊喜！'
       : '免登录直接推门参观～';
     const prefix = isOwner
       ? `邀请你来看看我的 3D 记忆小屋「${room.name}」`
@@ -270,7 +286,7 @@ export const ShareRoomModal: React.FC<ShareRoomModalProps> = ({
           subtitle: room.subtitle,
           loveTarget: room.loveTarget,
           ownerNickname: room.ownerNickname,
-          rewardText: room.rewardText,
+          rewardText: isOwner ? room.rewardText : undefined,
           coverUrl: room.coverUrl,
         },
         qrDataUrl,
@@ -417,9 +433,15 @@ export const ShareRoomModal: React.FC<ShareRoomModalProps> = ({
                   </div>
                 )}
 
-                {/* QR Code + Share URL Box */}
+                {/* QR Code + Share URL Box (pulses gently when reward is saved so owner sees instant binding!) */}
                 {canVisitorsOpen ? (
-                  <div className="flex flex-col items-center gap-4 rounded-2xl border border-[#EADBC8] bg-[#FAF5EE] p-4 sm:flex-row">
+                  <motion.div
+                    key={cardPulseKey}
+                    initial={cardPulseKey > 0 ? { scale: 0.99, boxShadow: '0 0 0 3px rgba(217,123,102,0.55)' } : false}
+                    animate={{ scale: 1, boxShadow: '0 0 0 0px rgba(217,123,102,0)' }}
+                    transition={{ duration: 0.9, ease: 'easeOut' }}
+                    className="flex flex-col items-center gap-4 rounded-2xl border border-[#EADBC8] bg-[#FAF5EE] p-4 sm:flex-row"
+                  >
                     <div className="flex h-36 w-36 shrink-0 items-center justify-center overflow-hidden rounded-2xl border border-[#E7D8C5] bg-white p-2 shadow-sm">
                       {qrDataUrl ? (
                         <img
@@ -441,6 +463,23 @@ export const ShareRoomModal: React.FC<ShareRoomModalProps> = ({
                             {(LOVE_TARGET_META[room.loveTarget] || LOVE_TARGET_META.partner).label}
                           </span>
                         </div>
+                        {/* Live reward-binding badge for owner */}
+                        {isOwner && (
+                          <div className="mt-1.5 flex items-center justify-center sm:justify-start">
+                            {room.rewardText?.trim() ? (
+                              <span className="inline-flex max-w-full items-center gap-1 rounded-full border border-[#F0C8B8] bg-[#FFF2EC] px-2.5 py-0.5 text-[11px] font-semibold text-[#C85D48]">
+                                <Gift className="h-3 w-3 shrink-0" />
+                                <span className="truncate">
+                                  此链接含通关奖励：{room.rewardText.trim()}
+                                </span>
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 rounded-full bg-white/80 px-2.5 py-0.5 text-[10px] font-medium text-[#8C7A6E]">
+                                普通参观链接（未附带奖励）
+                              </span>
+                            )}
+                          </div>
+                        )}
                         <div className="mt-1.5 break-all rounded-xl border border-[#E7D8C5] bg-white px-2.5 py-1.5 font-mono text-[11px] text-[#6C584C]">
                           {shareUrl}
                         </div>
@@ -474,17 +513,17 @@ export const ShareRoomModal: React.FC<ShareRoomModalProps> = ({
                         <p className="text-[11px] font-medium text-rose-600">{actionError}</p>
                       )}
                     </div>
-                  </div>
+                  </motion.div>
                 ) : (
                   <div className="rounded-2xl border border-dashed border-[#DFCBB3] bg-[#FAF4EB] p-6 text-center text-xs text-[#7E6C60]">
                     当前房间处于私密保护状态，打开上方的「凭链接 / 二维码免登录参观」开关后即可生成分享二维码。
                   </div>
                 )}
 
-                {/* Owner Completion Reward Config (Optional + Random Dice Button!) */}
+                {/* Owner Completion Reward Config (Embedded Refresh Icon + Animated Save Feedback!) */}
                 {isOwner && (
                   <div className="rounded-2xl border border-[#EADBC8] bg-[#FFF8F2] p-4">
-                    <div className="mb-2 flex items-center justify-between gap-2">
+                    <div className="mb-1.5 flex items-center justify-between gap-2">
                       <label className="flex items-center gap-1.5 text-xs font-bold text-[#3A2E28]">
                         <Gift className="h-3.5 w-3.5 text-[#D97B66]" />
                         <span>发现全部物件后的通关奖励</span>
@@ -492,75 +531,97 @@ export const ShareRoomModal: React.FC<ShareRoomModalProps> = ({
                           选填
                         </span>
                       </label>
-                      <button
-                        type="button"
-                        onClick={handleRollRandomReward}
-                        className="inline-flex items-center gap-1 rounded-full border border-[#E6C9B8] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#C85D48] transition hover:bg-[#FDF0E8]"
-                        title="随机刷一个温暖小奖励"
-                      >
-                        <Dices className="h-3.5 w-3.5" />
-                        <span>随机换一个</span>
-                      </button>
+                      {room.rewardText?.trim() && (
+                        <button
+                          type="button"
+                          disabled={savingReward}
+                          onClick={() => void handleSaveReward('')}
+                          className="text-[11px] font-medium text-[#8C7A6E] transition hover:text-rose-600"
+                        >
+                          清空奖励
+                        </button>
+                      )}
                     </div>
 
                     <p className="mb-2.5 text-[11px] leading-relaxed text-[#8C7A6E]">
                       {room.itemCount > 0
-                        ? `仅通过此分享链接 / 二维码进屋的访客，找齐屋里全部 ${room.itemCount} 件物件后才会解锁该奖励（从「世界」进入的陌生访客看不到奖励）。`
-                        : '屋内暂时还没有物件，先添加至少 1 件爱物后，凭分享链接进屋的访客才能找齐触发奖励。'}
+                        ? `仅通过上方分享链接 / 二维码进屋的访客，找齐全部 ${room.itemCount} 件物件后才会解锁奖励（从「世界」进入的陌生访客看不到）。`
+                        : '屋内暂时还没有物件，先添加至少 1 件爱物后，凭上方链接进屋的访客才能找齐触发奖励。'}
                     </p>
 
                     <div className="flex items-center gap-2">
-                      <input
-                        value={rewardDraft}
-                        maxLength={60}
-                        onChange={(e) => {
-                          setRewardDraft(e.target.value);
-                          if (saveTip) setSaveTip('');
-                          if (saveError) setSaveError('');
-                        }}
-                        placeholder="例如：一杯奶茶、一个小礼物…（留空则不设奖励）"
-                        className="min-w-0 flex-1 rounded-xl border border-[#E2CEB3] bg-white px-3 py-2 text-xs text-[#3A2E28] outline-none focus:border-[#D97B66]"
-                      />
-                      <button
+                      <div className="relative flex min-w-0 flex-1 items-center">
+                        <input
+                          value={rewardDraft}
+                          maxLength={60}
+                          onChange={(e) => {
+                            setRewardDraft(e.target.value);
+                            setSavedJustNow(false);
+                            if (saveTip) setSaveTip('');
+                            if (saveError) setSaveError('');
+                          }}
+                          placeholder="输入通关奖励，留空则不设奖励"
+                          className="w-full rounded-xl border border-[#E2CEB3] bg-white py-2 pl-3 pr-9 text-xs text-[#3A2E28] outline-none transition focus:border-[#D97B66]"
+                        />
+                        <button
+                          type="button"
+                          onClick={handleRollRandomReward}
+                          className="absolute right-1.5 flex h-7 w-7 items-center justify-center rounded-lg text-[#C85D48] transition hover:bg-[#FDF0E8] active:scale-90"
+                          title="换一个随机奖励"
+                          aria-label="换一个随机奖励"
+                        >
+                          <motion.span
+                            animate={{ rotate: rollSpinCount * 180 }}
+                            transition={{ type: 'spring', stiffness: 320, damping: 22 }}
+                            className="inline-flex"
+                          >
+                            <RefreshCw className="h-3.5 w-3.5" />
+                          </motion.span>
+                        </button>
+                      </div>
+
+                      <motion.button
                         type="button"
+                        whileTap={{ scale: 0.94 }}
                         disabled={savingReward}
                         onClick={() => void handleSaveReward(rewardDraft)}
-                        className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-[#D97B66] px-3.5 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-[#C66A56] disabled:opacity-50"
+                        className={`inline-flex shrink-0 items-center gap-1 rounded-xl px-3.5 py-2 text-xs font-bold text-white shadow-sm transition disabled:opacity-50 ${
+                          savedJustNow
+                            ? 'bg-emerald-600 hover:bg-emerald-700'
+                            : 'bg-[#D97B66] hover:bg-[#C66A56]'
+                        }`}
                       >
                         {savingReward ? (
                           <Loader2 className="h-3.5 w-3.5 animate-spin" />
                         ) : (
                           <Check className="h-3.5 w-3.5" />
                         )}
-                        <span>保存</span>
-                      </button>
+                        <span>{savedJustNow ? '已保存' : '保存'}</span>
+                      </motion.button>
                     </div>
 
-                    <div className="mt-2 flex items-center justify-between text-[11px]">
-                      <span className={saveError ? 'font-medium text-rose-600' : 'font-medium text-emerald-600'}>
-                        {saveError || saveTip}
-                      </span>
-                      {(rewardDraft || room.rewardText) && (
-                        <button
-                          type="button"
-                          disabled={savingReward}
-                          onClick={() => void handleSaveReward('')}
-                          className="text-[#8C7A6E] hover:text-rose-600"
+                    <AnimatePresence mode="wait">
+                      {(saveError || saveTip) && (
+                        <motion.p
+                          key={saveError || saveTip}
+                          initial={{ opacity: 0, y: -4 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          exit={{ opacity: 0, y: -4 }}
+                          className={`mt-2 text-[11px] font-medium ${
+                            saveError ? 'text-rose-600' : 'text-emerald-600'
+                          }`}
                         >
-                          清空奖励
-                        </button>
+                          {saveError || saveTip}
+                        </motion.p>
                       )}
-                    </div>
+                    </AnimatePresence>
                   </div>
                 )}
 
                 {!isOwner && room.rewardText?.trim() && (
                   <div className="flex items-center gap-2 rounded-2xl border border-[#EADBC8] bg-[#FFF8F2] px-3.5 py-2.5 text-xs text-[#6C584C]">
                     <Gift className="h-4 w-4 shrink-0 text-[#D97B66]" />
-                    <span>
-                      找齐屋里全部物件可解锁屋主奖励：
-                      <strong className="text-[#C85D48]">{room.rewardText}</strong>
-                    </span>
+                    <span>找齐屋里全部物件后，即可解锁屋主为你准备的神秘通关奖励</span>
                   </div>
                 )}
               </div>

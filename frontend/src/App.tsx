@@ -2457,7 +2457,7 @@ export default function App() {
                     type="button"
                     onClick={handleShareActive}
                     className={`pointer-events-auto flex w-12 flex-col items-center justify-center gap-0.5 rounded-2xl border py-2 shadow-soft backdrop-blur-xl transition active:scale-95 ${hudGlass}`}
-                    title="生成分享链接、二维码与通关奖励"
+                    title={canEdit ? '生成分享链接、二维码与通关奖励' : '分享这间小屋'}
                   >
                     <Share2 className="h-4 w-4 text-[#D97B66]" />
                     <span className="text-[10px] font-semibold leading-none">分享</span>
